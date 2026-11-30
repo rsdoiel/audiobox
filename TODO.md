@@ -33,3 +33,16 @@ To match the workspace standard (knowledge and opml are the models; Go 1.27.3 ac
 - [x] release.bash: matches fountain's except the macOS .dmg upload, which stays.
 - [x] release.ps1: knowledge's, with the macOS .dmg upload kept.
 - [x] website.mak, page.tmpl, add-col-scope.lua, website.ps1: take knowledge's (check `NO_PUBLISH` and nav links).
+
+## GitHub
+
+- [ ] issue #1 TUI player needs scrolling listing and queues
+      The screen is split into three parts, the top part is the active listing (Album, Artists, Title). This needs to scroll otherwise most of the albums are unreachable. The queue also should scroll when there are more than visible items.
+
+      The scrolling should support the page down, page up as well as arrow keys. Home should take you to the top of the list, end should take you to the end of the list.
+- [ ] issue #2 Search improvements
+      When you use search you should be able to switch between albums, artist and titles.  Right now the list returned is just titles.
+
+      We can re-use the elements visible, so if I search and "ablum" is active then the album is the search listing target, if "artists" then I am asking to return a list of artists, otherwise if title is active then titles are returned.
+
+      I should be able to add a whole search list result set to the queue.
