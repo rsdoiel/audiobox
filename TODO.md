@@ -22,6 +22,8 @@
 
 ## Modernization (2026-11-16)
 
+- [ ] I need to support putting audiobox collections on mounted drives that are not in the home directory. As the collections grow they may migrate to external drives.
+
 To match the workspace standard (knowledge and opml are the models; Go 1.27.3 across repositories). Do one repository at a time; run the tests and `make -n release` after each step.
 
 - [x] Go 1.27.3: change `go 1.26.2` in go.mod, the `Go >=` lines in codemeta.json, README.md and INSTALL.md; run `go mod tidy`, `go vet ./...` and the tests.
