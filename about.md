@@ -68,6 +68,8 @@ This software is for Lourdes.
 ## Software Requirements
 
 - Go >= 1.27.3
+- github.com/rsdoiel/opml >= 0.0.12
+- github.com/rsdoiel/termlib >= 0.0.12
 
 
 ## Software Suggestions
