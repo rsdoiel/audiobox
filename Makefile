@@ -142,7 +142,6 @@ clean:
 	@if [ -d dist ]; then rm -fR dist; fi
 	@if [ -d man ]; then rm -fR man; fi
 	@if [ -d testout ]; then rm -fR testout; fi
-	@if [ -d htdocs/module ]; then rm -fR htdocs/module; fi
 
 clean-website:
 	@for FNAME in $(HTML_PAGES); do if [ -f "$${FNAME}" ]; then rm "$${FNAME}"; fi; done

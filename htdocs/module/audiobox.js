@@ -1,0 +1,2827 @@
+// audiobox_api.ts
+var AudioInfoAPI = class {
+  baseUrl;
+  constructor(baseUrl = "") {
+    this.baseUrl = baseUrl.replace(/\/$/, "");
+  }
+  async getJSON(path) {
+    const resp = await fetch(this.baseUrl + path);
+    if (!resp.ok) {
+      const body = await resp.json().catch(() => ({
+        error: resp.statusText
+      }));
+      throw new Error(body.error ?? resp.statusText);
+    }
+    return resp.json();
+  }
+  async postJSON(path) {
+    const resp = await fetch(this.baseUrl + path, {
+      method: "POST"
+    });
+    if (!resp.ok) {
+      const body = await resp.json().catch(() => ({
+        error: resp.statusText
+      }));
+      throw new Error(body.error ?? resp.statusText);
+    }
+    return resp.json();
+  }
+  /** status returns the current collection status including whether it is initialized.
+   *
+   * Returns:
+   *   Promise<CollectionStatus> — status, version, track count, and audio_dir
+   *
+   * Example:
+   *   const s = await api.status();
+   *   if (s.track_count === 0) { ... }
+   */
+  async status() {
+    return this.getJSON("/api/status");
+  }
+  /** init initialises or upgrades the standard ~/Audio collection on the server.
+   *
+   * Returns:
+   *   Promise<{status: string, audio_dir: string}> — confirmation with audio_dir path
+   *
+   * Example:
+   *   await api.init();
+   */
+  async init() {
+    return this.postJSON("/api/init");
+  }
+  /** listAlbums returns all album entries in the collection.
+   * Each entry has a plain name (used for searching) and a displayName
+   * (shown to the user; may include a qualifier when two albums share the same name).
+   *
+   * Returns:
+   *   Promise<AlbumEntry[]> — sorted album entries
+   *
+   * Example:
+   *   const albums = await api.listAlbums();
+   *   albums.forEach(a => console.log(a.displayName));
+   */
+  async listAlbums(excludeFolders = []) {
+    const q = excludeFolders.length > 0 ? `?exclude=${excludeFolders.map(encodeURIComponent).join(",")}` : "";
+    return this.getJSON(`/api/list/albums${q}`);
+  }
+  /** listArtists returns all distinct artist names in the collection.
+   *
+   * Returns:
+   *   Promise<string[]> — sorted artist names
+   *
+   * Example:
+   *   const artists = await api.listArtists();
+   */
+  async listArtists(excludeFolders = []) {
+    const q = excludeFolders.length > 0 ? `?exclude=${excludeFolders.map(encodeURIComponent).join(",")}` : "";
+    return this.getJSON(`/api/list/artists${q}`);
+  }
+  /** listTitles returns all distinct recording titles in the collection.
+   *
+   * Returns:
+   *   Promise<string[]> — sorted titles
+   *
+   * Example:
+   *   const titles = await api.listTitles();
+   */
+  async listTitles(excludeFolders = []) {
+    const q = excludeFolders.length > 0 ? `?exclude=${excludeFolders.map(encodeURIComponent).join(",")}` : "";
+    return this.getJSON(`/api/list/titles${q}`);
+  }
+  /** listFolders returns all directories that contain audio files, sorted by path.
+   * Each entry includes the path (relative to AudioDir), a deslugified name, and a track count.
+   *
+   * Returns:
+   *   Promise<FolderEntry[]> — sorted folder entries
+   *
+   * Example:
+   *   const folders = await api.listFolders();
+   *   folders.forEach(f => console.log(f.name, f.trackCount));
+   */
+  async listFolders() {
+    return this.getJSON("/api/list/folders");
+  }
+  /** listFolderTracks returns all audio files under the given folder path.
+   *
+   * Parameters:
+   *   dir (string) — relative folder path as returned by listFolders(), e.g. "Jazz/Miles-Davis"
+   *
+   * Returns:
+   *   Promise<AudioInfo[]> — tracks in disc/track/name order
+   *
+   * Example:
+   *   const tracks = await api.listFolderTracks("Jazz/Miles-Davis/Kind-Of-Blue");
+   */
+  async listFolderTracks(dir) {
+    return this.getJSON(`/api/list/folder-tracks?dir=${encodeURIComponent(dir)}`);
+  }
+  /** listAlbumTracks returns all audio files under the given album directory.
+   * Resolves by directory, not by tag — use this (rather than search) to load
+   * an album's tracks once you already have its Album.dir from listAlbums(),
+   * so a tag/directory-name mismatch or a similarly-named sibling album
+   * never causes wrong or missing tracks.
+   *
+   * Parameters:
+   *   dir (string) — album directory as returned by listAlbums(), e.g. "Jazz/Kind-Of-Blue"
+   *
+   * Returns:
+   *   Promise<AudioInfo[]> — tracks in disc/track/name order
+   *
+   * Example:
+   *   const albums = await api.listAlbums();
+   *   const tracks = await api.listAlbumTracks(albums[0].dir);
+   */
+  async listAlbumTracks(dir) {
+    return this.getJSON(`/api/list/album-tracks?dir=${encodeURIComponent(dir)}`);
+  }
+  /** queryTracks returns tracks matching the given criteria — used to build
+   * a playlist from criteria (artist name, release year range) rather than
+   * by manually browsing and queuing tracks one by one. Every field is
+   * optional; no filters returns every track.
+   *
+   * Parameters:
+   *   opts.artist         (string, optional)   — case-insensitive substring match against any artist name
+   *   opts.yearFrom       (number, optional)   — inclusive lower bound on release year
+   *   opts.yearTo         (number, optional)   — inclusive upper bound on release year
+   *   opts.excludeFolders (string[], optional) — folder paths to exclude, one-off for this query
+   *
+   * Returns:
+   *   Promise<AudioInfo[]> — matching tracks, sorted by date/artist/album/track order
+   *
+   * Example:
+   *   const tracks = await api.queryTracks({ artist: "eagles", yearFrom: 1965, yearTo: 1975 });
+   */
+  async queryTracks(opts) {
+    const params = new URLSearchParams();
+    if (opts.artist) params.set("artist", opts.artist);
+    if (opts.yearFrom) params.set("yearFrom", String(opts.yearFrom));
+    if (opts.yearTo) params.set("yearTo", String(opts.yearTo));
+    if (opts.excludeFolders && opts.excludeFolders.length > 0) {
+      params.set("exclude", opts.excludeFolders.join(","));
+    }
+    const qs = params.toString();
+    return this.getJSON(`/api/tracks${qs ? `?${qs}` : ""}`);
+  }
+  /** search queries the collection by title, album, or artist.
+   *
+   * Parameters:
+   *   q (string) — query; supports plain terms, field:value, and /regex/ syntax
+   *
+   * Returns:
+   *   Promise<AudioInfo[]> — matching records
+   *
+   * Example:
+   *   const results = await api.search("artist:Bach");
+   */
+  async search(q) {
+    return this.getJSON(`/api/search?q=${encodeURIComponent(q)}`);
+  }
+  /** show returns full metadata for the record identified by UUID.
+   *
+   * Parameters:
+   *   id (string) — UUID of the record
+   *
+   * Returns:
+   *   Promise<AudioInfo> — full metadata record; throws on 404
+   *
+   * Example:
+   *   const info = await api.show("550e8400-e29b-41d4-a716-446655440000");
+   */
+  async show(id) {
+    return this.getJSON(`/api/show/${encodeURIComponent(id)}`);
+  }
+  /** deleteRecord removes the record with the given UUID from the collection.
+   *
+   * Parameters:
+   *   id (string) — UUID of the record to delete
+   *
+   * Returns:
+   *   Promise<{status: string, id: string}> — confirmation; throws on 404
+   *
+   * Example:
+   *   await api.deleteRecord("550e8400-e29b-41d4-a716-446655440000");
+   */
+  async deleteRecord(id) {
+    const resp = await fetch(this.baseUrl + `/api/show/${encodeURIComponent(id)}`, {
+      method: "DELETE"
+    });
+    if (!resp.ok) {
+      const body = await resp.json().catch(() => ({
+        error: resp.statusText
+      }));
+      throw new Error(body.error ?? resp.statusText);
+    }
+    return resp.json();
+  }
+  /** startScan initiates an asynchronous re-scan of the collection's music directory.
+   *
+   * Returns:
+   *   Promise<ScanStarted> — confirmation with started_at timestamp; throws on 409 conflict
+   *
+   * Example:
+   *   const result = await api.startScan();
+   *   console.log(result.status); // "started"
+   */
+  async startScan() {
+    const resp = await fetch(this.baseUrl + "/api/scan", {
+      method: "POST"
+    });
+    if (resp.status !== 202) {
+      const body = await resp.json().catch(() => ({
+        error: resp.statusText
+      }));
+      throw new Error(body.error ?? resp.statusText);
+    }
+    return resp.json();
+  }
+  /** scanStatus returns the current state of the async scan.
+   *
+   * Returns:
+   *   Promise<ScanStatus> — idle | running | completed | error with optional timestamps
+   *
+   * Example:
+   *   const s = await api.scanStatus();
+   *   if (s.status === "running") { ... }
+   */
+  async scanStatus() {
+    return this.getJSON("/api/scan/status");
+  }
+  /** startSweep initiates an asynchronous sweep to remove stale database records.
+   *
+   * Returns:
+   *   Promise<ScanStarted> — confirmation with started_at timestamp; throws on 409 conflict
+   *
+   * Example:
+   *   const result = await api.startSweep();
+   */
+  async startSweep() {
+    const resp = await fetch(this.baseUrl + "/api/sweep", {
+      method: "POST"
+    });
+    if (resp.status !== 202) {
+      const body = await resp.json().catch(() => ({
+        error: resp.statusText
+      }));
+      throw new Error(body.error ?? resp.statusText);
+    }
+    return resp.json();
+  }
+  /** sweepStatus returns the current state of the async sweep.
+   *
+   * Returns:
+   *   Promise<SweepStatus> — idle | running | completed | error; completed includes records_removed
+   *
+   * Example:
+   *   const s = await api.sweepStatus();
+   *   if (s.status === "completed") console.log(s.records_removed);
+   */
+  async sweepStatus() {
+    return this.getJSON("/api/sweep/status");
+  }
+  /** shareStatus returns the current network-sharing state of the server.
+   *
+   * Returns:
+   *   Promise<ShareStatus> — {sharing, share_address, share_url}
+   *
+   * Example:
+   *   const s = await api.shareStatus();
+   *   if (s.sharing) console.log("Sharing at", s.share_url);
+   */
+  async shareStatus() {
+    return this.getJSON("/api/share/status");
+  }
+  /** shareAddresses returns the available non-loopback IPv4 addresses on the host.
+   *
+   * Returns:
+   *   Promise<string[]> — list of IPv4 address strings
+   *
+   * Example:
+   *   const addrs = await api.shareAddresses();
+   */
+  async shareAddresses() {
+    return this.getJSON("/api/share/addresses");
+  }
+  /** shareOn enables LAN sharing on the given IPv4 address and restarts the listener.
+   * The server responds immediately; poll shareStatus() until sharing === true.
+   *
+   * Parameters:
+   *   address (string) — IPv4 address to bind the LAN listener to
+   *
+   * Returns:
+   *   Promise<{status, poll_url}> — "restarting" acknowledgement
+   *
+   * Example:
+   *   const r = await api.shareOn("192.168.1.5");
+   */
+  async shareOn(address) {
+    const resp = await fetch(this.baseUrl + "/api/share/on", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        address
+      })
+    });
+    if (!resp.ok) {
+      const body = await resp.json().catch(() => ({
+        error: resp.statusText
+      }));
+      throw new Error(body.error ?? resp.statusText);
+    }
+    return resp.json();
+  }
+  /** shareOff disables LAN sharing and restarts the listener on loopback only.
+   * The server responds immediately; poll shareStatus() until sharing === false.
+   *
+   * Returns:
+   *   Promise<{status, poll_url}> — "restarting" acknowledgement
+   *
+   * Example:
+   *   const r = await api.shareOff();
+   */
+  async shareOff() {
+    return this.postJSON("/api/share/off");
+  }
+  /** getExcludedFolders returns the list of folder paths currently excluded from browse views.
+   *
+   * Returns:
+   *   Promise<string[]> — excluded folder paths (relative to AudioDir); empty when none are excluded
+   *
+   * Example:
+   *   const excluded = await api.getExcludedFolders();
+   */
+  async getExcludedFolders() {
+    return this.getJSON("/api/excluded-folders");
+  }
+  /** setExcludedFolders saves the list of excluded folder paths to the server config.
+   * Pass an empty array to clear all exclusions.
+   *
+   * Parameters:
+   *   excluded (string[]) — folder paths to exclude from browse views
+   *
+   * Returns:
+   *   Promise<string[]> — the saved list as confirmed by the server
+   *
+   * Example:
+   *   await api.setExcludedFolders(["Music/Seasonal"]);
+   */
+  async setExcludedFolders(excluded) {
+    const resp = await fetch(this.baseUrl + "/api/excluded-folders", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        excluded
+      })
+    });
+    if (!resp.ok) {
+      const body = await resp.json().catch(() => ({
+        error: resp.statusText
+      }));
+      throw new Error(body.error ?? resp.statusText);
+    }
+    return resp.json();
+  }
+  /** listPlaylists returns all saved playlists ordered by creation time descending.
+   *
+   * Returns:
+   *   Promise<PlaylistInfo[]> — playlist summaries
+   *
+   * Example:
+   *   const lists = await api.listPlaylists();
+   */
+  async listPlaylists() {
+    return this.getJSON("/api/playlists");
+  }
+  /** savePlaylist saves the given track IDs as a named playlist.
+   *
+   * Parameters:
+   *   name     (string)   — display name for the playlist
+   *   trackIds (string[]) — ordered list of AudioInfo UUIDs
+   *
+   * Returns:
+   *   Promise<{status, id}> — confirmation with the new playlist UUID
+   *
+   * Example:
+   *   const r = await api.savePlaylist("Morning Mix", queue.map(t => t.ID));
+   */
+  async savePlaylist(name, trackIds) {
+    const resp = await fetch(this.baseUrl + "/api/playlists", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        name,
+        trackIds
+      })
+    });
+    if (!resp.ok) {
+      const body = await resp.json().catch(() => ({
+        error: resp.statusText
+      }));
+      throw new Error(body.error ?? resp.statusText);
+    }
+    return resp.json();
+  }
+  /** loadPlaylist returns the ordered tracks for a saved playlist.
+   *
+   * Parameters:
+   *   id (string) — UUID of the playlist
+   *
+   * Returns:
+   *   Promise<AudioInfo[]> — tracks in playlist order; throws on 404
+   *
+   * Example:
+   *   const tracks = await api.loadPlaylist("550e8400-e29b-41d4-a716-446655440000");
+   */
+  async loadPlaylist(id) {
+    return this.getJSON(`/api/playlists/${encodeURIComponent(id)}`);
+  }
+  /** deletePlaylist removes a playlist from the collection.
+   *
+   * Parameters:
+   *   id (string) — UUID of the playlist to delete
+   *
+   * Returns:
+   *   Promise<{status, id}> — confirmation; throws on 404
+   *
+   * Example:
+   *   await api.deletePlaylist("550e8400-e29b-41d4-a716-446655440000");
+   */
+  async deletePlaylist(id) {
+    const resp = await fetch(this.baseUrl + `/api/playlists/${encodeURIComponent(id)}`, {
+      method: "DELETE"
+    });
+    if (!resp.ok) {
+      const body = await resp.json().catch(() => ({
+        error: resp.statusText
+      }));
+      throw new Error(body.error ?? resp.statusText);
+    }
+    return resp.json();
+  }
+  /** opmlExportUrl returns the download URL for a playlist's OPML export.
+   * No network request is made; the server sets a Content-Disposition header
+   * so navigating to this URL (e.g. via an <a download> element) downloads
+   * the file directly.
+   *
+   * Parameters:
+   *   id (string) — UUID of the playlist to export
+   *
+   * Returns:
+   *   string — URL suitable for a download link
+   *
+   * Example:
+   *   link.href = api.opmlExportUrl("550e8400-e29b-41d4-a716-446655440000");
+   */
+  opmlExportUrl(id) {
+    return `${this.baseUrl}/api/playlists/${encodeURIComponent(id)}/opml`;
+  }
+  /** importPlaylistOPML uploads an OPML file and creates a new playlist from it.
+   * Each outline is matched back to a track in this collection by its url
+   * attribute (content_url); unmatched entries are counted in the result
+   * rather than causing the import to fail.
+   *
+   * Parameters:
+   *   file (File)            — the OPML file to import
+   *   name (string, optional) — playlist name override; when omitted, the
+   *                             OPML document's own title is used
+   *
+   * Returns:
+   *   Promise<PlaylistImportResult> — the created playlist's id/name and match counts
+   *
+   * Example:
+   *   const result = await api.importPlaylistOPML(file);
+   *   console.log(`${result.imported} imported, ${result.skipped} skipped`);
+   */
+  async importPlaylistOPML(file, name) {
+    const form = new FormData();
+    form.set("file", file);
+    if (name) form.set("name", name);
+    const resp = await fetch(this.baseUrl + "/api/playlists/import-opml", {
+      method: "POST",
+      body: form
+    });
+    if (!resp.ok) {
+      const body = await resp.json().catch(() => ({
+        error: resp.statusText
+      }));
+      throw new Error(body.error ?? resp.statusText);
+    }
+    return resp.json();
+  }
+  /** audioUrl returns the streaming URL for the audio file with the given UUID.
+   * No network request is made.
+   *
+   * Parameters:
+   *   id (string) — UUID of the record
+   *
+   * Returns:
+   *   string — URL suitable for an HTMLAudioElement src attribute
+   *
+   * Example:
+   *   audio.src = api.audioUrl("550e8400-e29b-41d4-a716-446655440000");
+   */
+  audioUrl(id) {
+    return `${this.baseUrl}/api/audio/${encodeURIComponent(id)}`;
+  }
+  /** shutdown requests the server to gracefully stop.
+   *
+   * Returns:
+   *   Promise<{status: string}> — acknowledgement before the server exits
+   *
+   * Example:
+   *   await api.shutdown();
+   */
+  async shutdown() {
+    const resp = await fetch(this.baseUrl + "/api/shutdown", {
+      method: "POST"
+    });
+    if (!resp.ok) {
+      return {
+        status: "shutting down"
+      };
+    }
+    return resp.json().catch(() => ({
+      status: "shutting down"
+    }));
+  }
+  // ---- podcasts -----------------------------------------------------------
+  /** listPodcastSubscriptions returns every subscription parsed from Podcasts/subscriptions.md.
+   *
+   * Returns:
+   *   Promise<Subscription[]> — subscriptions in file order; empty when none yet
+   *
+   * Example:
+   *   const subs = await api.listPodcastSubscriptions();
+   */
+  async listPodcastSubscriptions() {
+    return this.getJSON("/api/podcasts/subscriptions");
+  }
+  /** addPodcastSubscription appends one subscription to Podcasts/subscriptions.md.
+   *
+   * Parameters:
+   *   label   (string) — display label for the show
+   *   feedURL (string) — the feed's URL
+   *
+   * Returns:
+   *   Promise<Subscription[]> — the full subscription list after the add
+   *
+   * Example:
+   *   await api.addPodcastSubscription("Radiolab", "https://feeds.wnyc.org/radiolab");
+   */
+  async addPodcastSubscription(label, feedURL) {
+    const resp = await fetch(this.baseUrl + "/api/podcasts/subscriptions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        label,
+        feedURL
+      })
+    });
+    if (!resp.ok) {
+      const body = await resp.json().catch(() => ({
+        error: resp.statusText
+      }));
+      throw new Error(body.error ?? resp.statusText);
+    }
+    return resp.json();
+  }
+  /** startPodcastSync initiates an asynchronous check of every subscribed
+   * feed for new episodes. Sync only discovers episode metadata; it does
+   * not download audio.
+   *
+   * Returns:
+   *   Promise<ScanStarted> — confirmation with started_at timestamp; throws on 409 conflict
+   *
+   * Example:
+   *   const result = await api.startPodcastSync();
+   */
+  async startPodcastSync() {
+    const resp = await fetch(this.baseUrl + "/api/podcasts/sync", {
+      method: "POST"
+    });
+    if (resp.status !== 202) {
+      const body = await resp.json().catch(() => ({
+        error: resp.statusText
+      }));
+      throw new Error(body.error ?? resp.statusText);
+    }
+    return resp.json();
+  }
+  /** podcastSyncStatus returns the current state of the async podcast sync.
+   *
+   * Returns:
+   *   Promise<PodcastSyncStatus> — idle | running | completed | error; completed includes feeds_checked/new_episodes
+   *
+   * Example:
+   *   const s = await api.podcastSyncStatus();
+   */
+  async podcastSyncStatus() {
+    return this.getJSON("/api/podcasts/sync/status");
+  }
+  /** listPodcastShows returns every subscribed show with its episode count
+   * and last sync outcome.
+   *
+   * Returns:
+   *   Promise<PodcastShowSummary[]> — one entry per synced feed
+   *
+   * Example:
+   *   const shows = await api.listPodcastShows();
+   */
+  async listPodcastShows() {
+    return this.getJSON("/api/podcasts/shows");
+  }
+  /** listPodcastShowEpisodes returns every episode stored under a show's label.
+   *
+   * Parameters:
+   *   label (string) — the show label, as returned by listPodcastShows()
+   *
+   * Returns:
+   *   Promise<PodcastEpisode[]> — episodes for that show, newest published first
+   *
+   * Example:
+   *   const episodes = await api.listPodcastShowEpisodes("Marketplace");
+   */
+  async listPodcastShowEpisodes(label) {
+    return this.getJSON(`/api/podcasts/shows/${encodeURIComponent(label)}/episodes`);
+  }
+  /** downloadPodcastEpisode fetches an episode's audio and marks it downloaded.
+   * Idempotent: calling it again on an already-downloaded episode is a no-op
+   * that returns the existing result.
+   *
+   * Parameters:
+   *   id (string) — the episode's id
+   *
+   * Returns:
+   *   Promise<PodcastEpisode> — the episode, updated with its new ContentURL and status
+   *
+   * Example:
+   *   const ep = await api.downloadPodcastEpisode(episodeId);
+   */
+  async downloadPodcastEpisode(id) {
+    return this.postJSON(`/api/podcasts/episodes/${encodeURIComponent(id)}/download`);
+  }
+  /** markPodcastEpisodeListened marks an episode listened and records the current time.
+   *
+   * Parameters:
+   *   id (string) — the episode's id
+   *
+   * Returns:
+   *   Promise<PodcastEpisode> — the episode after the update
+   *
+   * Example:
+   *   await api.markPodcastEpisodeListened(episodeId);
+   */
+  async markPodcastEpisodeListened(id) {
+    return this.postJSON(`/api/podcasts/episodes/${encodeURIComponent(id)}/listened`);
+  }
+  /** markPodcastEpisodeUnlistened reverts an episode to downloaded (or new) and clears ListenedAt.
+   *
+   * Parameters:
+   *   id (string) — the episode's id
+   *
+   * Returns:
+   *   Promise<PodcastEpisode> — the episode after the update
+   *
+   * Example:
+   *   await api.markPodcastEpisodeUnlistened(episodeId);
+   */
+  async markPodcastEpisodeUnlistened(id) {
+    return this.postJSON(`/api/podcasts/episodes/${encodeURIComponent(id)}/unlistened`);
+  }
+  /** setPodcastEpisodeKeep sets or clears an episode's Keep flag, exempting
+   * it from the retention sweep regardless of age.
+   *
+   * Parameters:
+   *   id   (string)  — the episode's id
+   *   keep (boolean) — true to exempt from the sweep, false to make it sweepable again
+   *
+   * Returns:
+   *   Promise<PodcastEpisode> — the episode after the update
+   *
+   * Example:
+   *   await api.setPodcastEpisodeKeep(episodeId, true);
+   */
+  async setPodcastEpisodeKeep(id, keep) {
+    const resp = await fetch(this.baseUrl + `/api/podcasts/episodes/${encodeURIComponent(id)}/keep`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        keep
+      })
+    });
+    if (!resp.ok) {
+      const body = await resp.json().catch(() => ({
+        error: resp.statusText
+      }));
+      throw new Error(body.error ?? resp.statusText);
+    }
+    return resp.json();
+  }
+  /** deletePodcastEpisode removes an episode's row and, if present, its downloaded file.
+   *
+   * Parameters:
+   *   id (string) — the episode's id
+   *
+   * Returns:
+   *   Promise<{status, id}> — confirmation; throws on 404
+   *
+   * Example:
+   *   await api.deletePodcastEpisode(episodeId);
+   */
+  async deletePodcastEpisode(id) {
+    const resp = await fetch(this.baseUrl + `/api/podcasts/episodes/${encodeURIComponent(id)}`, {
+      method: "DELETE"
+    });
+    if (!resp.ok) {
+      const body = await resp.json().catch(() => ({
+        error: resp.statusText
+      }));
+      throw new Error(body.error ?? resp.statusText);
+    }
+    return resp.json();
+  }
+  /** migratePodcastEpisode moves an episode's file into destination (relative
+   * to AudioDir, created if missing) and records it as a normal library track.
+   *
+   * Parameters:
+   *   id          (string) — the episode's id
+   *   destination (string) — destination folder, relative to AudioDir
+   *
+   * Returns:
+   *   Promise<{status, audio_id}> — the new library record's id
+   *
+   * Example:
+   *   const r = await api.migratePodcastEpisode(episodeId, "Classical/Lectures");
+   */
+  async migratePodcastEpisode(id, destination) {
+    const resp = await fetch(this.baseUrl + `/api/podcasts/episodes/${encodeURIComponent(id)}/migrate`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        destination
+      })
+    });
+    if (!resp.ok) {
+      const body = await resp.json().catch(() => ({
+        error: resp.statusText
+      }));
+      throw new Error(body.error ?? resp.statusText);
+    }
+    return resp.json();
+  }
+  /** startPodcastSweep initiates an asynchronous removal of stale listened episodes.
+   *
+   * Returns:
+   *   Promise<ScanStarted> — confirmation with started_at timestamp; throws on 409 conflict
+   *
+   * Example:
+   *   const result = await api.startPodcastSweep();
+   */
+  async startPodcastSweep() {
+    const resp = await fetch(this.baseUrl + "/api/podcasts/sweep", {
+      method: "POST"
+    });
+    if (resp.status !== 202) {
+      const body = await resp.json().catch(() => ({
+        error: resp.statusText
+      }));
+      throw new Error(body.error ?? resp.statusText);
+    }
+    return resp.json();
+  }
+  /** podcastSweepStatus returns the current state of the async podcast sweep.
+   *
+   * Returns:
+   *   Promise<PodcastSweepStatus> — idle | running | completed | error; completed includes episodes_removed
+   *
+   * Example:
+   *   const s = await api.podcastSweepStatus();
+   */
+  async podcastSweepStatus() {
+    return this.getJSON("/api/podcasts/sweep/status");
+  }
+  /** podcastEpisodeAudioUrl returns the streaming URL for a downloaded episode.
+   * No network request is made.
+   *
+   * Parameters:
+   *   id (string) — the episode's id
+   *
+   * Returns:
+   *   string — URL suitable for an HTMLAudioElement src attribute
+   *
+   * Example:
+   *   audio.src = api.podcastEpisodeAudioUrl(episodeId);
+   */
+  podcastEpisodeAudioUrl(id) {
+    return `${this.baseUrl}/api/podcasts/episodes/${encodeURIComponent(id)}/audio`;
+  }
+};
+
+// audiobox_player.ts
+function formatArtists(artists) {
+  if (!artists || artists.length === 0) return "";
+  return artists.map((a) => a.name).join(", ");
+}
+function formatDuration(iso) {
+  if (!iso) return "";
+  const m = iso.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
+  if (!m || !m[1] && !m[2] && !m[3]) return "";
+  const h = parseInt(m[1] ?? "0", 10);
+  const min = parseInt(m[2] ?? "0", 10);
+  const sec = parseInt(m[3] ?? "0", 10);
+  const mm = String(min).padStart(h > 0 ? 2 : 1, "0");
+  const ss = String(sec).padStart(2, "0");
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+function parseDurationSecs(iso) {
+  if (!iso) return 0;
+  const m = iso.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
+  if (!m) return 0;
+  const h = parseInt(m[1] ?? "0", 10);
+  const min = parseInt(m[2] ?? "0", 10);
+  const sec = parseInt(m[3] ?? "0", 10);
+  return h * 3600 + min * 60 + sec;
+}
+function buildBrowseQuery(tab, item) {
+  const escaped = item.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  switch (tab) {
+    case "albums":
+      return `album:"${escaped}"`;
+    case "artists":
+      return `artist:"${escaped}"`;
+    case "titles":
+      return `title:"${escaped}"`;
+    default:
+      return item;
+  }
+}
+function isFieldScopedQuery(q) {
+  return /^\s*(title|name|album|artist|genre|recording_of|recording)\s*:/i.test(q);
+}
+function dirOfContentURL(url) {
+  const parts = url.replace(/\\/g, "/").split("/");
+  parts.pop();
+  return parts.join("/");
+}
+function buildFolderTree(folders) {
+  const nodes = /* @__PURE__ */ new Map();
+  const ensure = (path, depth) => {
+    let n = nodes.get(path);
+    if (!n) {
+      n = {
+        path,
+        depth,
+        name: path.split("/").pop() ?? path,
+        ownCount: 0,
+        totalCount: 0,
+        hasChildren: false
+      };
+      nodes.set(path, n);
+    }
+    return n;
+  };
+  for (const f of folders) {
+    const parts = f.path.replace(/\\/g, "/").split("/").filter(Boolean);
+    if (parts.length === 0) continue;
+    ensure(parts.join("/"), parts.length - 1).ownCount += f.trackCount;
+    let acc = "";
+    for (let i = 0; i < parts.length; i++) {
+      acc = i === 0 ? parts[0] : `${acc}/${parts[i]}`;
+      ensure(acc, i).totalCount += f.trackCount;
+      if (i > 0) {
+        ensure(parts.slice(0, i).join("/"), i - 1).hasChildren = true;
+      }
+    }
+  }
+  return [
+    ...nodes.values()
+  ];
+}
+function librarianSortKey(name) {
+  const m = name.match(/^(the|an|a)\s+(\S.*)$/i);
+  return (m ? m[2] : name).toLowerCase();
+}
+function jumpLetter(name) {
+  const c = librarianSortKey(name).trim().charAt(0).toUpperCase();
+  return c >= "A" && c <= "Z" ? c : "#";
+}
+function literalJumpLetter(name) {
+  const c = name.trim().charAt(0).toUpperCase();
+  return c >= "A" && c <= "Z" ? c : "#";
+}
+function jumpLetters(name) {
+  const sorted = jumpLetter(name);
+  const literal = literalJumpLetter(name);
+  return sorted === literal ? [
+    sorted
+  ] : [
+    sorted,
+    literal
+  ];
+}
+function renderJumpBar(letters) {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ#".split("");
+  return `<div class="az-bar">` + alphabet.map((l) => `<button class="az-btn" data-jump-to="${l}"${letters.has(l) ? "" : " disabled"}>${l}</button>`).join("") + `</div>`;
+}
+function shuffleQueue(queue, currentIndex, preserveCurrent, rng = Math.random) {
+  const splitAt = preserveCurrent && currentIndex >= 0 ? currentIndex + 1 : 0;
+  const played = queue.slice(0, splitAt);
+  const remaining = queue.slice(splitAt);
+  for (let i = remaining.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [remaining[i], remaining[j]] = [
+      remaining[j],
+      remaining[i]
+    ];
+  }
+  return [
+    ...played,
+    ...remaining
+  ];
+}
+function podcastEpisodeToTrack(ep) {
+  return {
+    ID: ep.ID,
+    Created: ep.Created,
+    Updated: ep.Updated,
+    SchemaType: "PodcastEpisode",
+    Name: ep.Title,
+    Description: "",
+    ContentURL: ep.ContentURL,
+    EncodingFormat: "",
+    Duration: ep.Duration,
+    DatePublished: ep.Published,
+    InLanguage: "",
+    Genre: "",
+    Identifiers: [],
+    ByArtist: [],
+    InAlbum: ep.ShowLabel,
+    IsrcCode: "",
+    RecordingOf: "",
+    Checksum: "",
+    ChecksumAlgorithm: "",
+    SourceType: "podcast"
+  };
+}
+var STYLES = `
+:host {
+  display: block;
+  font-family: system-ui, sans-serif;
+  font-size: 14px;
+  color: #1a1a1a;
+  background: #f8f8f8;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  overflow: hidden;
+  max-width: 680px;
+}
+
+/* ---- header bar ---- */
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  background: #222;
+  color: #eee;
+}
+.header-title { font-weight: 600; font-size: 15px; }
+.shutdown-btn {
+  padding: 4px 10px;
+  border: 1px solid #555;
+  border-radius: 4px;
+  background: transparent;
+  color: #eee;
+  cursor: pointer;
+  font-size: 13px;
+}
+.shutdown-btn:hover { background: #c0392b; border-color: #c0392b; }
+
+/* ---- overlay screens (offline / init) ---- */
+.screen {
+  padding: 32px 24px;
+  text-align: center;
+  background: #fff;
+}
+.screen h2 { margin: 0 0 12px; font-size: 18px; }
+.screen p  { margin: 0 0 16px; color: #555; font-size: 13px; }
+.screen-btn {
+  padding: 8px 20px;
+  border: none;
+  border-radius: 4px;
+  background: #333;
+  color: #fff;
+  cursor: pointer;
+  font-size: 14px;
+}
+.screen-btn:hover { background: #555; }
+.screen-btn + .screen-btn { margin-left: 8px; }
+
+/* ---- browse panel ---- */
+.browse-panel { padding: 10px; border-bottom: 1px solid #ddd; }
+.tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+.tab {
+  padding: 5px 12px; border: 1px solid #ccc; border-radius: 4px;
+  background: #fff; cursor: pointer; font-size: 13px;
+}
+.tab.active { background: #333; color: #fff; border-color: #333; }
+.search-bar { display: flex; gap: 6px; }
+.search-bar input {
+  flex: 1; padding: 5px 8px; border: 1px solid #ccc;
+  border-radius: 4px; font-size: 13px;
+}
+.search-bar button {
+  padding: 5px 10px; border: 1px solid #ccc; border-radius: 4px;
+  background: #fff; cursor: pointer; font-size: 13px;
+}
+.list-panel {
+  margin-top: 8px; max-height: 200px; overflow-y: auto;
+  border: 1px solid #e8e8e8; border-radius: 4px; background: #fff;
+}
+.list-item {
+  padding: 6px 10px; cursor: pointer; border-bottom: 1px solid #f0f0f0;
+  display: flex; align-items: center; gap: 6px;
+}
+.list-item:hover { background: #f0f0f0; }
+.list-item:last-child { border-bottom: none; }
+.list-item-main { flex: 1; min-width: 0; }
+.list-item-title {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px;
+}
+.list-item-sub {
+  font-size: 11px; color: #888; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; margin-top: 1px;
+}
+.row-add-btn, .podcast-ep-btn {
+  flex-shrink: 0; padding: 2px 6px; border: 1px solid #ccc;
+  border-radius: 3px; background: #fff; color: #666;
+  cursor: pointer; font-size: 14px; line-height: 1.2;
+  display: inline-block; text-decoration: none; box-sizing: border-box;
+}
+.row-add-btn:hover, .podcast-ep-btn:hover { background: #e8f0fe; border-color: #4a90d9; color: #1a73e8; }
+.row-remove-btn, .podcast-ep-remove-btn {
+  flex-shrink: 0; padding: 2px 6px; border: 1px solid #ccc;
+  border-radius: 3px; background: #fff; color: #aaa;
+  cursor: pointer; font-size: 14px; line-height: 1.2;
+}
+.row-remove-btn:hover, .podcast-ep-remove-btn:hover { background: #fde8e8; border-color: #e74c3c; color: #e74c3c; }
+.list-empty { padding: 10px; color: #888; text-align: center; font-style: italic; }
+.az-bar {
+  display: flex; flex-wrap: wrap; gap: 2px; padding: 4px 8px;
+  border-bottom: 1px solid #e8e8e8; background: #fafafa;
+  position: sticky; top: 0; z-index: 1;
+}
+.az-btn {
+  flex: 0 0 auto; padding: 1px 4px; min-width: 16px; border: none;
+  border-radius: 2px; background: transparent; color: #4a90d9;
+  cursor: pointer; font-size: 11px; line-height: 1.4;
+}
+.az-btn:hover { background: #e8f0fe; }
+.az-btn:disabled { color: #ccc; cursor: default; }
+.az-btn:disabled:hover { background: transparent; }
+
+/* ---- folder tree ---- */
+.folder-toggle-btn {
+  flex-shrink: 0; padding: 2px 8px; border: 1px solid #ccc;
+  border-radius: 3px; background: #f5f5f5; color: #999; cursor: pointer; font-size: 11px;
+}
+.folder-toggle-btn.on { background: #e8f5e9; color: #2e7d32; border-color: #a5d6a7; }
+.folder-toggle-btn:hover { opacity: 0.8; }
+.folder-child > .list-item-main .list-item-title,
+.folder-child > .list-item-main .list-item-sub { padding-left: 18px; }
+.folder-child { background: #fafafa; }
+
+/* ---- grouped search results ---- */
+.search-group { border-bottom: 1px solid #e8e8e8; }
+.search-group:last-child { border-bottom: none; }
+.search-group-header {
+  display: flex; align-items: center; gap: 6px;
+  padding: 5px 10px; background: #f0f0f0; border-bottom: 1px solid #e8e8e8;
+}
+.search-group-label {
+  flex: 1; font-size: 11px; font-weight: 600; text-transform: uppercase; color: #666;
+}
+
+/* ---- drill-down bar ---- */
+.drill-back-bar {
+  display: flex; align-items: center; gap: 6px; padding: 6px 8px;
+  background: #f0f0f0; border-bottom: 1px solid #e0e0e0; font-size: 12px;
+}
+.drill-back-btn {
+  padding: 2px 8px; border: 1px solid #ccc; border-radius: 3px;
+  background: #fff; cursor: pointer; font-size: 12px; flex-shrink: 0;
+}
+.drill-back-btn:hover { background: #e8e8e8; }
+.drill-context-label {
+  flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #555;
+}
+.drill-add-all-btn {
+  padding: 2px 8px; border: 1px solid #4a90d9; border-radius: 3px;
+  background: #fff; color: #1a73e8; cursor: pointer; font-size: 12px; flex-shrink: 0;
+}
+.drill-add-all-btn:hover { background: #e8f0fe; }
+
+/* ---- now-playing panel ---- */
+.now-playing {
+  padding: 10px; background: #fff; border-bottom: 1px solid #ddd;
+}
+.track-title { font-weight: 600; font-size: 15px; }
+.track-sub { color: #555; font-size: 12px; margin-top: 2px; }
+.context-info { font-size: 11px; color: #888; margin: 4px 0 6px; }
+.controls { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.ctrl-btn {
+  padding: 4px 10px; border: 1px solid #ccc; border-radius: 4px;
+  background: #fff; cursor: pointer; font-size: 16px; line-height: 1;
+}
+.ctrl-btn:disabled { opacity: 0.4; cursor: default; }
+.progress {
+  display: flex; align-items: center; gap: 6px;
+  margin-bottom: 6px; font-size: 12px; color: #555;
+}
+.seek-bar { flex: 1; cursor: pointer; }
+.volume-row { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #555; }
+.volume-bar { width: 80px; cursor: pointer; }
+
+/* ---- queue panel ---- */
+.queue-panel { padding: 6px 10px 10px; border-bottom: 1px solid #ddd; }
+.queue-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.queue-title { font-weight: 600; font-size: 12px; text-transform: uppercase; color: #888; }
+.queue-actions { display: flex; gap: 4px; align-items: center; }
+.save-playlist-btn {
+  font-size: 11px; padding: 2px 6px; border: 1px solid #4a90d9;
+  border-radius: 3px; background: #fff; color: #1a73e8; cursor: pointer;
+}
+.save-playlist-btn:disabled { opacity: 0.4; cursor: default; }
+.save-playlist-btn:not(:disabled):hover { background: #e8f0fe; }
+.clear-queue-btn {
+  font-size: 11px; padding: 2px 6px; border: 1px solid #ccc;
+  border-radius: 3px; background: #fff; cursor: pointer;
+}
+.clear-queue-btn:disabled { opacity: 0.4; cursor: default; }
+.clear-queue-btn:not(:disabled):hover { background: #f0f0f0; }
+.shuffle-btn {
+  font-size: 11px; padding: 2px 6px; border: 1px solid #ccc;
+  border-radius: 3px; background: #fff; cursor: pointer;
+}
+.shuffle-btn:disabled { opacity: 0.4; cursor: default; }
+.shuffle-btn:not(:disabled):hover { background: #f0f0f0; }
+.toggle-queue-btn {
+  font-size: 11px; padding: 2px 6px; border: 1px solid #ccc;
+  border-radius: 3px; background: #fff; cursor: pointer;
+}
+.queue-list {
+  max-height: 140px; overflow-y: auto;
+  border: 1px solid #e8e8e8; border-radius: 4px; background: #fff;
+}
+.queue-item {
+  padding: 5px 10px; cursor: pointer; border-bottom: 1px solid #f0f0f0;
+  font-size: 12px; display: flex; align-items: center; gap: 4px;
+}
+.queue-item:hover { background: #f0f0f0; }
+.queue-item.current { background: #e8f0fe; font-weight: 600; }
+.queue-item:last-child { border-bottom: none; }
+.queue-item-name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.queue-remove-btn {
+  flex-shrink: 0; padding: 0 4px; border: none;
+  background: transparent; color: #aaa; cursor: pointer; font-size: 14px;
+}
+.queue-remove-btn:hover { color: #e74c3c; }
+
+/* ---- library panel ---- */
+.library-panel { padding: 8px 10px 10px; }
+.library-header {
+  display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;
+}
+.library-title { font-weight: 600; font-size: 12px; text-transform: uppercase; color: #888; }
+.toggle-library-btn {
+  font-size: 11px; padding: 2px 6px; border: 1px solid #ccc;
+  border-radius: 3px; background: #fff; cursor: pointer;
+}
+.library-body { display: flex; flex-direction: column; gap: 6px; }
+.library-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.lib-btn {
+  padding: 4px 12px; border: 1px solid #ccc; border-radius: 4px;
+  background: #fff; cursor: pointer; font-size: 12px;
+}
+.lib-btn:hover { background: #f0f0f0; }
+.lib-btn:disabled { opacity: 0.5; cursor: default; }
+.lib-status {
+  font-size: 11px; color: #555;
+}
+.lib-status.error { color: #c0392b; }
+.lib-status.ok    { color: #27ae60; }
+.share-url-text { font-family: monospace; font-size: 11px; color: #27ae60; }
+.share-addr-select {
+  font-size: 11px; padding: 2px 4px; border: 1px solid #ccc;
+  border-radius: 3px; background: #fff;
+}
+
+/* ---- podcasts ---- */
+.podcast-subscribe-row { display: flex; gap: 6px; padding: 8px 10px; }
+.podcast-subscribe-label, .podcast-subscribe-url {
+  flex: 1; min-width: 0; padding: 4px 6px; border: 1px solid #ccc;
+  border-radius: 4px; font-size: 12px;
+}
+.podcast-subscribe-status { display: block; padding: 0 10px 8px; }
+.podcast-ep-btn.podcast-keep-on { background: #fff8e1; border-color: #f9a825; color: #f9a825; }
+`;
+var PLAYER_TEMPLATE = `
+<style>${STYLES}</style>
+
+<div class="header">
+  <span class="header-title">audiobox</span>
+  <button class="shutdown-btn" title="Shut down the audiobox server">\u23FB Power Off</button>
+</div>
+
+<div class="browse-panel">
+  <div class="tabs">
+    <button class="tab active" data-tab="albums">Albums</button>
+    <button class="tab" data-tab="artists">Artists</button>
+    <button class="tab" data-tab="titles">Titles</button>
+    <button class="tab" data-tab="folders">Folders</button>
+    <button class="tab" data-tab="playlists">Playlists</button>
+    <button class="tab" data-tab="podcasts">Podcasts</button>
+  </div>
+  <div class="search-bar">
+    <input type="search" placeholder="Search, or album:Name / artist:Name / title:Name / /regex/"
+           title="Plain text searches everywhere. Narrow with album:, artist:, title:, or genre: (quote multi-word values), or use /regex/. On the Albums tab, plain text filters by album or artist name." />
+    <button class="search-btn">Search</button>
+  </div>
+  <div class="list-panel">
+    <div class="list-empty">Select a tab to browse</div>
+  </div>
+</div>
+
+<div class="now-playing">
+  <div class="track-title">(No track loaded)</div>
+  <div class="track-sub"></div>
+  <div class="context-info"></div>
+  <div class="controls">
+    <button class="ctrl-btn prev-btn" title="Previous">\u23EE</button>
+    <button class="ctrl-btn play-pause-btn" title="Play">\u25B6</button>
+    <button class="ctrl-btn next-btn" title="Next">\u23ED</button>
+  </div>
+  <div class="progress">
+    <span class="current-time">0:00</span>
+    <input type="range" class="seek-bar" min="0" max="100" value="0" step="0.1" />
+    <span class="total-time">0:00</span>
+  </div>
+  <div class="volume-row">
+    <span>Vol</span>
+    <input type="range" class="volume-bar" min="0" max="1" step="0.05" value="1" />
+  </div>
+  <audio class="audio-el"></audio>
+</div>
+
+<div class="queue-panel">
+  <div class="queue-header">
+    <span class="queue-title">Queue</span>
+    <div class="queue-actions">
+      <button class="save-playlist-btn" disabled>Save as Playlist</button>
+      <button class="clear-queue-btn" disabled>Clear</button>
+      <button class="shuffle-btn" title="Shuffle remaining tracks" disabled>\u21C4 Shuffle</button>
+      <button class="toggle-queue-btn">Hide</button>
+    </div>
+  </div>
+  <div class="queue-list">
+    <div class="list-empty">No tracks queued</div>
+  </div>
+</div>
+
+<div class="library-panel">
+  <div class="library-header">
+    <span class="library-title">Library</span>
+    <button class="toggle-library-btn">Hide</button>
+  </div>
+  <div class="library-body">
+    <div class="library-row">
+      <button class="lib-btn scan-btn">Scan</button>
+      <span class="lib-status scan-status"></span>
+    </div>
+    <div class="library-row">
+      <button class="lib-btn sweep-btn">Sweep</button>
+      <span class="lib-status sweep-status"></span>
+    </div>
+    <div class="library-row">
+      <button class="lib-btn podcast-sync-btn">Sync Podcasts</button>
+      <span class="lib-status podcast-sync-status"></span>
+    </div>
+    <div class="library-row">
+      <button class="lib-btn podcast-sweep-btn">Sweep Podcasts</button>
+      <span class="lib-status podcast-sweep-status"></span>
+    </div>
+    <div class="library-row">
+      <button class="lib-btn share-btn">Share</button>
+      <span class="lib-status share-status"></span>
+    </div>
+    <div class="library-row">
+      <button class="lib-btn import-opml-btn">Import Playlist (OPML)</button>
+      <input type="file" class="opml-file-input" accept=".opml,.xml,text/x-opml+xml,application/xml" hidden />
+      <span class="lib-status opml-import-status"></span>
+    </div>
+    <div class="library-row">
+      <button class="lib-btn build-playlist-btn">Build Playlist\u2026</button>
+      <span class="lib-status build-playlist-status"></span>
+    </div>
+  </div>
+</div>
+`;
+function getBaseClass() {
+  if (typeof HTMLElement !== "undefined") return HTMLElement;
+  return class {
+  };
+}
+var _Base = getBaseClass();
+var AudioInfoPlayer = class extends _Base {
+  static get observedAttributes() {
+    return [
+      "api-url"
+    ];
+  }
+  api;
+  audioEl;
+  queue = [];
+  currentIndex = -1;
+  /** True once playback has actually started (play() called) for the
+   * current queue — as opposed to merely being primed/selected. Building a
+   * queue primes currentIndex to 0 without playing anything, so shuffle
+   * treats that as "nothing played yet" and reshuffles the whole queue
+   * rather than pinning whatever happens to be at index 0. Reset whenever
+   * a fresh queue starts (see _addToQueue's wasEmpty branch).
+   */
+  hasPlaybackStarted = false;
+  drilldownTracks = [];
+  drilldownLabel = "";
+  currentBrowseTab = "albums";
+  folderCache = null;
+  folderEnabled = /* @__PURE__ */ new Map();
+  searchResultsMap = /* @__PURE__ */ new Map();
+  searchGroups = /* @__PURE__ */ new Map();
+  queueVisible = true;
+  libraryVisible = true;
+  seekDragging = false;
+  scanPollTimer = 0;
+  sweepPollTimer = 0;
+  podcastSyncPollTimer = 0;
+  podcastSweepPollTimer = 0;
+  podcastEpisodesMap = /* @__PURE__ */ new Map();
+  podcastDrilldownLabel = "";
+  constructor() {
+    super();
+    const shadow = this.attachShadow({
+      mode: "open"
+    });
+    shadow.innerHTML = PLAYER_TEMPLATE;
+    this.api = new AudioInfoAPI(this.getAttribute("api-url") ?? "");
+    this.audioEl = shadow.querySelector(".audio-el");
+    this._bindControls();
+    this._bindAudio();
+  }
+  attributeChangedCallback(name, _old, val) {
+    if (name === "api-url") {
+      this.api = new AudioInfoAPI(val ?? "");
+    }
+  }
+  connectedCallback() {
+    this._checkStatus();
+  }
+  get shadow() {
+    return this.shadowRoot;
+  }
+  qs(sel) {
+    return this.shadow.querySelector(sel);
+  }
+  // ---- startup: status check + init screen --------------------------------
+  async _checkStatus() {
+    try {
+      const s = await this.api.status();
+      if (!s.initialized) {
+        this._showInitScreen();
+      } else {
+        this._initPlayer();
+        await this._loadFolderEnabledFromServer();
+        this._initShareStatus();
+        this._loadTab("albums");
+      }
+    } catch (_e) {
+      this._showOfflineScreen();
+    }
+  }
+  _showOfflineScreen() {
+    this._overlayHTML(`
+      <div class="screen">
+        <h2>Service Offline</h2>
+        <p>The audiobox server is not reachable.<br>
+           Run <code>audiobox</code> in a terminal to start it.</p>
+        <button class="screen-btn retry-btn">Retry</button>
+      </div>
+    `);
+    this.shadow.querySelector(".retry-btn")?.addEventListener("click", () => {
+      this._clearOverlay();
+      this._checkStatus();
+    });
+  }
+  _showInitScreen() {
+    this._overlayHTML(`
+      <div class="screen">
+        <h2>Welcome to audiobox</h2>
+        <p>Your collection has not been set up yet.<br>
+           Click Initialize to create the standard ~/Audio directory layout.</p>
+        <button class="screen-btn init-btn">Initialize Collection</button>
+      </div>
+    `);
+    this.shadow.querySelector(".init-btn")?.addEventListener("click", async () => {
+      const btn = this.shadow.querySelector(".init-btn");
+      btn.disabled = true;
+      btn.textContent = "Initializing\u2026";
+      try {
+        await this.api.init();
+        this._clearOverlay();
+        this._initPlayer();
+        this._loadTab("albums");
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = "Initialize Collection";
+        const p = this.shadow.querySelector(".screen p");
+        p.textContent = `Error: ${String(e)}`;
+      }
+    });
+  }
+  _overlayHTML(html) {
+    const browsePanel = this.qs(".browse-panel");
+    let overlay = this.shadow.querySelector(".overlay");
+    if (!overlay) {
+      overlay = document.createElement("div");
+      overlay.className = "overlay";
+      browsePanel.parentNode.insertBefore(overlay, browsePanel);
+    }
+    overlay.innerHTML = html;
+    browsePanel.style.display = "none";
+  }
+  _clearOverlay() {
+    this.shadow.querySelector(".overlay")?.remove();
+    const browsePanel = this.qs(".browse-panel");
+    browsePanel.style.display = "";
+  }
+  // ---- player init --------------------------------------------------------
+  /** _initPlayer resets the now-playing panel to an idle state. */
+  _initPlayer() {
+    this.qs(".track-title").textContent = "(No track loaded)";
+    this.qs(".track-sub").textContent = "";
+    this.qs(".context-info").textContent = "";
+    this.qs(".seek-bar").value = "0";
+    this.qs(".current-time").textContent = "0:00";
+    this.qs(".total-time").textContent = "0:00";
+    this._refreshPlayState(false);
+  }
+  // ---- data loading -------------------------------------------------------
+  async _loadTab(tab) {
+    this.currentBrowseTab = tab;
+    this.shadow.querySelectorAll(".tab").forEach((b) => {
+      b.classList.toggle("active", b.dataset.tab === tab);
+    });
+    this._setListContent('<div class="list-empty">Loading\u2026</div>');
+    try {
+      const excl = this._getExcludedFolderPaths();
+      if (tab === "albums") {
+        const albums = await this.api.listAlbums(excl);
+        this._renderAlbumList(albums);
+      } else if (tab === "folders") {
+        const folders = await this.api.listFolders();
+        this.folderCache = folders;
+        this._renderFolderList(folders);
+      } else if (tab === "playlists") {
+        const lists = await this.api.listPlaylists();
+        this._renderPlaylistList(lists);
+      } else if (tab === "podcasts") {
+        await this._loadPodcastsTab();
+      } else {
+        const items = tab === "artists" ? await this.api.listArtists(excl) : await this.api.listTitles(excl);
+        this._renderStringList(items, tab);
+      }
+    } catch (e) {
+      this._setListContent(`<div class="list-empty">${this._escHtml(String(e))}</div>`);
+    }
+  }
+  /** _runSearch dispatches a search-box query to the right handler for the
+   * currently active browse tab. On the Albums tab it filters the album list
+   * itself (_searchAlbumsTab) so a query like an artist's name — with or
+   * without an explicit "artist:" prefix — narrows down to that artist's
+   * albums while staying in the Albums browsing view (click/add-to-queue
+   * still resolve by exact directory, not by tag). Every other tab keeps the
+   * existing cross-tab grouped-results search.
+   */
+  _runSearch(q) {
+    if (this.currentBrowseTab === "albums") {
+      this._searchAlbumsTab(q);
+    } else {
+      this._runGroupedSearch(q);
+    }
+  }
+  /** _searchAlbumsTab filters the Albums browse list down to albums that
+   * match the query by album name or artist name — a bare query (no field
+   * prefix) is tried against both album: and artist: so that typing e.g.
+   * "Shimabukuro" while browsing Albums finds his albums without requiring
+   * the user to know the artist: prefix syntax. An explicit field:value
+   * query (album:, artist:, title:, ...) is passed through as-is.
+   *
+   * Matches are resolved to albums by comparing each result track's
+   * directory (dirOfContentURL) against each album's exact `dir` — the same
+   * directory-based identity used by listAlbumTracks — so a tag/directory
+   * mismatch never causes an album to wrongly appear or disappear here.
+   */
+  async _searchAlbumsTab(q) {
+    const trimmed = q.trim();
+    if (!trimmed) return;
+    this._setListContent('<div class="list-empty">Searching\u2026</div>');
+    try {
+      let tracks;
+      if (isFieldScopedQuery(trimmed)) {
+        tracks = await this.api.search(trimmed);
+      } else {
+        const esc = (s) => s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+        const [byAlbum, byArtist] = await Promise.all([
+          this.api.search(`album:"${esc(trimmed)}"`),
+          this.api.search(`artist:"${esc(trimmed)}"`)
+        ]);
+        tracks = [
+          ...byAlbum,
+          ...byArtist
+        ];
+      }
+      if (tracks.length === 0) {
+        this._setListContent('<div class="list-empty">No matching albums</div>');
+        return;
+      }
+      const filtered = await this._albumsMatchingTracks(tracks);
+      if (filtered.length === 0) {
+        this._setListContent('<div class="list-empty">No matching albums</div>');
+        return;
+      }
+      this._renderAlbumList(filtered);
+    } catch (e) {
+      this._setListContent(`<div class="list-empty">${this._escHtml(String(e))}</div>`);
+    }
+  }
+  /** _albumsMatchingTracks resolves a set of tracks (e.g. from a tag-based
+   * search) back to the exact AlbumEntry objects they belong to, by matching
+   * each track's directory against each album's `dir`. Reused by both
+   * _searchAlbumsTab and _drillDownArtistAlbums so "queue this album" always
+   * goes through the same exact directory-based resolution as the Albums tab.
+   */
+  async _albumsMatchingTracks(tracks) {
+    const matchedDirs = new Set(tracks.map((t) => dirOfContentURL(t.ContentURL ?? "")));
+    const albums = await this.api.listAlbums(this._getExcludedFolderPaths());
+    return albums.filter((a) => matchedDirs.has(a.dir));
+  }
+  /** _drillDownArtistAlbums shows the albums an artist appears on (each with
+   * its own "add to queue" button) rather than a flat list of their
+   * individual tracks, so a whole album can be queued in one click from the
+   * Artists tab. Falls back to a flat track drilldown for tracks that can't
+   * be resolved to an album directory (e.g. loose singles at the AudioDir
+   * root).
+   */
+  async _drillDownArtistAlbums(artistName) {
+    this._setListContent('<div class="list-empty">Loading\u2026</div>');
+    try {
+      const esc = (s) => s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+      const tracks = await this.api.search(`artist:"${esc(artistName)}"`);
+      if (tracks.length === 0) {
+        this._setListContent('<div class="list-empty">No albums found</div>');
+        return;
+      }
+      const albums = await this._albumsMatchingTracks(tracks);
+      if (albums.length === 0) {
+        this._showDrilldown(tracks, `Artist: ${artistName}`);
+        return;
+      }
+      this._renderAlbumList(albums);
+    } catch (e) {
+      this._setListContent(`<div class="list-empty">${this._escHtml(String(e))}</div>`);
+    }
+  }
+  async _runGroupedSearch(q) {
+    if (!q.trim()) return;
+    const trimmed = q.trim();
+    this._setListContent('<div class="list-empty">Searching\u2026</div>');
+    this.searchResultsMap.clear();
+    this.searchGroups.clear();
+    try {
+      const esc = (s) => s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+      const [albumTracks, artistTracks, titleTracks, anyTracks] = await Promise.all([
+        this.api.search(`album:"${esc(trimmed)}"`),
+        this.api.search(`artist:"${esc(trimmed)}"`),
+        this.api.search(`title:"${esc(trimmed)}"`),
+        this.api.search(trimmed)
+      ]);
+      const seen = /* @__PURE__ */ new Set();
+      const dedup = (tracks) => {
+        const out = [];
+        for (const t of tracks) {
+          if (!seen.has(t.ID)) {
+            seen.add(t.ID);
+            out.push(t);
+          }
+        }
+        return out;
+      };
+      const groups = [
+        {
+          label: "Albums",
+          tracks: dedup(albumTracks)
+        },
+        {
+          label: "Artists",
+          tracks: dedup(artistTracks)
+        },
+        {
+          label: "Titles",
+          tracks: dedup(titleTracks)
+        },
+        {
+          label: "Tracks",
+          tracks: dedup(anyTracks)
+        }
+      ].filter((g) => g.tracks.length > 0);
+      for (const g of groups) {
+        this.searchGroups.set(g.label, g.tracks);
+        for (const t of g.tracks) this.searchResultsMap.set(t.ID, t);
+      }
+      const matchingFolders = this.folderCache ? this.folderCache.filter((f) => f.name.toLowerCase().includes(trimmed.toLowerCase()) || f.path.toLowerCase().includes(trimmed.toLowerCase())) : [];
+      if (groups.length === 0 && matchingFolders.length === 0) {
+        this._setListContent('<div class="list-empty">No results</div>');
+        return;
+      }
+      const html = [
+        ...groups.map((g) => this._renderSearchGroup(g.label, g.tracks)),
+        ...matchingFolders.length > 0 ? [
+          this._renderFolderSearchGroup(matchingFolders)
+        ] : []
+      ].join("");
+      this._setListContent(html);
+    } catch (e) {
+      this._setListContent(`<div class="list-empty">${this._escHtml(String(e))}</div>`);
+    }
+  }
+  _renderSearchGroup(label, tracks) {
+    const header = `<div class="search-group-header"><span class="search-group-label">${this._escHtml(label)} (${tracks.length})</span><button class="drill-add-all-btn" title="Add all to queue" data-group-label="${this._escAttr(label)}">\u2295 Add All</button></div>`;
+    const items = tracks.map((t) => {
+      const sub = [
+        formatArtists(t.ByArtist),
+        t.InAlbum
+      ].filter(Boolean).join(" \xB7 ");
+      return `<div class="list-item"><div class="list-item-main"><div class="list-item-title">${this._escHtml(t.Name || "(untitled)")}</div>` + (sub ? `<div class="list-item-sub">${this._escHtml(sub)}</div>` : "") + `</div><button class="row-add-btn" title="Add to queue" data-search-track-id="${this._escAttr(t.ID)}">\u2295</button><button class="row-remove-btn" title="Remove from queue" data-remove-track-id="${this._escAttr(t.ID)}">\u2296</button></div>`;
+    }).join("");
+    return `<div class="search-group">${header}${items}</div>`;
+  }
+  _renderFolderSearchGroup(folders) {
+    const header = `<div class="search-group-header"><span class="search-group-label">Folders (${folders.length})</span></div>`;
+    const items = folders.map((f) => `<div class="list-item"><div class="list-item-main"><div class="list-item-title">${this._escHtml(f.name)}</div><div class="list-item-sub">${this._escHtml(f.path)} \xB7 ${f.trackCount} track${f.trackCount !== 1 ? "s" : ""}</div></div><button class="row-add-btn" title="Add to queue" data-add-tab="folders" data-add-item="${this._escAttr(f.path)}">\u2295</button></div>`).join("");
+    return `<div class="search-group">${header}${items}</div>`;
+  }
+  // ---- list rendering -----------------------------------------------------
+  _setListContent(html) {
+    this.qs(".list-panel").innerHTML = html;
+  }
+  /** _renderAlbumList renders the albums browse list. data-browse-item is set to the
+   * album's directory (Album.dir) rather than its name, so drilling down or adding to
+   * queue resolves tracks by exact directory (listAlbumTracks) instead of a tag-based
+   * search — this avoids mixing tracks from a similarly-named sibling album (e.g.
+   * "Travel" vs "Travels with Jack") or missing tracks whose tags disagree with the
+   * directory-derived name. The visible text shows displayName; data-browse-label
+   * carries it through so the drilldown header reads correctly.
+   */
+  _renderAlbumList(albums) {
+    if (albums.length === 0) {
+      this._setListContent('<div class="list-empty">No items found</div>');
+      return;
+    }
+    const jumpBar = renderJumpBar(new Set(albums.flatMap((a) => jumpLetters(a.displayName))));
+    this._setListContent(jumpBar + albums.map((a) => `<div class="list-item" data-jump-letter="${jumpLetters(a.displayName).join(" ")}" data-browse-tab="albums" data-browse-item="${this._escAttr(a.dir)}" data-browse-label="${this._escAttr(a.displayName)}"><div class="list-item-main"><div class="list-item-title">${this._escHtml(a.displayName)}</div></div><button class="row-add-btn" title="Add to queue" data-add-tab="albums" data-add-item="${this._escAttr(a.dir)}">\u2295</button></div>`).join(""));
+  }
+  _renderStringList(items, tab) {
+    if (items.length === 0) {
+      this._setListContent('<div class="list-empty">No items found</div>');
+      return;
+    }
+    const jumpBar = renderJumpBar(new Set(items.flatMap((item) => jumpLetters(item))));
+    this._setListContent(jumpBar + items.map((item) => `<div class="list-item" data-jump-letter="${jumpLetters(item).join(" ")}" data-browse-tab="${this._escAttr(tab)}" data-browse-item="${this._escAttr(item)}"><div class="list-item-main"><div class="list-item-title">${this._escHtml(item)}</div></div><button class="row-add-btn" title="Add to queue" data-add-tab="${this._escAttr(tab)}" data-add-item="${this._escAttr(item)}">\u2295</button></div>`).join(""));
+  }
+  /** _renderFolderList renders the full folder tree as a single flat,
+   * indented list — one row per directory at every depth (not just the top
+   * two levels) — so a folder nested arbitrarily deep can still be selected,
+   * toggled, or drilled into directly. See buildFolderTree.
+   */
+  _renderFolderList(folders) {
+    if (folders.length === 0) {
+      this._setListContent('<div class="list-empty">No folders found</div>');
+      return;
+    }
+    const tree = buildFolderTree(folders).sort((a, b) => a.path.localeCompare(b.path));
+    let html = "";
+    for (const node of tree) {
+      const selfEnabled = this._isFolderEnabled(node.path);
+      const effectiveEnabled = this._isFolderEffectivelyEnabled(node.path);
+      const name = this._deslugify(node.name);
+      const tCls = selfEnabled ? " on" : "";
+      const addDis = effectiveEnabled ? "" : " disabled";
+      const rowCls = node.depth > 0 ? " folder-child" : "";
+      const indent = node.depth > 0 ? ` style="padding-left: ${node.depth * 1.25}em"` : "";
+      html += `<div class="list-item${rowCls}" data-browse-tab="folders" data-browse-item="${this._escAttr(node.path)}"><div class="list-item-main"${indent}><div class="list-item-title">${this._escHtml(name)}</div><div class="list-item-sub">${node.totalCount} track${node.totalCount !== 1 ? "s" : ""}` + (node.hasChildren ? ` \xB7 sub-folders` : "") + `</div></div><button class="folder-toggle-btn${tCls}" data-toggle-folder="${this._escAttr(node.path)}">${selfEnabled ? "ON" : "OFF"}</button><button class="row-add-btn"${addDis} title="Add to queue" data-add-tab="folders" data-add-item="${this._escAttr(node.path)}">\u2295</button></div>`;
+    }
+    this._setListContent(html);
+  }
+  _renderPlaylistList(lists) {
+    if (lists.length === 0) {
+      this._setListContent('<div class="list-empty">No saved playlists</div>');
+      return;
+    }
+    this._setListContent(lists.map((pl) => `<div class="list-item"><div class="list-item-main"><div class="list-item-title">${this._escHtml(pl.name)}</div><div class="list-item-sub">${pl.trackCount} track${pl.trackCount !== 1 ? "s" : ""}</div></div><button class="row-add-btn" title="Load playlist into queue" data-playlist-load="${this._escAttr(pl.id)}">\u25B6</button><a class="row-add-btn" title="Export as OPML" href="${this._escAttr(this.api.opmlExportUrl(pl.id))}" download="${this._escAttr(pl.name)}.opml">\u21E9</a><button class="row-remove-btn" title="Delete playlist" data-playlist-delete="${this._escAttr(pl.id)}">\u2715</button></div>`).join(""));
+  }
+  /** _loadPodcastsTab fetches subscriptions and synced shows in parallel and
+   * renders them as two stacked groups in the list panel: a Subscriptions
+   * group (read-only list plus an Add Subscription form) and a Shows group
+   * (each row drills down into that show's episodes). Callable directly
+   * (e.g. after adding a subscription) as well as from _loadTab.
+   */
+  async _loadPodcastsTab() {
+    try {
+      const [subs, shows] = await Promise.all([
+        this.api.listPodcastSubscriptions(),
+        this.api.listPodcastShows()
+      ]);
+      this._setListContent(`<div class="search-group">${this._renderPodcastSubscriptions(subs)}</div><div class="search-group"><div class="search-group-header"><span class="search-group-label">Shows (${shows.length})</span></div>` + this._renderPodcastShows(shows) + `</div>`);
+    } catch (e) {
+      this._setListContent(`<div class="list-empty">${this._escHtml(String(e))}</div>`);
+    }
+  }
+  _renderPodcastSubscriptions(subs) {
+    const rows = subs.map((s) => `<div class="list-item"><div class="list-item-main"><div class="list-item-title">${this._escHtml(s.Label)}</div><div class="list-item-sub">${this._escHtml(s.FeedURL)}</div></div></div>`).join("");
+    return `<div class="search-group-header"><span class="search-group-label">Subscriptions (${subs.length})</span></div>` + (rows || '<div class="list-empty">No subscriptions yet \u2014 add one below.</div>') + `<div class="podcast-subscribe-row"><input type="text" class="podcast-subscribe-label" placeholder="Show label" /><input type="url" class="podcast-subscribe-url" placeholder="Feed URL" /><button class="lib-btn podcast-subscribe-btn">Add</button></div><span class="lib-status podcast-subscribe-status"></span>`;
+  }
+  _renderPodcastShows(shows) {
+    if (shows.length === 0) {
+      return '<div class="list-empty">No synced shows yet \u2014 add a subscription above, then Sync Podcasts (Library panel).</div>';
+    }
+    return shows.map((s) => `<div class="list-item" data-podcast-show="${this._escAttr(s.label)}"><div class="list-item-main"><div class="list-item-title">${this._escHtml(s.label)}</div><div class="list-item-sub">${s.episodeCount} episode${s.episodeCount !== 1 ? "s" : ""}` + (s.lastError ? ` \xB7 error: ${this._escHtml(s.lastError)}` : "") + `</div></div></div>`).join("");
+  }
+  /** _drillDownPodcastShow fetches a show's episodes and renders them
+   * grouped by status (New / Downloaded / Listened) in the list panel.
+   */
+  async _drillDownPodcastShow(label) {
+    this._setListContent('<div class="list-empty">Loading\u2026</div>');
+    try {
+      const episodes = await this.api.listPodcastShowEpisodes(label);
+      this._showPodcastEpisodes(label, episodes);
+    } catch (e) {
+      this._setListContent(`<div class="list-empty">${this._escHtml(String(e))}</div>`);
+    }
+  }
+  _showPodcastEpisodes(label, episodes) {
+    this.podcastDrilldownLabel = label;
+    this.podcastEpisodesMap.clear();
+    for (const ep of episodes) this.podcastEpisodesMap.set(ep.ID, ep);
+    const backBar = `<div class="drill-back-bar"><button class="drill-back-btn" data-podcast-back>\u2190 Back</button><span class="drill-context-label">\u{1F399} ${this._escHtml(label)}</span></div>`;
+    const groups = [
+      {
+        title: "New",
+        items: episodes.filter((e) => e.Status === "new")
+      },
+      {
+        title: "Downloaded",
+        items: episodes.filter((e) => e.Status === "downloaded")
+      },
+      {
+        title: "Listened",
+        items: episodes.filter((e) => e.Status === "listened")
+      }
+    ].filter((g) => g.items.length > 0);
+    if (groups.length === 0) {
+      this._setListContent(backBar + '<div class="list-empty">No episodes yet</div>');
+      return;
+    }
+    const body = groups.map((g) => `<div class="search-group-header"><span class="search-group-label">${g.title} (${g.items.length})</span></div>` + g.items.map((ep) => this._renderPodcastEpisodeRow(ep)).join("")).join("");
+    this._setListContent(backBar + body);
+  }
+  _renderPodcastEpisodeRow(ep) {
+    const sub = [
+      formatDuration(ep.Duration),
+      ep.Published ? new Date(ep.Published).toLocaleDateString() : ""
+    ].filter(Boolean).join(" \xB7 ");
+    const buttons = [];
+    if (ep.Status === "new") {
+      buttons.push(`<button class="podcast-ep-btn" title="Download" data-podcast-download="${this._escAttr(ep.ID)}">\u2B07</button>`);
+    } else {
+      buttons.push(`<button class="podcast-ep-btn" title="Add to queue" data-podcast-queue="${this._escAttr(ep.ID)}">\u2295</button>`);
+      if (ep.Status === "listened") {
+        buttons.push(`<button class="podcast-ep-btn" title="Mark unlistened" data-podcast-unlisten="${this._escAttr(ep.ID)}">\u21BA</button>`);
+      } else {
+        buttons.push(`<button class="podcast-ep-btn" title="Mark listened" data-podcast-listen="${this._escAttr(ep.ID)}">\u2713</button>`);
+      }
+      buttons.push(`<button class="podcast-ep-btn${ep.Keep ? " podcast-keep-on" : ""}" title="${ep.Keep ? "Un-keep" : "Keep (exempt from cleanup)"}" data-podcast-keep="${this._escAttr(ep.ID)}">${ep.Keep ? "\u2605" : "\u2606"}</button>`);
+      buttons.push(`<button class="podcast-ep-btn" title="Migrate to library" data-podcast-migrate="${this._escAttr(ep.ID)}">\u21EA</button>`);
+    }
+    buttons.push(`<button class="podcast-ep-remove-btn" title="Delete" data-podcast-delete="${this._escAttr(ep.ID)}">\u2715</button>`);
+    return `<div class="list-item"><div class="list-item-main"><div class="list-item-title">${this._escHtml(ep.Title || "(untitled)")}</div>` + (sub ? `<div class="list-item-sub">${this._escHtml(sub)}</div>` : "") + `</div>` + buttons.join("") + `</div>`;
+  }
+  /** _handlePodcastEpisodeAction dispatches a click on one of an episode
+   * row's action buttons (identified by which data-podcast-* attribute is
+   * present) to the matching API call, then refreshes the current show's
+   * episode list so the row reflects the new state. Queueing is the one
+   * action that doesn't change episode state server-side, so it skips the
+   * refresh.
+   */
+  async _handlePodcastEpisodeAction(btn) {
+    try {
+      if (btn.dataset.podcastDownload !== void 0) {
+        await this.api.downloadPodcastEpisode(btn.dataset.podcastDownload);
+      } else if (btn.dataset.podcastQueue !== void 0) {
+        const ep = this.podcastEpisodesMap.get(btn.dataset.podcastQueue);
+        if (ep) this._addToQueue([
+          podcastEpisodeToTrack(ep)
+        ]);
+        return;
+      } else if (btn.dataset.podcastListen !== void 0) {
+        await this.api.markPodcastEpisodeListened(btn.dataset.podcastListen);
+      } else if (btn.dataset.podcastUnlisten !== void 0) {
+        await this.api.markPodcastEpisodeUnlistened(btn.dataset.podcastUnlisten);
+      } else if (btn.dataset.podcastKeep !== void 0) {
+        const ep = this.podcastEpisodesMap.get(btn.dataset.podcastKeep);
+        if (ep) await this.api.setPodcastEpisodeKeep(ep.ID, !ep.Keep);
+      } else if (btn.dataset.podcastMigrate !== void 0) {
+        const dest = prompt("Migrate to which folder under your audio library? (e.g. Classical/Lectures)");
+        if (dest === null || !dest.trim()) return;
+        await this.api.migratePodcastEpisode(btn.dataset.podcastMigrate, dest.trim());
+      } else if (btn.dataset.podcastDelete !== void 0) {
+        if (!confirm("Delete this episode and its downloaded file?")) return;
+        await this.api.deletePodcastEpisode(btn.dataset.podcastDelete);
+      } else {
+        return;
+      }
+      await this._drillDownPodcastShow(this.podcastDrilldownLabel);
+    } catch (e) {
+      console.warn("podcast episode action:", String(e));
+    }
+  }
+  async _handleAddPodcastSubscription() {
+    const labelInput = this.qs(".podcast-subscribe-label");
+    const urlInput = this.qs(".podcast-subscribe-url");
+    const status = this.qs(".podcast-subscribe-status");
+    const label = labelInput.value.trim();
+    const feedURL = urlInput.value.trim();
+    if (!label || !feedURL) {
+      status.className = "lib-status error";
+      status.textContent = "Label and feed URL are both required.";
+      return;
+    }
+    status.className = "lib-status";
+    status.textContent = "Adding\u2026";
+    try {
+      await this.api.addPodcastSubscription(label, feedURL);
+      await this._loadPodcastsTab();
+    } catch (e) {
+      status.className = "lib-status error";
+      status.textContent = String(e);
+    }
+  }
+  /** _showDrilldown renders a track list inside the list panel with a back bar.
+   * Stores the tracks in drilldownTracks for add-all and per-item add actions.
+   * Does NOT modify the queue.
+   *
+   * Parameters:
+   *   tracks (AudioInfo[]) — tracks to display
+   *   label  (string)      — descriptive label shown in the back bar
+   */
+  _showDrilldown(tracks, label) {
+    this.drilldownTracks = tracks;
+    this.drilldownLabel = label;
+    const backBar = `<div class="drill-back-bar"><button class="drill-back-btn">\u2190 Back</button><span class="drill-context-label">${this._escHtml(label)}</span>` + (tracks.length > 0 ? `<button class="drill-add-all-btn">\u2295 Add All</button>` : "") + `</div>`;
+    if (tracks.length === 0) {
+      this._setListContent(backBar + '<div class="list-empty">No results</div>');
+      return;
+    }
+    const items = tracks.map((t, i) => {
+      const sub = [
+        formatArtists(t.ByArtist),
+        t.InAlbum
+      ].filter(Boolean).join(" \xB7 ");
+      return `<div class="list-item"><div class="list-item-main"><div class="list-item-title">${this._escHtml(t.Name || "(untitled)")}</div>` + (sub ? `<div class="list-item-sub">${this._escHtml(sub)}</div>` : "") + `</div><button class="row-add-btn" title="Add to queue" data-drilldown-index="${i}">\u2295</button></div>`;
+    }).join("");
+    this._setListContent(backBar + items);
+  }
+  /** _drillDownFolder fetches all tracks under a folder path and renders them in the list panel. */
+  _drillDownFolder(path) {
+    this._setListContent('<div class="list-empty">Loading\u2026</div>');
+    const parts = path.replace(/\\/g, "/").split("/").filter(Boolean);
+    const label = `\u{1F4C1} ${parts[parts.length - 1] || path}`;
+    this.api.listFolderTracks(path).then((tracks) => this._showDrilldown(tracks, label)).catch((err) => this._setListContent(`<div class="list-empty">${this._escHtml(String(err))}</div>`));
+  }
+  /** _drillDownAlbum fetches all tracks under an album directory and renders them
+   * in the list panel. Uses the exact directory rather than a tag-based search so
+   * a tag/directory-name mismatch or a similarly-named sibling album never causes
+   * wrong or missing tracks.
+   */
+  _drillDownAlbum(dir, label) {
+    this._setListContent('<div class="list-empty">Loading\u2026</div>');
+    this.api.listAlbumTracks(dir).then((tracks) => this._showDrilldown(tracks, label)).catch((err) => this._setListContent(`<div class="list-empty">${this._escHtml(String(err))}</div>`));
+  }
+  /** _drillDown fetches tracks for a browse item and renders them in the list panel. */
+  _drillDown(tab, item) {
+    this._setListContent('<div class="list-empty">Loading\u2026</div>');
+    const q = buildBrowseQuery(tab, item);
+    const label = `${tab}: ${item}`;
+    this.api.search(q).then((tracks) => this._showDrilldown(tracks, label)).catch((err) => this._setListContent(`<div class="list-empty">${this._escHtml(String(err))}</div>`));
+  }
+  /** _audioSrcFor resolves the streaming URL for a queue entry: the podcast
+   * episode audio endpoint for a podcast track, the regular library audio
+   * endpoint for everything else. See podcastEpisodeToTrack/QueueTrack.
+   */
+  _audioSrcFor(info) {
+    return info.SourceType === "podcast" ? this.api.podcastEpisodeAudioUrl(info.ID) : this.api.audioUrl(info.ID);
+  }
+  /** _addToQueue appends tracks to the playback queue without starting playback.
+   * When the queue was empty the first track is primed in the player but not played.
+   *
+   * Parameters:
+   *   tracks (QueueTrack[]) — tracks to append
+   */
+  _addToQueue(tracks) {
+    if (tracks.length === 0) return;
+    const wasEmpty = this.queue.length === 0 && this.currentIndex < 0;
+    this.queue = [
+      ...this.queue,
+      ...tracks
+    ];
+    if (wasEmpty) {
+      this.hasPlaybackStarted = false;
+      this.currentIndex = 0;
+      this.audioEl.src = this._audioSrcFor(this.queue[0]);
+      this._showNowPlaying(this.queue[0]);
+      this._refreshPlayState(false);
+    }
+    this._updateQueuePanel();
+  }
+  /** _shuffleQueue applies a Fisher-Yates shuffle to the queue. Once
+   * playback has actually started (hasPlaybackStarted), the currently
+   * playing track and everything already played are left in place and only
+   * the unplayed tail is shuffled. Before playback has started — a queue
+   * that's been built and primed but never played — the entire queue is
+   * shuffled, including whatever sits at index 0, and the (possibly new)
+   * top track is re-primed as selected but not auto-played.
+   */
+  _shuffleQueue() {
+    const preserveCurrent = this.hasPlaybackStarted;
+    this.queue = shuffleQueue(this.queue, this.currentIndex, preserveCurrent);
+    if (!preserveCurrent && this.queue.length > 0) {
+      this.currentIndex = 0;
+      this.audioEl.src = this._audioSrcFor(this.queue[0]);
+      this._showNowPlaying(this.queue[0]);
+      this._refreshPlayState(false);
+    }
+    this._updateQueuePanel();
+  }
+  // ---- playback -----------------------------------------------------------
+  _playIndex(index) {
+    if (index < 0 || index >= this.queue.length) return;
+    this.currentIndex = index;
+    const info = this.queue[index];
+    this.audioEl.src = this._audioSrcFor(info);
+    this.audioEl.play().catch(() => {
+    });
+    this._showNowPlaying(info);
+    this._updateQueuePanel();
+  }
+  _showNowPlaying(info) {
+    this.qs(".track-title").textContent = info.Name || "(untitled)";
+    const sub = [
+      formatArtists(info.ByArtist),
+      info.InAlbum
+    ].filter(Boolean).join(" \u2014 ");
+    this.qs(".track-sub").textContent = sub;
+    const parts = (info.ContentURL ?? "").replace(/\\/g, "/").split("/");
+    const folder = parts.length >= 2 ? parts[parts.length - 2] : "";
+    this.qs(".context-info").textContent = folder ? `\u{1F4C1} ${folder}` : "";
+  }
+  _refreshPlayState(playing) {
+    this.qs(".play-pause-btn").textContent = playing ? "\u23F8" : "\u25B6";
+    this.qs(".prev-btn").disabled = this.currentIndex <= 0;
+    this.qs(".next-btn").disabled = this.currentIndex >= this.queue.length - 1;
+  }
+  _updateQueuePanel() {
+    const list = this.qs(".queue-list");
+    const title = this.qs(".queue-title");
+    const shuffleBtn = this.qs(".shuffle-btn");
+    const clearBtn = this.qs(".clear-queue-btn");
+    const savePlaylistBtn = this.qs(".save-playlist-btn");
+    shuffleBtn.disabled = this.queue.length === 0;
+    clearBtn.disabled = this.queue.length === 0;
+    savePlaylistBtn.disabled = this.queue.length === 0;
+    if (this.queue.length === 0) {
+      list.innerHTML = '<div class="list-empty">No tracks queued</div>';
+      title.textContent = "Queue";
+      return;
+    }
+    const totalSecs = this.queue.reduce((sum, t) => sum + parseDurationSecs(t.Duration), 0);
+    const totalStr = totalSecs > 0 ? this._fmtSecs(totalSecs) : "";
+    title.textContent = totalStr ? `Queue (${this.queue.length} \xB7 ~${totalStr})` : `Queue (${this.queue.length})`;
+    list.innerHTML = this.queue.map((t, i) => {
+      const cls = i === this.currentIndex ? " current" : "";
+      return `<div class="queue-item${cls}" data-queue-index="${i}"><span class="queue-item-name">${this._escHtml(t.Name || "(untitled)")}</span><button class="queue-remove-btn" data-remove-index="${i}">\xD7</button></div>`;
+    }).join("");
+  }
+  // ---- audio event binding ------------------------------------------------
+  _bindAudio() {
+    this.audioEl.addEventListener("play", () => {
+      this.hasPlaybackStarted = true;
+      this._refreshPlayState(true);
+    });
+    this.audioEl.addEventListener("pause", () => this._refreshPlayState(false));
+    this.audioEl.addEventListener("ended", () => {
+      const finished = this.queue[this.currentIndex];
+      if (finished?.SourceType === "podcast") {
+        this.api.markPodcastEpisodeListened(finished.ID).catch((e) => console.warn("mark podcast episode listened:", e));
+      }
+      this.queue.splice(this.currentIndex, 1);
+      if (this.currentIndex < this.queue.length) {
+        this._playIndex(this.currentIndex);
+      } else {
+        this.currentIndex = -1;
+        this._refreshPlayState(false);
+        this._initPlayer();
+        this._updateQueuePanel();
+      }
+    });
+    this.audioEl.addEventListener("timeupdate", () => {
+      if (this.seekDragging || isNaN(this.audioEl.duration)) return;
+      const pct = this.audioEl.currentTime / this.audioEl.duration * 100;
+      this.qs(".seek-bar").value = String(pct);
+      this.qs(".current-time").textContent = this._fmtSecs(this.audioEl.currentTime);
+      this.qs(".total-time").textContent = this._fmtSecs(this.audioEl.duration);
+    });
+    this.audioEl.addEventListener("loadedmetadata", () => {
+      if (!isNaN(this.audioEl.duration)) {
+        this.qs(".total-time").textContent = this._fmtSecs(this.audioEl.duration);
+      }
+    });
+  }
+  // ---- UI control binding -------------------------------------------------
+  _bindControls() {
+    this.shadow.querySelectorAll(".tab").forEach((btn) => {
+      btn.addEventListener("click", () => this._loadTab(btn.dataset.tab));
+    });
+    const searchInput = this.qs(".search-bar input");
+    this.qs(".search-btn").addEventListener("click", () => this._runSearch(searchInput.value));
+    searchInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        this._runSearch(searchInput.value);
+      }
+    });
+    this.qs(".list-panel").addEventListener("click", (e) => {
+      const podcastBtn = e.target.closest("[data-podcast-download], [data-podcast-queue], [data-podcast-listen], [data-podcast-unlisten], [data-podcast-keep], [data-podcast-migrate], [data-podcast-delete]");
+      if (podcastBtn) {
+        this._handlePodcastEpisodeAction(podcastBtn);
+        return;
+      }
+      if (e.target.closest(".podcast-subscribe-btn")) {
+        this._handleAddPodcastSubscription();
+        return;
+      }
+      if (e.target.closest("[data-podcast-back]")) {
+        this._loadTab("podcasts");
+        return;
+      }
+      const showEl = e.target.closest("[data-podcast-show]");
+      if (showEl) {
+        this._drillDownPodcastShow(showEl.dataset.podcastShow ?? "");
+        return;
+      }
+      const jumpBtn = e.target.closest("[data-jump-to]");
+      if (jumpBtn) {
+        if (jumpBtn.disabled) return;
+        const letter = jumpBtn.dataset.jumpTo;
+        const panel = this.qs(".list-panel");
+        const target = panel.querySelector(`[data-jump-letter~="${letter}"]`);
+        if (target) {
+          const azBar = panel.querySelector(".az-bar");
+          const stickyOffset = azBar?.getBoundingClientRect().height ?? 0;
+          panel.scrollTop = target.offsetTop - stickyOffset;
+        }
+        return;
+      }
+      const toggleBtn = e.target.closest("[data-toggle-folder]");
+      if (toggleBtn) {
+        const path = toggleBtn.dataset.toggleFolder;
+        this.folderEnabled.set(path, !this._isFolderEnabled(path));
+        this.api.setExcludedFolders(this._getExcludedFolderPaths()).catch((e2) => console.warn("save folder exclusions:", e2));
+        if (this.folderCache) this._renderFolderList(this.folderCache);
+        const activeTab = this.shadow.querySelector(".tab.active");
+        const activeTabName = activeTab?.dataset.tab;
+        if (activeTabName && activeTabName !== "folders") {
+          this._loadTab(activeTabName);
+        }
+        return;
+      }
+      const plLoadBtn = e.target.closest("[data-playlist-load]");
+      if (plLoadBtn) {
+        const id = plLoadBtn.dataset.playlistLoad;
+        this.api.loadPlaylist(id).then((tracks) => this._addToQueue(tracks)).catch((err) => console.warn("load playlist:", String(err)));
+        return;
+      }
+      const plDelBtn = e.target.closest("[data-playlist-delete]");
+      if (plDelBtn) {
+        const id = plDelBtn.dataset.playlistDelete;
+        if (!confirm("Delete this playlist?")) return;
+        this.api.deletePlaylist(id).then(() => this._loadTab("playlists")).catch((err) => console.warn("delete playlist:", String(err)));
+        return;
+      }
+      const removeBtn = e.target.closest(".row-remove-btn");
+      if (removeBtn) {
+        const id = removeBtn.dataset.removeTrackId ?? "";
+        const idx = this.queue.findIndex((t) => t.ID === id);
+        if (idx !== -1) {
+          const wasPlaying = idx === this.currentIndex;
+          this.queue.splice(idx, 1);
+          if (wasPlaying) {
+            this.audioEl.pause();
+            this.audioEl.src = "";
+            this.currentIndex = -1;
+            this._initPlayer();
+          } else if (idx < this.currentIndex) {
+            this.currentIndex--;
+          }
+          this._updateQueuePanel();
+        }
+        return;
+      }
+      const addBtn = e.target.closest(".row-add-btn");
+      if (addBtn && !addBtn.disabled) {
+        const searchId = addBtn.dataset.searchTrackId;
+        if (searchId !== void 0) {
+          const track = this.searchResultsMap.get(searchId);
+          if (track) this._addToQueue([
+            track
+          ]);
+          return;
+        }
+        const ddIdx = addBtn.dataset.drilldownIndex;
+        if (ddIdx !== void 0) {
+          const track = this.drilldownTracks[parseInt(ddIdx, 10)];
+          if (track) this._addToQueue([
+            track
+          ]);
+          return;
+        }
+        const tab = addBtn.dataset.addTab;
+        const item = addBtn.dataset.addItem ?? "";
+        if (tab === "folders") {
+          this.api.listFolderTracks(item).then((tracks) => this._addToQueue(tracks)).catch((err) => console.warn("add folder to queue:", String(err)));
+        } else if (tab === "albums") {
+          this.api.listAlbumTracks(item).then((tracks) => this._addToQueue(tracks)).catch((err) => console.warn("add album to queue:", String(err)));
+        } else if (tab) {
+          const q = buildBrowseQuery(tab, item);
+          this.api.search(q).then((tracks) => this._addToQueue(tracks)).catch((err) => console.warn("add to queue:", String(err)));
+        }
+        return;
+      }
+      if (e.target.closest(".drill-back-btn")) {
+        this._loadTab(this.currentBrowseTab);
+        return;
+      }
+      const addAllBtn = e.target.closest(".drill-add-all-btn");
+      if (addAllBtn) {
+        if (addAllBtn.dataset.groupLabel !== void 0) {
+          this._addToQueue(this.searchGroups.get(addAllBtn.dataset.groupLabel) ?? []);
+        } else {
+          this._addToQueue(this.drilldownTracks);
+        }
+        return;
+      }
+      const el = e.target.closest(".list-item");
+      if (!el) return;
+      if (el.dataset.browseTab) {
+        if (el.dataset.browseTab === "folders") {
+          this._drillDownFolder(el.dataset.browseItem ?? "");
+        } else if (el.dataset.browseTab === "albums") {
+          const dir = el.dataset.browseItem ?? "";
+          const label = el.dataset.browseLabel ?? dir;
+          this._drillDownAlbum(dir, `Album: ${label}`);
+        } else if (el.dataset.browseTab === "artists") {
+          this._drillDownArtistAlbums(el.dataset.browseItem ?? "");
+        } else {
+          this._drillDown(el.dataset.browseTab, el.dataset.browseItem ?? "");
+        }
+      }
+    });
+    this.qs(".queue-list").addEventListener("click", (e) => {
+      const removeBtn = e.target.closest(".queue-remove-btn");
+      if (removeBtn) {
+        const idx = parseInt(removeBtn.dataset.removeIndex ?? "-1", 10);
+        if (idx < 0 || idx >= this.queue.length) return;
+        const wasPlaying = idx === this.currentIndex;
+        this.queue.splice(idx, 1);
+        if (wasPlaying) {
+          this.audioEl.pause();
+          this.audioEl.src = "";
+          this.currentIndex = -1;
+          this._initPlayer();
+        } else if (idx < this.currentIndex) {
+          this.currentIndex--;
+        }
+        this._updateQueuePanel();
+        return;
+      }
+      const el = e.target.closest(".queue-item");
+      if (el?.dataset.queueIndex !== void 0) {
+        this._playIndex(parseInt(el.dataset.queueIndex, 10));
+      }
+    });
+    this.qs(".clear-queue-btn").addEventListener("click", () => {
+      this.queue = [];
+      this.currentIndex = -1;
+      this.audioEl.pause();
+      this.audioEl.src = "";
+      this._initPlayer();
+      this._updateQueuePanel();
+    });
+    this.qs(".play-pause-btn").addEventListener("click", () => {
+      if (this.audioEl.paused) {
+        if (!this.audioEl.src && this.queue.length > 0) this._playIndex(0);
+        else this.audioEl.play().catch(() => {
+        });
+      } else {
+        this.audioEl.pause();
+      }
+    });
+    this.qs(".prev-btn").addEventListener("click", () => {
+      if (this.currentIndex > 0) this._playIndex(this.currentIndex - 1);
+    });
+    this.qs(".next-btn").addEventListener("click", () => {
+      if (this.currentIndex < this.queue.length - 1) {
+        this._playIndex(this.currentIndex + 1);
+      }
+    });
+    const seekBar = this.qs(".seek-bar");
+    seekBar.addEventListener("mousedown", () => {
+      this.seekDragging = true;
+    });
+    seekBar.addEventListener("input", () => {
+      if (!isNaN(this.audioEl.duration)) {
+        this.audioEl.currentTime = parseFloat(seekBar.value) / 100 * this.audioEl.duration;
+      }
+    });
+    seekBar.addEventListener("mouseup", () => {
+      this.seekDragging = false;
+    });
+    const volBar = this.qs(".volume-bar");
+    volBar.addEventListener("input", () => {
+      this.audioEl.volume = parseFloat(volBar.value);
+    });
+    const toggleQueueBtn = this.qs(".toggle-queue-btn");
+    const queueList = this.qs(".queue-list");
+    toggleQueueBtn.addEventListener("click", () => {
+      this.queueVisible = !this.queueVisible;
+      queueList.style.display = this.queueVisible ? "" : "none";
+      toggleQueueBtn.textContent = this.queueVisible ? "Hide" : "Show";
+    });
+    const toggleLibraryBtn = this.qs(".toggle-library-btn");
+    const libraryBody = this.qs(".library-body");
+    toggleLibraryBtn.addEventListener("click", () => {
+      this.libraryVisible = !this.libraryVisible;
+      libraryBody.style.display = this.libraryVisible ? "" : "none";
+      toggleLibraryBtn.textContent = this.libraryVisible ? "Hide" : "Show";
+    });
+    this.qs(".shuffle-btn").addEventListener("click", () => this._shuffleQueue());
+    this.qs(".save-playlist-btn").addEventListener("click", () => this._saveQueueAsPlaylist());
+    this.qs(".scan-btn").addEventListener("click", () => this._startScan());
+    this.qs(".sweep-btn").addEventListener("click", () => this._startSweep());
+    this.qs(".podcast-sync-btn").addEventListener("click", () => this._startPodcastSync());
+    this.qs(".podcast-sweep-btn").addEventListener("click", () => this._startPodcastSweep());
+    const shareBtn = this.qs(".share-btn");
+    const shareStatus = this.qs(".share-status");
+    shareBtn.addEventListener("click", async () => {
+      shareBtn.disabled = true;
+      shareStatus.className = "lib-status";
+      shareStatus.textContent = "Loading\u2026";
+      let addresses;
+      try {
+        addresses = await this.api.shareAddresses();
+      } catch (e) {
+        shareBtn.disabled = false;
+        shareStatus.className = "lib-status error";
+        shareStatus.textContent = String(e);
+        return;
+      }
+      if (addresses.length === 0) {
+        shareBtn.disabled = false;
+        shareStatus.className = "lib-status error";
+        shareStatus.textContent = "No network interfaces available";
+        return;
+      }
+      if (addresses.length === 1) {
+        await this._enableShare(shareBtn, shareStatus, addresses[0]);
+      } else {
+        shareBtn.disabled = false;
+        shareStatus.textContent = "";
+        this._showSharePicker(shareBtn, shareStatus, addresses);
+      }
+    });
+    const opmlFileInput = this.qs(".opml-file-input");
+    const opmlStatus = this.qs(".opml-import-status");
+    this.qs(".import-opml-btn").addEventListener("click", () => opmlFileInput.click());
+    opmlFileInput.addEventListener("change", () => this._importPlaylistOPML(opmlFileInput, opmlStatus));
+    const buildStatus = this.qs(".build-playlist-status");
+    this.qs(".build-playlist-btn").addEventListener("click", () => this._buildPlaylistFromCriteria(buildStatus));
+    this.qs(".shutdown-btn").addEventListener("click", () => this._requestShutdown());
+  }
+  // ---- share actions ------------------------------------------------------
+  async _initShareStatus() {
+    const shareBtn = this.qs(".share-btn");
+    const shareStatus = this.qs(".share-status");
+    try {
+      const s = await this.api.shareStatus();
+      this._applyShareStatus(shareBtn, shareStatus, s);
+    } catch (_e) {
+    }
+  }
+  _applyShareStatus(shareBtn, shareStatus, s) {
+    if (s.sharing) {
+      shareBtn.disabled = true;
+      shareBtn.textContent = "Sharing";
+      shareStatus.className = "lib-status ok";
+      shareStatus.innerHTML = `<span class="share-url-text">${this._escHtml(s.share_url)}</span> <button class="share-copy-btn lib-btn">Copy</button> <button class="share-disable-btn lib-btn">Disable</button>`;
+      shareStatus.querySelector(".share-copy-btn")?.addEventListener("click", () => {
+        navigator.clipboard?.writeText(s.share_url).catch(() => {
+        });
+      });
+      shareStatus.querySelector(".share-disable-btn")?.addEventListener("click", async () => {
+        shareStatus.textContent = "Stopping\u2026";
+        try {
+          await this.api.shareOff();
+          await this._pollShareStatus(shareBtn, shareStatus, false);
+        } catch (e) {
+          shareStatus.className = "lib-status error";
+          shareStatus.textContent = String(e);
+        }
+      });
+    } else {
+      shareBtn.disabled = false;
+      shareBtn.textContent = "Share";
+      shareStatus.className = "lib-status";
+      shareStatus.innerHTML = "";
+    }
+  }
+  async _enableShare(shareBtn, shareStatus, address) {
+    shareStatus.className = "lib-status";
+    shareStatus.textContent = "Starting\u2026";
+    try {
+      await this.api.shareOn(address);
+      await this._pollShareStatus(shareBtn, shareStatus, true);
+    } catch (e) {
+      shareBtn.disabled = false;
+      shareStatus.className = "lib-status error";
+      shareStatus.textContent = String(e);
+    }
+  }
+  _showSharePicker(shareBtn, shareStatus, addresses) {
+    const opts = addresses.map((a) => `<option value="${this._escAttr(a)}">${this._escHtml(a)}</option>`).join("");
+    shareStatus.className = "lib-status";
+    shareStatus.innerHTML = `<select class="share-addr-select">${opts}</select> <button class="share-confirm-btn lib-btn">Enable</button> <button class="share-cancel-btn lib-btn">Cancel</button>`;
+    shareStatus.querySelector(".share-confirm-btn")?.addEventListener("click", async () => {
+      const sel = shareStatus.querySelector(".share-addr-select");
+      const addr = sel?.value ?? "";
+      if (addr) await this._enableShare(shareBtn, shareStatus, addr);
+    });
+    shareStatus.querySelector(".share-cancel-btn")?.addEventListener("click", () => {
+      shareBtn.disabled = false;
+      shareStatus.className = "lib-status";
+      shareStatus.innerHTML = "";
+    });
+  }
+  _pollShareStatus(shareBtn, shareStatus, waitFor) {
+    return new Promise((resolve, reject) => {
+      let attempts = 0;
+      const timer = setInterval(async () => {
+        attempts++;
+        if (attempts > 30) {
+          clearInterval(timer);
+          reject(new Error("timed out waiting for share status change"));
+          return;
+        }
+        try {
+          const s = await this.api.shareStatus();
+          if (s.sharing === waitFor) {
+            clearInterval(timer);
+            this._applyShareStatus(shareBtn, shareStatus, s);
+            resolve();
+          }
+        } catch (_e) {
+        }
+      }, 1e3);
+    });
+  }
+  // ---- library actions ----------------------------------------------------
+  _startScan() {
+    const btn = this.qs(".scan-btn");
+    const status = this.qs(".scan-status");
+    btn.disabled = true;
+    status.className = "lib-status";
+    status.textContent = "Starting\u2026";
+    this.api.startScan().then((s) => {
+      this._pollScan(btn, status, new Date(s.started_at).getTime());
+    }).catch((e) => {
+      btn.disabled = false;
+      status.className = "lib-status error";
+      status.textContent = String(e);
+    });
+  }
+  _pollScan(btn, status, startedAt) {
+    if (this.scanPollTimer) clearInterval(this.scanPollTimer);
+    this.scanPollTimer = setInterval(async () => {
+      try {
+        const s = await this.api.scanStatus();
+        if (s.status === "completed") {
+          clearInterval(this.scanPollTimer);
+          btn.disabled = false;
+          status.className = "lib-status ok";
+          status.textContent = "Scan complete";
+          const activeTab = this.shadow.querySelector(".tab.active");
+          if (activeTab?.dataset.tab) this._loadTab(activeTab.dataset.tab);
+        } else if (s.status === "error") {
+          clearInterval(this.scanPollTimer);
+          btn.disabled = false;
+          status.className = "lib-status error";
+          status.textContent = `Error: ${s.error ?? "unknown"}`;
+        } else if (s.status === "idle") {
+          clearInterval(this.scanPollTimer);
+          btn.disabled = false;
+          status.className = "lib-status";
+          status.textContent = "";
+        } else {
+          const elapsed = Math.floor((Date.now() - startedAt) / 1e3);
+          status.textContent = `Scanning\u2026 (${elapsed}s)`;
+        }
+      } catch (e) {
+        console.warn("scan poll:", e);
+      }
+    }, 1500);
+  }
+  _startSweep() {
+    const btn = this.qs(".sweep-btn");
+    const status = this.qs(".sweep-status");
+    btn.disabled = true;
+    status.className = "lib-status";
+    status.textContent = "Starting\u2026";
+    this.api.startSweep().then((s) => {
+      this._pollSweep(btn, status, new Date(s.started_at).getTime());
+    }).catch((e) => {
+      btn.disabled = false;
+      status.className = "lib-status error";
+      status.textContent = String(e);
+    });
+  }
+  _pollSweep(btn, status, startedAt) {
+    if (this.sweepPollTimer) clearInterval(this.sweepPollTimer);
+    this.sweepPollTimer = setInterval(async () => {
+      try {
+        const s = await this.api.sweepStatus();
+        if (s.status === "completed") {
+          clearInterval(this.sweepPollTimer);
+          btn.disabled = false;
+          const n = s.records_removed ?? 0;
+          status.className = "lib-status ok";
+          status.textContent = `${n} stale record${n !== 1 ? "s" : ""} removed`;
+        } else if (s.status === "error") {
+          clearInterval(this.sweepPollTimer);
+          btn.disabled = false;
+          status.className = "lib-status error";
+          status.textContent = `Error: ${s.error ?? "unknown"}`;
+        } else if (s.status === "idle") {
+          clearInterval(this.sweepPollTimer);
+          btn.disabled = false;
+          status.className = "lib-status";
+          status.textContent = "";
+        } else {
+          const elapsed = Math.floor((Date.now() - startedAt) / 1e3);
+          status.textContent = `Sweeping\u2026 (${elapsed}s)`;
+        }
+      } catch (e) {
+        console.warn("sweep poll:", e);
+      }
+    }, 1500);
+  }
+  _startPodcastSync() {
+    const btn = this.qs(".podcast-sync-btn");
+    const status = this.qs(".podcast-sync-status");
+    btn.disabled = true;
+    status.className = "lib-status";
+    status.textContent = "Starting\u2026";
+    this.api.startPodcastSync().then((s) => {
+      this._pollPodcastSync(btn, status, new Date(s.started_at).getTime());
+    }).catch((e) => {
+      btn.disabled = false;
+      status.className = "lib-status error";
+      status.textContent = String(e);
+    });
+  }
+  _pollPodcastSync(btn, status, startedAt) {
+    if (this.podcastSyncPollTimer) clearInterval(this.podcastSyncPollTimer);
+    this.podcastSyncPollTimer = setInterval(async () => {
+      try {
+        const s = await this.api.podcastSyncStatus();
+        if (s.status === "completed") {
+          clearInterval(this.podcastSyncPollTimer);
+          btn.disabled = false;
+          const n = s.new_episodes ?? 0;
+          const feeds = s.feeds_checked ?? 0;
+          status.className = "lib-status ok";
+          status.textContent = `${n} new episode${n !== 1 ? "s" : ""} across ${feeds} feed${feeds !== 1 ? "s" : ""}`;
+          if (this.currentBrowseTab === "podcasts") this._loadTab("podcasts");
+        } else if (s.status === "error") {
+          clearInterval(this.podcastSyncPollTimer);
+          btn.disabled = false;
+          status.className = "lib-status error";
+          status.textContent = `Error: ${s.error ?? "unknown"}`;
+        } else if (s.status === "idle") {
+          clearInterval(this.podcastSyncPollTimer);
+          btn.disabled = false;
+          status.className = "lib-status";
+          status.textContent = "";
+        } else {
+          const elapsed = Math.floor((Date.now() - startedAt) / 1e3);
+          status.textContent = `Syncing\u2026 (${elapsed}s)`;
+        }
+      } catch (e) {
+        console.warn("podcast sync poll:", e);
+      }
+    }, 1500);
+  }
+  _startPodcastSweep() {
+    const btn = this.qs(".podcast-sweep-btn");
+    const status = this.qs(".podcast-sweep-status");
+    btn.disabled = true;
+    status.className = "lib-status";
+    status.textContent = "Starting\u2026";
+    this.api.startPodcastSweep().then((s) => {
+      this._pollPodcastSweep(btn, status, new Date(s.started_at).getTime());
+    }).catch((e) => {
+      btn.disabled = false;
+      status.className = "lib-status error";
+      status.textContent = String(e);
+    });
+  }
+  _pollPodcastSweep(btn, status, startedAt) {
+    if (this.podcastSweepPollTimer) clearInterval(this.podcastSweepPollTimer);
+    this.podcastSweepPollTimer = setInterval(async () => {
+      try {
+        const s = await this.api.podcastSweepStatus();
+        if (s.status === "completed") {
+          clearInterval(this.podcastSweepPollTimer);
+          btn.disabled = false;
+          const n = s.episodes_removed ?? 0;
+          status.className = "lib-status ok";
+          status.textContent = `${n} stale episode${n !== 1 ? "s" : ""} removed`;
+        } else if (s.status === "error") {
+          clearInterval(this.podcastSweepPollTimer);
+          btn.disabled = false;
+          status.className = "lib-status error";
+          status.textContent = `Error: ${s.error ?? "unknown"}`;
+        } else if (s.status === "idle") {
+          clearInterval(this.podcastSweepPollTimer);
+          btn.disabled = false;
+          status.className = "lib-status";
+          status.textContent = "";
+        } else {
+          const elapsed = Math.floor((Date.now() - startedAt) / 1e3);
+          status.textContent = `Sweeping\u2026 (${elapsed}s)`;
+        }
+      } catch (e) {
+        console.warn("podcast sweep poll:", e);
+      }
+    }, 1500);
+  }
+  async _requestShutdown() {
+    if (!confirm("Shut down the audiobox server?\n\nThe web UI will no longer be accessible.")) return;
+    try {
+      await this.api.shutdown();
+    } catch (_e) {
+    }
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host { display: flex; align-items: center; justify-content: center;
+                min-height: 200px; font-family: system-ui, sans-serif; }
+        .msg { text-align: center; color: #555; }
+        .msg h2 { margin: 0 0 8px; font-size: 18px; color: #1a1a1a; }
+        .msg p  { margin: 0; font-size: 13px; }
+      </style>
+      <div class="msg">
+        <h2>Server is shutting down</h2>
+        <p>You can close this tab.</p>
+      </div>
+    `;
+  }
+  // ---- folder inclusion helpers -------------------------------------------
+  _getExcludedFolderPaths() {
+    const excluded = [];
+    for (const [path, enabled] of this.folderEnabled) {
+      if (enabled) continue;
+      const slashIdx = path.indexOf("/");
+      if (slashIdx !== -1) {
+        const root = path.slice(0, slashIdx);
+        if (!this._isFolderEnabled(root)) continue;
+      }
+      excluded.push(path);
+    }
+    return excluded;
+  }
+  _isFolderEnabled(path) {
+    const v = this.folderEnabled.get(path);
+    return v === void 0 ? true : v;
+  }
+  /** _isFolderEffectivelyEnabled reports whether path AND every ancestor of
+   * path is enabled, so a subfolder can never appear addable while an
+   * ancestor several levels up has been excluded.
+   */
+  _isFolderEffectivelyEnabled(path) {
+    const parts = path.split("/");
+    let acc = "";
+    for (const p of parts) {
+      acc = acc ? `${acc}/${p}` : p;
+      if (!this._isFolderEnabled(acc)) return false;
+    }
+    return true;
+  }
+  async _loadFolderEnabledFromServer() {
+    try {
+      const excluded = await this.api.getExcludedFolders();
+      this.folderEnabled.clear();
+      for (const path of excluded) {
+        this.folderEnabled.set(path, false);
+      }
+    } catch {
+    }
+  }
+  _deslugify(s) {
+    return s.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  }
+  // ---- playlist actions ---------------------------------------------------
+  async _saveQueueAsPlaylist() {
+    if (this.queue.length === 0) return;
+    const musicTracks = this.queue.filter((t) => t.SourceType !== "podcast");
+    if (musicTracks.length === 0) {
+      const title2 = this.qs(".queue-title");
+      const prev2 = title2.textContent ?? "";
+      title2.textContent = "Playlists can't include podcast episodes yet";
+      setTimeout(() => {
+        title2.textContent = prev2;
+      }, 2e3);
+      return;
+    }
+    const name = prompt("Playlist name:");
+    if (!name || !name.trim()) return;
+    const saveBtn = this.qs(".save-playlist-btn");
+    const title = this.qs(".queue-title");
+    saveBtn.disabled = true;
+    const prev = title.textContent ?? "";
+    title.textContent = "Saving\u2026";
+    try {
+      await this.api.savePlaylist(name.trim(), musicTracks.map((t) => t.ID));
+      title.textContent = `Saved as "${name.trim()}"`;
+      setTimeout(() => {
+        this._updateQueuePanel();
+        const activeTab = this.shadow.querySelector(".tab.active");
+        if (activeTab?.dataset.tab === "playlists") this._loadTab("playlists");
+      }, 1500);
+    } catch (e) {
+      title.textContent = prev;
+      console.warn("save playlist:", String(e));
+      saveBtn.disabled = false;
+    }
+  }
+  /** _importPlaylistOPML uploads the file selected via the Import Playlist
+   * (OPML) file picker, creates a new playlist from it, reports how many
+   * tracks matched vs. were skipped, and refreshes the Playlists tab when
+   * it's the active one.
+   */
+  async _importPlaylistOPML(input, status) {
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    status.className = "lib-status";
+    status.textContent = "Importing\u2026";
+    try {
+      const result = await this.api.importPlaylistOPML(file);
+      status.className = "lib-status ok";
+      status.textContent = `Imported "${result.name}": ${result.imported} track${result.imported !== 1 ? "s" : ""}` + (result.skipped > 0 ? `, ${result.skipped} not found` : "");
+      if (this.currentBrowseTab === "playlists") this._loadTab("playlists");
+    } catch (e) {
+      status.className = "lib-status error";
+      status.textContent = String(e);
+    }
+  }
+  /** _buildPlaylistFromCriteria prompts for artist/year-range/exclude-folder
+   * criteria, queries matching tracks, and adds them to the queue so they
+   * can be reviewed, reordered, or shuffled before using the existing Save
+   * as Playlist button. The exclude-folders criterion here is a one-off
+   * list for this build only — separate from, and unaffected by, the
+   * persistent Folders-tab browse-exclude toggle.
+   */
+  async _buildPlaylistFromCriteria(status) {
+    const artist = prompt("Artist name contains (leave blank for any):");
+    if (artist === null) return;
+    const yearFromStr = prompt("From year, e.g. 1965 (leave blank for no lower bound):");
+    if (yearFromStr === null) return;
+    const yearToStr = prompt("To year, e.g. 1975 (leave blank for no upper bound):");
+    if (yearToStr === null) return;
+    const excludeStr = prompt("Exclude folders \u2014 comma-separated paths (leave blank for none):");
+    if (excludeStr === null) return;
+    const trimmedArtist = artist.trim();
+    const excludeFolders = excludeStr.split(",").map((s) => s.trim()).filter(Boolean);
+    if (!trimmedArtist && !yearFromStr.trim() && !yearToStr.trim() && excludeFolders.length === 0) {
+      status.className = "lib-status error";
+      status.textContent = "No criteria given \u2014 nothing added.";
+      return;
+    }
+    const parseYear = (s) => {
+      const t = s.trim();
+      if (!t) return void 0;
+      const n = parseInt(t, 10);
+      return isNaN(n) ? void 0 : n;
+    };
+    const yearFrom = parseYear(yearFromStr);
+    const yearTo = parseYear(yearToStr);
+    if (yearFromStr.trim() && yearFrom === void 0 || yearToStr.trim() && yearTo === void 0) {
+      status.className = "lib-status error";
+      status.textContent = "Year must be a number.";
+      return;
+    }
+    status.className = "lib-status";
+    status.textContent = "Building\u2026";
+    try {
+      const tracks = await this.api.queryTracks({
+        artist: trimmedArtist || void 0,
+        yearFrom,
+        yearTo,
+        excludeFolders
+      });
+      if (tracks.length === 0) {
+        status.className = "lib-status";
+        status.textContent = "No matching tracks found.";
+        return;
+      }
+      this._addToQueue(tracks);
+      status.className = "lib-status ok";
+      status.textContent = `Added ${tracks.length} track${tracks.length !== 1 ? "s" : ""} to the queue.`;
+    } catch (e) {
+      status.className = "lib-status error";
+      status.textContent = String(e);
+    }
+  }
+  // ---- private helpers ----------------------------------------------------
+  _fmtSecs(secs) {
+    if (isNaN(secs)) return "0:00";
+    const h = Math.floor(secs / 3600);
+    const m = Math.floor(secs % 3600 / 60);
+    const s = Math.floor(secs % 60);
+    const mm = String(m).padStart(h > 0 ? 2 : 1, "0");
+    const ss = String(s).padStart(2, "0");
+    return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+  }
+  _escHtml(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  _escAttr(s) {
+    return s.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+};
+if (typeof customElements !== "undefined") {
+  customElements.define("audiobox-player", AudioInfoPlayer);
+}
+export {
+  AudioInfoPlayer,
+  PLAYER_TEMPLATE,
+  buildBrowseQuery,
+  buildFolderTree,
+  dirOfContentURL,
+  formatArtists,
+  formatDuration,
+  isFieldScopedQuery,
+  jumpLetter,
+  jumpLetters,
+  librarianSortKey,
+  literalJumpLetter,
+  parseDurationSecs,
+  podcastEpisodeToTrack,
+  renderJumpBar,
+  shuffleQueue
+};

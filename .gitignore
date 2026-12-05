@@ -12,7 +12,6 @@ music.yaml
 music.db
 music.db-shm
 music.db-wal
-htdocs/module
 
 # PageFind output is generated, large and changes on every build; never commit it.
 pagefind/
