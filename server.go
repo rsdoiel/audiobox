@@ -209,6 +209,8 @@ func (c *Collection) newHandler(logger *log.Logger, lm *listenerManager, ss *sha
 	mux.HandleFunc("GET /api/playlists/{id}/opml", c.handleExportPlaylistOPML(logger))
 	mux.HandleFunc("POST /api/playlists/import-opml", c.handleImportPlaylistOPML(logger))
 
+	c.registerMarkdownRoutes(mux, logger)
+
 	if c.cfg.Htdocs != "" {
 		mux.Handle("/", http.FileServer(http.Dir(c.cfg.Htdocs)))
 	} else {
