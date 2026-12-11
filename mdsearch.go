@@ -145,66 +145,106 @@ func mdBadRequest(w http.ResponseWriter, problem string) {
 
 func (c *Collection) handleMDSearch(logger *log.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		params := r.URL.Query()
-		for name := range params {
-			if name != "q" && name != "count" && name != "startIndex" {
-				mdBadRequest(w, "The parameter "+mdEscape(name)+" is not allowed. Use q, count and startIndex.")
-				return
-			}
-		}
-		if len(params["q"]) > 1 {
-			mdBadRequest(w, "The parameter q was given more than once.")
+		q, count, start, ok := mdPageParams(w, r, "q")
+		if !ok {
 			return
 		}
-		q := ""
-		if len(params["q"]) == 1 {
-			q = params["q"][0]
-		}
-		switch {
-		case strings.TrimSpace(q) == "":
-			mdBadRequest(w, "The parameter q is required: the words to search for.")
-			return
-		case len(q) > mdMaxQuery:
-			mdBadRequest(w, fmt.Sprintf("The parameter q is too long: at most %d bytes.", mdMaxQuery))
-			return
-		}
-		count, start := mdDefaultCount, 1
-		for _, p := range []struct {
-			name string
-			dst  *int
-			min  int
-			max  int
-			text string
-		}{
-			{"count", &count, 1, mdMaxCount, fmt.Sprintf("a whole number from 1 to %d", mdMaxCount)},
-			{"startIndex", &start, 1, int(^uint(0) >> 1), "a whole number from 1"},
-		} {
-			vals := params[p.name]
-			if len(vals) == 0 {
-				continue
-			}
-			v, err := strconv.Atoi(vals[0])
-			if len(vals) > 1 || err != nil || v < p.min || v > p.max {
-				mdBadRequest(w, "The parameter "+p.name+" must be "+p.text+".")
-				return
-			}
-			*p.dst = v
-		}
-
 		found, err := c.SearchAudioFiles(q)
 		if err != nil {
 			logger.Printf("md search %q: %v", cut80(q), err)
 			mdBadRequest(w, "The search could not be read: "+mdEscape(err.Error()))
 			return
 		}
-		var hits []AudioInfo
-		for _, t := range found {
-			if !pathExcluded(t.ContentURL, c.cfg.ExcludedFolders) {
-				hits = append(hits, t)
-			}
-		}
+		hits := c.visibleTracks(found)
 		writeMarkdown(w, http.StatusOK, renderMDSearch(q, hits, start, count))
 	}
+}
+
+// visibleTracks drops the tracks that are inside an excluded folder.
+func (c *Collection) visibleTracks(in []AudioInfo) []AudioInfo {
+	var out []AudioInfo
+	for _, t := range in {
+		if !pathExcluded(t.ContentURL, c.cfg.ExcludedFolders) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+/** mdPageParams reads and checks the query parameters of a paged Markdown page:
+ * the item parameter named by item ("q", "dir" or "name"; "" for a list page,
+ * which has none), count (1 to 100, default 50) and startIndex (from 1). On
+ * any problem it writes a 400 Markdown page that names the parameter, never
+ * repeats a value, and returns ok false.
+ *
+ * Parameters:
+ *   w    (http.ResponseWriter) — where a 400 is written
+ *   r    (*http.Request)       — the request
+ *   item (string)              — the one item parameter the page takes, or ""
+ *
+ * Returns:
+ *   val   (string) — the item parameter's value; "" when item is ""
+ *   count (int)    — the page size
+ *   start (int)    — the first entry, from 1
+ *   ok    (bool)   — false when a 400 was written
+ *
+ * Example:
+ *   name, count, start, ok := mdPageParams(w, r, "name")
+ */
+func mdPageParams(w http.ResponseWriter, r *http.Request, item string) (val string, count, start int, ok bool) {
+	params := r.URL.Query()
+	allowed := "count and startIndex"
+	if item != "" {
+		allowed = item + ", count and startIndex"
+	}
+	for name := range params {
+		if name != item && name != "count" && name != "startIndex" {
+			mdBadRequest(w, "The parameter "+mdEscape(name)+" is not allowed. Use "+allowed+".")
+			return "", 0, 0, false
+		}
+	}
+	if item != "" {
+		if len(params[item]) > 1 {
+			mdBadRequest(w, "The parameter "+item+" was given more than once.")
+			return "", 0, 0, false
+		}
+		if len(params[item]) == 1 {
+			val = params[item][0]
+		}
+		switch {
+		case strings.TrimSpace(val) == "" && item == "q":
+			mdBadRequest(w, "The parameter q is required: the words to search for.")
+			return "", 0, 0, false
+		case strings.TrimSpace(val) == "":
+			mdBadRequest(w, "The parameter "+item+" is required.")
+			return "", 0, 0, false
+		case len(val) > mdMaxQuery:
+			mdBadRequest(w, fmt.Sprintf("The parameter %s is too long: at most %d bytes.", item, mdMaxQuery))
+			return "", 0, 0, false
+		}
+	}
+	count, start = mdDefaultCount, 1
+	for _, p := range []struct {
+		name string
+		dst  *int
+		max  int
+		text string
+	}{
+		{"count", &count, mdMaxCount, fmt.Sprintf("a whole number from 1 to %d", mdMaxCount)},
+		{"startIndex", &start, int(^uint(0) >> 1), "a whole number from 1"},
+	} {
+		vals := params[p.name]
+		if len(vals) == 0 {
+			continue
+		}
+		v, err := strconv.Atoi(vals[0])
+		if len(vals) > 1 || err != nil || v < 1 || v > p.max {
+			mdBadRequest(w, "The parameter "+p.name+" must be "+p.text+".")
+			return "", 0, 0, false
+		}
+		*p.dst = v
+	}
+	return val, count, start, true
 }
 
 func cut80(s string) string {
@@ -212,6 +252,82 @@ func cut80(s string) string {
 		return s[:80]
 	}
 	return s
+}
+
+// mdList is one paged list: how many entries there are, how to write entry i
+// (counted from 1) and how to link to the page that starts at entry from.
+type mdList struct {
+	Title string
+	Noun  string // "hits", "albums": plural, lower case
+	Total int
+	Line  func(i int) string
+	Link  func(label string, from int) string
+}
+
+/** renderMDList returns one page of l: the count line, the numbered entries
+ * from start (counted from 1) for count of them, and the Previous and Next
+ * links. An empty list says so; a start past the end says how many there are
+ * and links back to the first page.
+ *
+ * Parameters:
+ *   l     (mdList) — the list and how to write and link its entries
+ *   start (int)    — the first entry to show, from 1
+ *   count (int)    — how many to show
+ *
+ * Returns:
+ *   string — the page
+ *
+ * Example:
+ *   renderMDList(mdList{Title: "Genres", Noun: "genres", Total: 4, Line: line, Link: link}, 1, 50)
+ */
+func renderMDList(l mdList, start, count int) string {
+	var b strings.Builder
+	switch {
+	case l.Total == 0:
+		fmt.Fprintf(&b, "No %s.\n", l.Noun)
+		return mdPage(l.Title, "No "+l.Noun, b.String())
+	case start > l.Total:
+		fmt.Fprintf(&b, "There are only %d %s.\n\n%s\n", l.Total, l.Noun, l.Link("Previous", 1))
+		return mdPage(l.Title, fmt.Sprintf("Only %d %s", l.Total, l.Noun), b.String())
+	}
+	end := start + count - 1
+	if end > l.Total {
+		end = l.Total
+	}
+	noun := strings.ToUpper(l.Noun[:1]) + l.Noun[1:]
+	summary := fmt.Sprintf("%s %d to %d of %d", noun, start, end, l.Total)
+	b.WriteString(summary + ".\n\n")
+	for i := start; i <= end; i++ {
+		b.WriteString(l.Line(i) + "\n")
+	}
+	var nav []string
+	if start > 1 {
+		prev := start - count
+		if prev < 1 {
+			prev = 1
+		}
+		nav = append(nav, l.Link("Previous", prev))
+	}
+	if end < l.Total {
+		nav = append(nav, l.Link("Next", end+1))
+	}
+	if len(nav) > 0 {
+		b.WriteString("\n" + strings.Join(nav, " · ") + "\n")
+	}
+	return mdPage(l.Title, summary, b.String())
+}
+
+// mdPagerLink returns the function that writes a Previous or Next link: relative,
+// so it works at /x and at /x.md, with the item parameter (if any) first and
+// every value percent-encoded.
+func mdPagerLink(item, val string, count int) func(label string, from int) string {
+	return func(label string, from int) string {
+		q := ""
+		if item != "" {
+			q = item + "=" + url.QueryEscape(val) + "&"
+		}
+		return fmt.Sprintf("[%s](?%scount=%d&startIndex=%d)", label, q, count, from)
+	}
 }
 
 /** renderMDSearch returns one page of search results: the count line, the
@@ -232,44 +348,13 @@ func cut80(s string) string {
  *   renderMDSearch("Bach", hits, 1, 50)
  */
 func renderMDSearch(q string, hits []AudioInfo, start, count int) string {
-	total := len(hits)
-	title := "Search: " + q
-	link := func(label string, from int) string {
-		return fmt.Sprintf("[%s](?q=%s&count=%d&startIndex=%d)", label, url.QueryEscape(q), count, from)
-	}
-	var b strings.Builder
-	switch {
-	case total == 0:
-		b.WriteString("No hits.\n")
-		return mdPage(title, "No hits", b.String())
-	case start > total:
-		fmt.Fprintf(&b, "There are only %d hits.\n\n%s\n", total, link("Previous", 1))
-		return mdPage(title, fmt.Sprintf("Only %d hits", total), b.String())
-	}
-	end := start + count - 1
-	if end > total {
-		end = total
-	}
-	summary := fmt.Sprintf("Hits %d to %d of %d", start, end, total)
-	b.WriteString(summary + ".\n\n")
-	for i := start; i <= end; i++ {
-		b.WriteString(mdHitLine(i, hits[i-1]) + "\n")
-	}
-	var nav []string
-	if start > 1 {
-		prev := start - count
-		if prev < 1 {
-			prev = 1
-		}
-		nav = append(nav, link("Previous", prev))
-	}
-	if end < total {
-		nav = append(nav, link("Next", end+1))
-	}
-	if len(nav) > 0 {
-		b.WriteString("\n" + strings.Join(nav, " · ") + "\n")
-	}
-	return mdPage(title, summary, b.String())
+	return renderMDList(mdList{
+		Title: "Search: " + q,
+		Noun:  "hits",
+		Total: len(hits),
+		Line:  func(i int) string { return mdHitLine(i, hits[i-1]) },
+		Link:  mdPagerLink("q", q, count),
+	}, start, count)
 }
 
 // xmlText escapes s for XML attribute or element text.

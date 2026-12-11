@@ -237,10 +237,23 @@ func (c *Collection) handleMDHome(logger *log.Logger) http.HandlerFunc {
 // every other route.
 func (c *Collection) registerMarkdownRoutes(mux *http.ServeMux, logger *log.Logger, player http.Handler) {
 	home := c.handleMDHome(logger)
-	search := c.handleMDSearch(logger)
 	mux.Handle("GET /{$}", c.mdWrap(negotiateRoot(home, player, "/index.md")))
 	mux.Handle("/index.md", c.mdWrap(readOnly(home)))
-	mux.Handle("/search", c.mdWrap(negotiateSearch(search)))
-	mux.Handle("/search.md", c.mdWrap(readOnly(search)))
+	for _, pg := range []struct {
+		name string
+		h    http.Handler
+		keep []string
+	}{
+		{"search", c.handleMDSearch(logger), []string{"q", "count", "startIndex"}},
+		{"albums", c.handleMDAlbums(logger), []string{"count", "startIndex"}},
+		{"artists", c.handleMDArtists(logger), []string{"count", "startIndex"}},
+		{"genres", c.handleMDGenres(logger), []string{"count", "startIndex"}},
+		{"album", c.handleMDAlbum(logger), []string{"dir", "count", "startIndex"}},
+		{"artist", c.handleMDArtist(logger), []string{"name", "count", "startIndex"}},
+		{"genre", c.handleMDGenre(logger), []string{"name", "count", "startIndex"}},
+	} {
+		mux.Handle("/"+pg.name, c.mdWrap(negotiatePage(pg.h, pg.name, pg.keep...)))
+		mux.Handle("/"+pg.name+".md", c.mdWrap(readOnly(pg.h)))
+	}
 	mux.Handle("GET /opensearch.xml", c.mdWrap(c.handleOpenSearch()))
 }

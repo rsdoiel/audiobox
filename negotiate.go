@@ -113,20 +113,24 @@ func negotiateRoot(md, player http.Handler, location string) http.Handler {
 	})
 }
 
-// negotiateSearch serves md to a client that accepts Markdown and answers 406
-// to one that does not. Content-Location names the /search.md address, built
-// from the parameters rather than copied from the request line.
-func negotiateSearch(md http.Handler) http.Handler {
+// negotiatePage serves md to a client that accepts Markdown and answers 406 to
+// one that does not. Content-Location names the page's .md address, built from
+// the parameters in keep rather than copied from the request line.
+func negotiatePage(md http.Handler, name string, keep ...string) http.Handler {
 	return readOnly(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Add("Vary", "Accept")
 		if !markdownAcceptable(r.Header.Get("Accept")) {
 			http.Error(w, "This address answers with Markdown (text/markdown).", http.StatusNotAcceptable)
 			return
 		}
-		loc := "/search.md"
-		if q := (url.Values{
-			"q": r.URL.Query()["q"], "count": r.URL.Query()["count"], "startIndex": r.URL.Query()["startIndex"],
-		}).Encode(); q != "" {
+		vals := url.Values{}
+		for _, k := range keep {
+			if v := r.URL.Query()[k]; len(v) > 0 {
+				vals[k] = v
+			}
+		}
+		loc := "/" + name + ".md"
+		if q := vals.Encode(); q != "" {
 			loc += "?" + q
 		}
 		w.Header().Set("Content-Location", loc)
