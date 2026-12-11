@@ -37,8 +37,13 @@ OS = $(shell uname)
 #PREFIX = /usr/local/bin
 PREFIX = $(HOME)
 
+# DATA_DIR is where the Linux menu entry and icon go (the desktop reads
+# ~/.local/share); a prefix= install puts them under that prefix instead.
+DATA_DIR = $(HOME)/.local/share
+
 ifneq ($(prefix),)
 	PREFIX = $(prefix)
+	DATA_DIR = $(prefix)/share
 endif
 
 EXT =
@@ -160,10 +165,12 @@ install: build
 	@for FNAME in $(MAN_PAGES_7); do if [ -f "./man/man7/$${FNAME}" ]; then cp -v "./man/man7/$${FNAME}" "$(PREFIX)/man/man7/$${FNAME}"; fi; done
 	@echo ""
 	@echo "Make sure $(PREFIX)/man is in your MANPATH"
+	@if [ "$$(uname -s)" = "Linux" ]; then sh share/install-launcher.sh "$(PREFIX)/bin" "$(DATA_DIR)" htdocs/icon-512.png && echo "Installed the menu entry in $(DATA_DIR)/applications"; fi
 
 uninstall: .FORCE
 	@echo "Removing programs in $(PREFIX)/bin"
 	@for FNAME in $(PROGRAMS); do if [ -f "$(PREFIX)/bin/$${FNAME}$(EXT)" ]; then rm -v "$(PREFIX)/bin/$${FNAME}$(EXT)"; fi; done
+	@rm -fv "$(DATA_DIR)/applications/audiobox.desktop" "$(DATA_DIR)/icons/hicolor/512x512/apps/audiobox.png"
 	@echo "Removing man pages in $(PREFIX)/man"
 	@for FNAME in $(MAN_PAGES_1); do if [ -f "$(PREFIX)/man/man1/$${FNAME}" ]; then rm -v "$(PREFIX)/man/man1/$${FNAME}"; fi; done
 	@for FNAME in $(MAN_PAGES_3); do if [ -f "$(PREFIX)/man/man3/$${FNAME}" ]; then rm -v "$(PREFIX)/man/man3/$${FNAME}"; fi; done
@@ -176,13 +183,13 @@ setup_dist: .FORCE
 dist/Linux-x86_64: $(PROGRAMS)
 	@mkdir -p dist/bin
 	@for FNAME in $(PROGRAMS); do env  GOOS=linux GOARCH=amd64 go build -o "dist/bin/$${FNAME}" cmd/$${FNAME}/*.go; done
-	@cd dist && zip -r $(PROJECT)-v$(VERSION)-Linux-x86_64.zip LICENSE codemeta.json CITATION.cff *.md bin/* man/* $(DOCS)
+	@cd dist && zip -r $(PROJECT)-v$(VERSION)-Linux-x86_64.zip LICENSE codemeta.json CITATION.cff *.md bin/* man/* $(DOCS) share/*
 	@rm -fR dist/bin
 
 dist/Linux-aarch64: $(PROGRAMS)
 	@mkdir -p dist/bin
 	@for FNAME in $(PROGRAMS); do env  GOOS=linux GOARCH=arm64 go build -o "dist/bin/$${FNAME}" cmd/$${FNAME}/*.go; done
-	@cd dist && zip -r $(PROJECT)-v$(VERSION)-Linux-aarch64.zip LICENSE codemeta.json CITATION.cff *.md bin/* man/* $(DOCS)
+	@cd dist && zip -r $(PROJECT)-v$(VERSION)-Linux-aarch64.zip LICENSE codemeta.json CITATION.cff *.md bin/* man/* $(DOCS) share/*
 	@rm -fR dist/bin
 
 dist/macOS-x86_64: $(PROGRAMS)
@@ -219,6 +226,9 @@ distribute_docs:
 	@cp -v LICENSE dist/
 	@cp -v INSTALL.md dist/
 	@cp -vR man dist/
+	@mkdir -p dist/share
+	@cp -v share/install-launcher.sh share/audiobox.desktop.in dist/share/
+	@cp -v htdocs/icon-512.png dist/share/audiobox.png
 	@for DNAME in $(DOCS); do cp -vR $$DNAME dist/; done
 
 # check-go-version enforces the Go version policy: the minimum Go is

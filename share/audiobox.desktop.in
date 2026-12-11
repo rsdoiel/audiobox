@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=audiobox
+Comment=Play your music collection in a web browser
+Exec="@BIN@/audiobox" server
+Icon=audiobox
+Terminal=false
+StartupNotify=false
+Categories=AudioVideo;Audio;Player;
+Keywords=music;audio;player;podcast;
