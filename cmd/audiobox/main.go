@@ -598,6 +598,9 @@ func handleServer(col *audiobox.Collection) {
 		port = 8010
 	}
 	url := fmt.Sprintf("http://127.0.0.1:%d", port)
+	if openRunningServer(port, url, logger) {
+		return
+	}
 	go func() {
 		time.Sleep(500 * time.Millisecond)
 		if err := openBrowser(url); err != nil {
@@ -609,12 +612,31 @@ func handleServer(col *audiobox.Collection) {
 	}
 }
 
+// openRunningServer handles a launch while audiobox is already running (a
+// second click on the menu entry or Dock icon): it opens the browser at the
+// running server and reports true so the caller exits instead of failing to
+// bind the port.
+func openRunningServer(port int, url string, logger *log.Logger) bool {
+	if !audiobox.ServerRunning(port) {
+		return false
+	}
+	logger.Printf("audiobox is already running at %s", url)
+	if err := openBrowser(url); err != nil {
+		logger.Printf("could not open browser: %v", err)
+	}
+	return true
+}
+
 func handleServerShare(col *audiobox.Collection, args []string) {
 	logger := log.New(os.Stderr, "", log.LstdFlags)
 	cfg := col.Config()
 	port := cfg.Port
 	if port == 0 {
 		port = 8010
+	}
+	if openRunningServer(port, fmt.Sprintf("http://127.0.0.1:%d", port), logger) {
+		logger.Printf("sharing was not changed; use the Share button in the player")
+		return
 	}
 
 	var shareAddr string

@@ -19,7 +19,8 @@
 
 - [x] Genres tab: `GET /api/list/genres`, `genre=` on `/api/tracks`, tab-scoped search, drill-down and add by whole-genre match (unreleased; codemeta releaseNotes still to add)
 - [x] PWA: web app manifest, icons and a service worker so the player installs as a native-feeling window on macOS, Windows, Linux and Raspberry Pi OS (unreleased; install prompt not yet checked in Chrome/Edge/Safari; share mode over plain LAN http is not installable)
-- [ ] Tray icon on Windows, Linux and Raspberry Pi OS to match the macOS one (open the player, share on/off, quit). Design needed: a pure-Go tray library that keeps the `CGO_ENABLED=0` release gate, or a small helper per platform
+- [ ] Launcher for Linux and Raspberry Pi OS, in place of a tray icon (decided 2026-12-11; Windows skipped): a menu entry (`.desktop` file and icon) that starts `audiobox server`, the way the macOS bundle does, with no new C or Rust. Today `~/.local/share/applications/Audiobox.desktop` on the dev Pi is hand-written and points at the repo's `audiobox.jpg`; the installer does not provide one.
+- [x] Launching while audiobox is already running does nothing visible (fixed, unreleased; `ServerRunning`, checked with a real second launch): the second `server` fails to bind and exits before opening a browser. It should open the browser at the running server and exit (helps the macOS Dock bounce and the menu entry).
 - [ ] Markdown Web service: `/md/` pages and `/md/search?q=` answering Markdown, advertised by `Link: rel=search` and `/opensearch.xml`, with `.m3u` playlists for playback from a terminal client. Write the design record first.
 - [ ] Genre tags: ID3v1 numeric forms such as `(17)` are shown raw; map them if they turn up in a real library
 
