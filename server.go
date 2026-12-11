@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"mime"
 	"net"
 	"net/http"
 	"os"
@@ -1417,4 +1418,10 @@ func handleAPIHelp() http.HandlerFunc {
 		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 		fmt.Fprint(w, apiHelpMarkdown)
 	}
+}
+
+// Go's built-in MIME table lacks .webmanifest and a host's /etc/mime.types may
+// too; the browser expects application/manifest+json for the PWA manifest.
+func init() {
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
 }
