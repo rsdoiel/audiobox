@@ -86,9 +86,6 @@ ACTIONS
   sweep
     Remove database records whose audio files are no longer present on disk.
 
-  player
-    Start the terminal (TUI) player.
-
   help [ACTION]
     Display detailed help for an action.
 
@@ -102,7 +99,6 @@ EXAMPLES
   {app_name} search "Bach"
   {app_name} show 550e8400-e29b-41d4-a716-446655440000
   {app_name} delete 550e8400-e29b-41d4-a716-446655440000
-  {app_name} player
 
 SEE ALSO
 
@@ -313,40 +309,6 @@ EXAMPLES
   {app_name} server share
 `
 
-const helpPlayer = `
-{app_name} player — start the terminal (TUI) player
-
-SYNOPSIS
-
-  {app_name} player
-
-DESCRIPTION
-
-  Opens a full-screen terminal user interface for browsing and playing the
-  collection.  Requires a terminal that supports ANSI escape codes.
-
-KEY BINDINGS
-
-  Tab          switch panel focus (browse ↔ queue)
-  ← →          cycle browse tabs (Albums / Artists / Titles)
-  ↑ ↓          navigate list
-  PgUp / PgDn  page through list
-  Home / End   jump to first / last item
-  Enter        play selected item / jump to queued track
-  a            append selected item to the queue
-  Space        play / pause
-  n            next track
-  p            previous track
-  +  -         volume up / down
-  /            open search input
-  Esc          cancel search
-  q  Ctrl-C    quit
-
-EXAMPLES
-
-  {app_name} player
-`
-
 var helpTopics = map[string]string{
 	"init":   helpInit,
 	"scan":   helpScan,
@@ -356,7 +318,6 @@ var helpTopics = map[string]string{
 	"show":   helpShow,
 	"delete": helpDelete,
 	"server": helpServer,
-	"player": helpPlayer,
 }
 
 // --------------------------------------------------------------------------
@@ -422,7 +383,7 @@ func main() {
 		} else {
 			handleServer(col)
 		}
-	case "scan", "sweep", "list", "search", "show", "delete", "player":
+	case "scan", "sweep", "list", "search", "show", "delete":
 		col, err := audiobox.LoadAudiobox()
 		if err != nil {
 			log.Fatalf("error opening collection: %v", err)
@@ -441,8 +402,6 @@ func main() {
 			handleShow(col, args, format)
 		case "delete":
 			handleDelete(col, args)
-		case "player":
-			handlePlayer(col)
 		}
 	default:
 		fmt.Fprintf(os.Stderr, "unknown action %q\n", action)
@@ -697,12 +656,6 @@ func handleDelete(col *audiobox.Collection, args []string) {
 		log.Fatalf("error deleting record: %v", err)
 	}
 	fmt.Printf("Deleted %s\n", args[0])
-}
-
-func handlePlayer(col *audiobox.Collection) {
-	if err := audiobox.RunPlayer(col); err != nil {
-		log.Fatalf("player error: %v", err)
-	}
 }
 
 // openBrowser opens url in the operating system's default web browser.

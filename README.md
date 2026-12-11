@@ -38,7 +38,6 @@ This software is for Lourdes.
 - Pandoc >= 3.1
 - GNU Make >= 3
 - Deno >= 2.4.0
-- FFmpeg >= 6.0
 
 
 

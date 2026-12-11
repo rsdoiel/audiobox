@@ -52,9 +52,6 @@ ACTIONS
   sweep
     Remove database records whose audio files are no longer present on disk.
 
-  player
-    Start the terminal (TUI) player.
-
   help [ACTION]
     Display detailed help for an action.
 
@@ -68,7 +65,6 @@ EXAMPLES
   ./bin/audiobox search "Bach"
   ./bin/audiobox show 550e8400-e29b-41d4-a716-446655440000
   ./bin/audiobox delete 550e8400-e29b-41d4-a716-446655440000
-  ./bin/audiobox player
 
 SEE ALSO
 

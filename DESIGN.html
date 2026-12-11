@@ -22,9 +22,8 @@
 <h2 id="overview">Overview</h2>
 <p>audiobox is a local audio collection manager. It indexes audio files
 from a directory tree into a SQLite3 database, exposes a JSON HTTP API,
-and serves a self-contained web UI for browsing and playback. A terminal
-(TUI) player is also provided. The entire system ships as a single Go
-binary with the frontend embedded.</p>
+and serves a self-contained web UI for browsing and playback. The entire
+system ships as a single Go binary with the frontend embedded.</p>
 <hr />
 <h2 id="architecture">Architecture</h2>
 <pre><code>┌─────────────────────────────────────────────────────┐
@@ -36,7 +35,6 @@ binary with the frontend embedded.</p>
 │  ├── audiobox.go        ← Collection, CRUD, search  │
 │  ├── config.go          ← CollectionConfig, DB init │
 │  ├── server.go          ← HTTP API, listener mgmt   │
-│  ├── player.go          ← TUI player                │
 │  └── types.go           ← AudioInfo, Agent, Album   │
 │                                                     │
 │  htdocs/ (embedded via go:embed)                    │

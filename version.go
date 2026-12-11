@@ -12,7 +12,7 @@ const (
     ReleaseDate = "2026-07-17"
 
     // ReleaseHash, the Git hash when version.go was generated
-    ReleaseHash = "65c50fe"
+    ReleaseHash = "95fe8af"
     LicenseText = `
 audioinfo a Go module for managing audio metadata in a SQLite3 database
 Copyright (C) 2026 R. S. Doiel

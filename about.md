@@ -69,7 +69,6 @@ This software is for Lourdes.
 
 - Go >= 1.27.3
 - github.com/rsdoiel/opml >= 0.0.12
-- github.com/rsdoiel/termlib >= 0.0.12
 
 
 ## Software Suggestions
@@ -78,6 +77,5 @@ This software is for Lourdes.
 - Pandoc >= 3.1
 - GNU Make >= 3
 - Deno >= 2.4.0
-- FFmpeg >= 6.0
 
 
