@@ -10,7 +10,7 @@ import (
 	"unicode/utf8"
 )
 
-// Phase 4 of the cross-origin plan: the /md/ foundation. Text from tags and
+// Phase 4 of the cross-origin plan: the Markdown foundation. Text from tags and
 // from the collection's name is untrusted, and a Markdown client (cmarkbrowser
 // in a terminal, BonBon) turns what it reads into links, images, page macros
 // and, in a terminal, escape sequences. mdEscape makes such text inert.
@@ -179,8 +179,8 @@ func TestMdHomeListsOnlyTheLinksItIsGiven(t *testing.T) {
 	if strings.Contains(none, "](") {
 		t.Errorf("a home page with no browse pages has links:\n%s", none)
 	}
-	some := renderMDHome("Music", 3, []mdLink{{Title: "Albums", Path: "/md/albums"}, {Title: "Rock [x]", Path: "/md/genre?name=Rock"}})
-	for _, want := range []string{"- [Albums](/md/albums)", `- [Rock \[x\]](/md/genre?name=Rock)`, `description: "3 tracks"`, "# Music"} {
+	some := renderMDHome("Music", 3, []mdLink{{Title: "Albums", Path: "/albums.md"}, {Title: "Rock [x]", Path: "/genre.md?name=Rock"}})
+	for _, want := range []string{"- [Albums](/albums.md)", `- [Rock \[x\]](/genre.md?name=Rock)`, `description: "3 tracks"`, "# Music"} {
 		if !strings.Contains(some, want) {
 			t.Errorf("home page lacks %q:\n%s", want, some)
 		}
@@ -201,10 +201,10 @@ func TestMarkdownHomeRoute(t *testing.T) {
 	}
 	s.col.cfg.Name = "](http://evil.example) {{page.title}}"
 
-	resp := s.do(t, "GET", "/md/", nil)
+	resp := s.do(t, "GET", "/index.md", nil)
 	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /md/ = %d, want 200:\n%s", resp.StatusCode, body)
+		t.Fatalf("GET /index.md = %d, want 200:\n%s", resp.StatusCode, body)
 	}
 	if ct := resp.Header.Get("Content-Type"); ct != "text/markdown; charset=utf-8" {
 		t.Errorf("Content-Type = %q", ct)
@@ -213,7 +213,7 @@ func TestMarkdownHomeRoute(t *testing.T) {
 		t.Error("no X-Content-Type-Options: nosniff")
 	}
 	if h := corsHeaders(resp); len(h) > 0 {
-		t.Errorf("CORS headers on /md/: %v", h)
+		t.Errorf("CORS headers on /index.md: %v", h)
 	}
 	text := string(body)
 	if !strings.HasPrefix(text, "---\ntitle: ") || !strings.Contains(text, `description: "3 tracks"`) {
@@ -226,62 +226,65 @@ func TestMarkdownHomeRoute(t *testing.T) {
 	}
 
 	// HEAD: same headers, no body.
-	head := s.do(t, "HEAD", "/md/", nil)
+	head := s.do(t, "HEAD", "/index.md", nil)
 	hb, _ := io.ReadAll(head.Body)
 	if head.StatusCode != http.StatusOK || len(hb) != 0 || head.Header.Get("Content-Type") != "text/markdown; charset=utf-8" {
-		t.Errorf("HEAD /md/ = %d, %d body bytes, %q", head.StatusCode, len(hb), head.Header.Get("Content-Type"))
+		t.Errorf("HEAD /index.md = %d, %d body bytes, %q", head.StatusCode, len(hb), head.Header.Get("Content-Type"))
 	}
 
-	// /md goes to /md/.
-	noFollow := *http.DefaultClient
-	noFollow.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	req, _ := http.NewRequest("GET", s.srv.URL+"/md", nil)
-	rd, err := noFollow.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rd.Body.Close()
-	if rd.StatusCode != http.StatusMovedPermanently || rd.Header.Get("Location") != "/md/" {
-		t.Errorf("GET /md = %d Location %q, want 301 /md/", rd.StatusCode, rd.Header.Get("Location"))
+	// The Accept header does not change /index.md: it is always Markdown.
+	for _, accept := range []string{"text/html", "text/html,application/xhtml+xml,*/*;q=0.8", "*/*", "image/png"} {
+		r := s.do(t, "GET", "/index.md", map[string]string{"Accept": accept})
+		b, _ := io.ReadAll(r.Body)
+		if r.StatusCode != http.StatusOK || string(b) != text || r.Header.Get("Content-Type") != "text/markdown; charset=utf-8" {
+			t.Errorf("GET /index.md with Accept %q = %d %q", accept, r.StatusCode, r.Header.Get("Content-Type"))
+		}
 	}
 }
 
-func TestMarkdownRoutesAreReadOnlyAndAnswerNotFoundAsMarkdown(t *testing.T) {
+func TestMarkdownPagesAreReadOnly(t *testing.T) {
 	s := newCrossSiteServer(t, "")
-	for _, method := range []string{"POST", "PUT", "DELETE", "PATCH"} {
-		resp := s.do(t, method, "/md/", nil)
-		if resp.StatusCode != http.StatusMethodNotAllowed {
-			t.Errorf("%s /md/ = %d, want 405", method, resp.StatusCode)
-		}
-		if a := resp.Header.Get("Allow"); a != "GET, HEAD" {
-			t.Errorf("%s /md/ Allow = %q, want %q", method, a, "GET, HEAD")
+	for _, path := range []string{"/index.md", "/search.md?q=a", "/search?q=a"} {
+		for _, method := range []string{"POST", "PUT", "DELETE", "PATCH"} {
+			resp := s.do(t, method, path, nil)
+			if resp.StatusCode != http.StatusMethodNotAllowed {
+				t.Errorf("%s %s = %d, want 405", method, path, resp.StatusCode)
+			}
+			if a := resp.Header.Get("Allow"); a != "GET, HEAD" {
+				t.Errorf("%s %s Allow = %q, want %q", method, path, a, "GET, HEAD")
+			}
 		}
 	}
-	resp := s.do(t, "GET", "/md/no-such-page", nil)
-	body, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusNotFound || resp.Header.Get("Content-Type") != "text/markdown; charset=utf-8" {
-		t.Errorf("GET /md/no-such-page = %d %q, want 404 text/markdown", resp.StatusCode, resp.Header.Get("Content-Type"))
-	}
-	if strings.Contains(string(body), "no-such-page") {
-		t.Errorf("the 404 page repeats the requested path:\n%s", body)
+}
+
+// /md/ was never released: it is retired, not kept as an alias.
+func TestMdPrefixIsGone(t *testing.T) {
+	s := newCrossSiteServer(t, "")
+	for _, path := range []string{"/md/", "/md", "/md/search?q=a"} {
+		resp := s.do(t, "GET", path, map[string]string{"Accept": "text/markdown"})
+		if resp.StatusCode == http.StatusOK || strings.HasPrefix(resp.Header.Get("Content-Type"), "text/markdown") {
+			t.Errorf("GET %s = %d %q, want no Markdown page", path, resp.StatusCode, resp.Header.Get("Content-Type"))
+		}
 	}
 }
 
 func TestMarkdownRoutesInheritTheServerChecks(t *testing.T) {
 	s := newCrossSiteServer(t, "")
-	foreign := map[string]string{"Host": "evil.example:" + strconv.Itoa(s.port)}
-	for _, path := range []string{"/md/", "/md", "/md/anything"} {
+	foreign := map[string]string{"Host": "evil.example:" + strconv.Itoa(s.port), "Accept": "text/markdown"}
+	for _, path := range []string{"/", "/index.md", "/search.md?q=a", "/search?q=a", "/opensearch.xml"} {
 		if resp := s.do(t, "GET", path, foreign); resp.StatusCode != http.StatusForbidden {
 			t.Errorf("GET %s with a foreign Host = %d, want 403", path, resp.StatusCode)
 		}
 	}
 	// a cross-site page cannot read it: no CORS header even with an Origin sent
-	resp := s.do(t, "GET", "/md/", map[string]string{"Origin": "https://evil.example"})
-	if h := corsHeaders(resp); len(h) > 0 {
-		t.Errorf("CORS headers on /md/: %v", h)
+	for _, path := range []string{"/", "/index.md", "/search.md?q=a"} {
+		resp := s.do(t, "GET", path, map[string]string{"Origin": "https://evil.example", "Accept": "text/markdown"})
+		if h := corsHeaders(resp); len(h) > 0 {
+			t.Errorf("CORS headers on %s: %v", path, h)
+		}
 	}
 	// and cannot write to it
-	if resp := s.do(t, "POST", "/md/", map[string]string{"Origin": "https://evil.example"}); resp.StatusCode != http.StatusForbidden {
-		t.Errorf("cross-site POST /md/ = %d, want 403", resp.StatusCode)
+	if resp := s.do(t, "POST", "/index.md", map[string]string{"Origin": "https://evil.example"}); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("cross-site POST /index.md = %d, want 403", resp.StatusCode)
 	}
 }

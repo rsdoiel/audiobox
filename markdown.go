@@ -9,8 +9,8 @@ import (
 	"unicode/utf8"
 )
 
-// The Markdown Web service (audiobox/DS-0001, DR-0002): pages under /md/ that
-// a Markdown client reads. Text from tags and from the collection's name is
+// The Markdown Web service (audiobox/DS-0001, DR-0003): pages that
+// a Markdown client reads, at / and /search by Accept and at /index.md and /search.md. Text from tags and from the collection's name is
 // untrusted: a client turns what it reads into links, images, page macros
 // ({{page.title}}) and, in a terminal, escape sequences, so everything written
 // into a page passes through mdEscape or mdQuote.
@@ -231,26 +231,16 @@ func (c *Collection) handleMDHome(logger *log.Logger) http.HandlerFunc {
 	}
 }
 
-// handleMDOther answers every /md/ request no page claims: 405 with Allow for a
-// method other than GET and HEAD, and a Markdown 404 for the rest. The 404
-// does not repeat the path it was asked for.
-func handleMDOther() http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			w.Header().Set("Allow", "GET, HEAD")
-			writeMarkdown(w, http.StatusMethodNotAllowed, mdPage("Method not allowed", "", "Use GET.\n"))
-			return
-		}
-		writeMarkdown(w, http.StatusNotFound, mdPage("Not found", "", "There is no such page. [Home](/md/)\n"))
-	}
-}
-
-// registerMarkdownRoutes adds the /md/ pages to mux. They are read-only, and
-// they sit behind the same Host, cross-site and CORS rules as every other route.
-func (c *Collection) registerMarkdownRoutes(mux *http.ServeMux, logger *log.Logger) {
-	mux.HandleFunc("GET /md/{$}", c.handleMDHome(logger))
-	mux.Handle("/md/", handleMDOther())
-	mux.HandleFunc("GET /md", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/md/", http.StatusMovedPermanently)
-	})
+// registerMarkdownRoutes adds the Markdown pages to mux (audiobox/DR-0003).
+// player answers / to a client that does not ask for Markdown. The pages are
+// read-only, and they sit behind the same Host, cross-site and CORS rules as
+// every other route.
+func (c *Collection) registerMarkdownRoutes(mux *http.ServeMux, logger *log.Logger, player http.Handler) {
+	home := c.handleMDHome(logger)
+	search := c.handleMDSearch(logger)
+	mux.Handle("GET /{$}", c.mdWrap(negotiateRoot(home, player, "/index.md")))
+	mux.Handle("/index.md", c.mdWrap(readOnly(home)))
+	mux.Handle("/search", c.mdWrap(negotiateSearch(search)))
+	mux.Handle("/search.md", c.mdWrap(readOnly(search)))
+	mux.Handle("GET /opensearch.xml", c.mdWrap(c.handleOpenSearch()))
 }

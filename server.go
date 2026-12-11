@@ -209,17 +209,18 @@ func (c *Collection) newHandler(logger *log.Logger, lm *listenerManager, ss *sha
 	mux.HandleFunc("GET /api/playlists/{id}/opml", c.handleExportPlaylistOPML(logger))
 	mux.HandleFunc("POST /api/playlists/import-opml", c.handleImportPlaylistOPML(logger))
 
-	c.registerMarkdownRoutes(mux, logger)
-
+	var player http.Handler
 	if c.cfg.Htdocs != "" {
-		mux.Handle("/", http.FileServer(http.Dir(c.cfg.Htdocs)))
+		player = http.FileServer(http.Dir(c.cfg.Htdocs))
 	} else {
 		sub, err := fs.Sub(embeddedHtdocs, "htdocs")
 		if err != nil {
 			return nil, fmt.Errorf("embedded htdocs: %w", err)
 		}
-		mux.Handle("/", http.FileServer(http.FS(sub)))
+		player = http.FileServer(http.FS(sub))
 	}
+	c.registerMarkdownRoutes(mux, logger, player)
+	mux.Handle("/", player)
 
 	return hostMiddleware(port, ss, machineHostNames(), logger,
 		crossSiteMiddleware(c.cfg.CORSOrigin, logger, remoteAccessMiddleware(corsMiddleware(c.cfg.CORSOrigin, mux)))), nil
