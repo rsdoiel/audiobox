@@ -38,6 +38,12 @@ To match the workspace standard (knowledge and opml are the models; Go 1.27.3 ac
 
 ## GitHub
 
+- [ ] issue #3 De-duplicating our collecions
+      I have some folders that duplicate albums, example a folder named with "and" in the title versus "&" in the title.
+      Some are just off, I have an audiobox collection showing up with "Fond" and Fondo, two names for one single ablum.
+      I do have versions some albums that have U.S. and European releases (801 Live us a U.K and U.S. release versions).
+      I need a means of safely organizing my collections and identifying the likely duplicates so I can consolidate them
+      where appropriate.
 - [ ] issue #1 TUI player needs scrolling listing and queues
       The screen is split into three parts, the top part is the active listing (Album, Artists, Title). This needs to scroll otherwise most of the albums are unreachable. The queue also should scroll when there are more than visible items.
 
