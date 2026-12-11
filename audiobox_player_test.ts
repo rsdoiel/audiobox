@@ -7,9 +7,11 @@ import {
   buildBrowseQuery,
   buildFolderTree,
   dirOfContentURL,
+  findJumpTarget,
   formatArtists,
   formatDuration,
   isFieldScopedQuery,
+  jumpAttrs,
   jumpLetter,
   jumpLetters,
   librarianSortKey,
@@ -592,4 +594,35 @@ Deno.test("podcastEpisodeToTrack - result plays through parseDurationSecs/format
   const track = podcastEpisodeToTrack(sampleEpisode({ Duration: "PT1H2M3S" }));
   assertEquals(parseDurationSecs(track.Duration), 3723);
   assertEquals(formatDuration(track.Duration), "1:02:03");
+});
+
+Deno.test("findJumpTarget - prefers a row filed under the letter over a literal-article match", () => {
+  const doc = new DOMParser().parseFromString(
+    `<html><body>
+      <div id="a" ${jumpAttrs("The Alarm")}></div>
+      <div id="t" ${jumpAttrs("Talking Heads")}></div>
+    </body></html>`,
+    "text/html",
+  )!;
+  const panel = doc.body as unknown as HTMLElement;
+  assertEquals(findJumpTarget(panel, "T")?.id, "t");
+});
+
+Deno.test("findJumpTarget - falls back to a literal-letter row when nothing is filed under the letter", () => {
+  const doc = new DOMParser().parseFromString(
+    `<html><body><div id="a" ${jumpAttrs("The Alarm")}></div></body></html>`,
+    "text/html",
+  )!;
+  assertEquals(
+    findJumpTarget(doc.body as unknown as HTMLElement, "T")?.id,
+    "a",
+  );
+});
+
+Deno.test("findJumpTarget - returns null when no row matches", () => {
+  const doc = new DOMParser().parseFromString(
+    `<html><body><div id="a" ${jumpAttrs("Eagles")}></div></body></html>`,
+    "text/html",
+  )!;
+  assertEquals(findJumpTarget(doc.body as unknown as HTMLElement, "Z"), null);
 });

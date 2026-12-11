@@ -930,6 +930,13 @@ function jumpLetters(name) {
     literal
   ];
 }
+function jumpAttrs(name) {
+  const [sorted, literal] = jumpLetters(name);
+  return `data-jump-letter="${sorted}"` + (literal ? ` data-jump-alt="${literal}"` : "");
+}
+function findJumpTarget(panel, letter) {
+  return panel.querySelector(`[data-jump-letter="${letter}"]`) ?? panel.querySelector(`[data-jump-alt="${letter}"]`);
+}
 function renderJumpBar(letters) {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ#".split("");
   return `<div class="az-bar">` + alphabet.map((l) => `<button class="az-btn" data-jump-to="${l}"${letters.has(l) ? "" : " disabled"}>${l}</button>`).join("") + `</div>`;
@@ -1708,7 +1715,7 @@ var AudioInfoPlayer = class extends _Base {
       return;
     }
     const jumpBar = renderJumpBar(new Set(albums.flatMap((a) => jumpLetters(a.displayName))));
-    this._setListContent(jumpBar + albums.map((a) => `<div class="list-item" data-jump-letter="${jumpLetters(a.displayName).join(" ")}" data-browse-tab="albums" data-browse-item="${this._escAttr(a.dir)}" data-browse-label="${this._escAttr(a.displayName)}"><div class="list-item-main"><div class="list-item-title">${this._escHtml(a.displayName)}</div></div><button class="row-add-btn" title="Add to queue" data-add-tab="albums" data-add-item="${this._escAttr(a.dir)}">\u2295</button></div>`).join(""));
+    this._setListContent(jumpBar + albums.map((a) => `<div class="list-item" ${jumpAttrs(a.displayName)} data-browse-tab="albums" data-browse-item="${this._escAttr(a.dir)}" data-browse-label="${this._escAttr(a.displayName)}"><div class="list-item-main"><div class="list-item-title">${this._escHtml(a.displayName)}</div></div><button class="row-add-btn" title="Add to queue" data-add-tab="albums" data-add-item="${this._escAttr(a.dir)}">\u2295</button></div>`).join(""));
   }
   _renderStringList(items, tab) {
     if (items.length === 0) {
@@ -1716,7 +1723,7 @@ var AudioInfoPlayer = class extends _Base {
       return;
     }
     const jumpBar = renderJumpBar(new Set(items.flatMap((item) => jumpLetters(item))));
-    this._setListContent(jumpBar + items.map((item) => `<div class="list-item" data-jump-letter="${jumpLetters(item).join(" ")}" data-browse-tab="${this._escAttr(tab)}" data-browse-item="${this._escAttr(item)}"><div class="list-item-main"><div class="list-item-title">${this._escHtml(item)}</div></div><button class="row-add-btn" title="Add to queue" data-add-tab="${this._escAttr(tab)}" data-add-item="${this._escAttr(item)}">\u2295</button></div>`).join(""));
+    this._setListContent(jumpBar + items.map((item) => `<div class="list-item" ${jumpAttrs(item)} data-browse-tab="${this._escAttr(tab)}" data-browse-item="${this._escAttr(item)}"><div class="list-item-main"><div class="list-item-title">${this._escHtml(item)}</div></div><button class="row-add-btn" title="Add to queue" data-add-tab="${this._escAttr(tab)}" data-add-item="${this._escAttr(item)}">\u2295</button></div>`).join(""));
   }
   /** _renderFolderList renders the full folder tree as a single flat,
    * indented list — one row per directory at every depth (not just the top
@@ -2111,11 +2118,18 @@ var AudioInfoPlayer = class extends _Base {
         if (jumpBtn.disabled) return;
         const letter = jumpBtn.dataset.jumpTo;
         const panel = this.qs(".list-panel");
-        const target = panel.querySelector(`[data-jump-letter~="${letter}"]`);
+        const target = findJumpTarget(panel, letter);
         if (target) {
           const azBar = panel.querySelector(".az-bar");
           const stickyOffset = azBar?.getBoundingClientRect().height ?? 0;
-          panel.scrollTop = target.offsetTop - stickyOffset;
+          let spacer = panel.querySelector(".jump-spacer");
+          if (!spacer) {
+            spacer = document.createElement("div");
+            spacer.className = "jump-spacer";
+            panel.appendChild(spacer);
+          }
+          spacer.style.height = `${panel.clientHeight}px`;
+          panel.scrollTop += target.getBoundingClientRect().top - panel.getBoundingClientRect().top - stickyOffset;
         }
         return;
       }
@@ -2813,9 +2827,11 @@ export {
   buildBrowseQuery,
   buildFolderTree,
   dirOfContentURL,
+  findJumpTarget,
   formatArtists,
   formatDuration,
   isFieldScopedQuery,
+  jumpAttrs,
   jumpLetter,
   jumpLetters,
   librarianSortKey,

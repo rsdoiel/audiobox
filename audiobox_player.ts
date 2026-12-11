@@ -296,6 +296,49 @@ export function jumpLetters(name: string): string[] {
   return sorted === literal ? [sorted] : [sorted, literal];
 }
 
+/** jumpAttrs returns the HTML attributes that tag a list row for the A-Z
+ * jump bar: data-jump-letter is the letter the row is filed under (its
+ * librarian sort key), and data-jump-alt is its literal first letter, set
+ * only when it differs.
+ *
+ * Parameters:
+ *   name (string) — an album, artist, or title
+ *
+ * Returns:
+ *   string — attribute text, e.g. `data-jump-letter="D" data-jump-alt="T"`
+ *
+ * Example:
+ *   jumpAttrs("The Dave Matthews Band") // 'data-jump-letter="D" data-jump-alt="T"'
+ */
+export function jumpAttrs(name: string): string {
+  const [sorted, literal] = jumpLetters(name);
+  return `data-jump-letter="${sorted}"` +
+    (literal ? ` data-jump-alt="${literal}"` : "");
+}
+
+/** findJumpTarget returns the row a jump bar button should scroll to: the
+ * first row filed under `letter`, or failing that the first row whose
+ * literal first letter is `letter`. Filed-under rows win so "T" lands on
+ * Talking Heads, not on "The Alarm" (filed under A).
+ *
+ * Parameters:
+ *   panel (HTMLElement) — the list panel holding the tagged rows
+ *   letter (string) — "A"-"Z" or "#"
+ *
+ * Returns:
+ *   HTMLElement | null — the target row, or null if none matches
+ *
+ * Example:
+ *   findJumpTarget(panel, "T") // the first row filed under T
+ */
+export function findJumpTarget(
+  panel: HTMLElement,
+  letter: string,
+): HTMLElement | null {
+  return panel.querySelector<HTMLElement>(`[data-jump-letter="${letter}"]`) ??
+    panel.querySelector<HTMLElement>(`[data-jump-alt="${letter}"]`);
+}
+
 /** renderJumpBar builds an A-Z (+ "#") jump bar, enabling only the letters
  * present in `letters` — buckets with no matching row in the currently
  * rendered list render disabled rather than as a dead click.
@@ -1258,9 +1301,9 @@ export class AudioInfoPlayer extends _Base {
         albums
           .map(
             (a) =>
-              `<div class="list-item" data-jump-letter="${
-                jumpLetters(a.displayName).join(" ")
-              }" data-browse-tab="albums" data-browse-item="${
+              `<div class="list-item" ${
+                jumpAttrs(a.displayName)
+              } data-browse-tab="albums" data-browse-item="${
                 this._escAttr(a.dir)
               }" data-browse-label="${this._escAttr(a.displayName)}">` +
               `<div class="list-item-main"><div class="list-item-title">${
@@ -1288,11 +1331,9 @@ export class AudioInfoPlayer extends _Base {
         items
           .map(
             (item) =>
-              `<div class="list-item" data-jump-letter="${
-                jumpLetters(item).join(" ")
-              }" data-browse-tab="${this._escAttr(tab)}" data-browse-item="${
-                this._escAttr(item)
-              }">` +
+              `<div class="list-item" ${jumpAttrs(item)} data-browse-tab="${
+                this._escAttr(tab)
+              }" data-browse-item="${this._escAttr(item)}">` +
               `<div class="list-item-main"><div class="list-item-title">${
                 this._escHtml(item)
               }</div></div>` +
@@ -1944,11 +1985,7 @@ export class AudioInfoPlayer extends _Base {
         if (jumpBtn.disabled) return;
         const letter = jumpBtn.dataset.jumpTo!;
         const panel = this.qs<HTMLElement>(".list-panel");
-        // ~= matches a whitespace-separated token list, since a row may be
-        // reachable from two letters (its sorted key and its literal first word).
-        const target = panel.querySelector<HTMLElement>(
-          `[data-jump-letter~="${letter}"]`,
-        );
+        const target = findJumpTarget(panel, letter);
         if (target) {
           // The jump bar is sticky, so a plain scrollIntoView would land the
           // target right underneath it. Measure the bar's actual height
@@ -1956,7 +1993,21 @@ export class AudioInfoPlayer extends _Base {
           // rather than guessing a fixed margin.
           const azBar = panel.querySelector<HTMLElement>(".az-bar");
           const stickyOffset = azBar?.getBoundingClientRect().height ?? 0;
-          panel.scrollTop = target.offsetTop - stickyOffset;
+          // Room below the last row so late letters (U-Z) can reach the top
+          // instead of the panel clamping at its maximum scroll. A spacer
+          // element, not padding: padding-bottom isn't counted as scrollable
+          // space in every browser. A re-render drops it.
+          let spacer = panel.querySelector<HTMLElement>(".jump-spacer");
+          if (!spacer) {
+            spacer = document.createElement("div");
+            spacer.className = "jump-spacer";
+            panel.appendChild(spacer);
+          }
+          spacer.style.height = `${panel.clientHeight}px`;
+          // Measure against the panel's own box: offsetTop is relative to the
+          // nearest positioned ancestor, which is not the (unpositioned) panel.
+          panel.scrollTop += target.getBoundingClientRect().top -
+            panel.getBoundingClientRect().top - stickyOffset;
         }
         return;
       }
