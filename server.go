@@ -13,6 +13,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -99,6 +100,9 @@ func (lm *listenerManager) run(initialAddr string, shutdownCh <-chan struct{}) e
  * /api/* endpoints expose collection operations as JSON.
  * Static files are served from cfg.Htdocs when that field is set.
  * CORS headers are added according to cfg.CORSOrigin ("" → "*", "off" → none).
+ * A POST, PUT, PATCH or DELETE sent by a page on another site is refused with 403
+ * (crossSiteMiddleware); cfg.CORSOrigin, when it names one origin, is the one other site
+ * allowed to write.
  * Serve blocks until the server exits cleanly or returns an error.
  *
  * Parameters:
@@ -117,10 +121,6 @@ func (c *Collection) Serve(logger *log.Logger) error {
 		port = 8010
 	}
 
-	scanSt := &asyncState{}
-	sweepSt := &asyncState{}
-	podcastSyncSt := &asyncState{}
-	podcastSweepSt := &asyncState{}
 	shutdownCh := make(chan struct{})
 
 	ss := &shareState{}
@@ -135,6 +135,28 @@ func (c *Collection) Serve(logger *log.Logger) error {
 		state:  ss,
 		logger: logger,
 	}
+
+	handler, err := c.newHandler(logger, lm, ss, shutdownCh, port)
+	if err != nil {
+		return err
+	}
+	lm.handler = handler
+
+	initialAddr := fmt.Sprintf("127.0.0.1:%d", port)
+	if c.cfg.ShareAddress != "" {
+		initialAddr = fmt.Sprintf("0.0.0.0:%d", port)
+	}
+	return lm.run(initialAddr, shutdownCh)
+}
+
+// newHandler builds the server's whole handler: the routes and the middleware
+// around them. Serve uses it, and so do the tests, so they exercise the stack
+// as the running server has it.
+func (c *Collection) newHandler(logger *log.Logger, lm *listenerManager, ss *shareState, shutdownCh chan struct{}, port int) (http.Handler, error) {
+	scanSt := &asyncState{}
+	sweepSt := &asyncState{}
+	podcastSyncSt := &asyncState{}
+	podcastSweepSt := &asyncState{}
 
 	mux := http.NewServeMux()
 
@@ -191,18 +213,12 @@ func (c *Collection) Serve(logger *log.Logger) error {
 	} else {
 		sub, err := fs.Sub(embeddedHtdocs, "htdocs")
 		if err != nil {
-			return fmt.Errorf("embedded htdocs: %w", err)
+			return nil, fmt.Errorf("embedded htdocs: %w", err)
 		}
 		mux.Handle("/", http.FileServer(http.FS(sub)))
 	}
 
-	lm.handler = remoteAccessMiddleware(corsMiddleware(c.cfg.CORSOrigin, mux))
-
-	initialAddr := fmt.Sprintf("127.0.0.1:%d", port)
-	if c.cfg.ShareAddress != "" {
-		initialAddr = fmt.Sprintf("0.0.0.0:%d", port)
-	}
-	return lm.run(initialAddr, shutdownCh)
+	return crossSiteMiddleware(c.cfg.CORSOrigin, logger, remoteAccessMiddleware(corsMiddleware(c.cfg.CORSOrigin, mux))), nil
 }
 
 // corsMiddleware adds CORS headers to every response.
@@ -221,6 +237,73 @@ func corsMiddleware(origin string, next http.Handler) http.Handler {
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+/** crossSiteMiddleware refuses a request that changes something (POST, PUT,
+ * PATCH or DELETE) when a web page on another site sent it.
+ *
+ * A browser on the owner's machine reaches the server from 127.0.0.1, which
+ * remoteAccessMiddleware treats as the owner, and a page can send a POST
+ * without any CORS permission, so the request's own headers are what tell a
+ * page on another site from the owner's player:
+ *
+ *   - Origin, when present, must be the address the request was made to
+ *     (same origin), or the one origin set as corsOrigin. "null" and any other
+ *     origin are refused.
+ *   - Sec-Fetch-Site, when present, must be same-origin or none (an address
+ *     typed in, a bookmark); cross-site and same-site are refused.
+ *   - A request with neither header (curl, a script, the launcher) is not from
+ *     a web page and is let through.
+ *
+ * corsOrigin "*" does not let a foreign page write: only a named origin does.
+ * Reads are not checked here (see the CORS and Host checks).
+ *
+ * Parameters:
+ *   corsOrigin (string)       — cfg.CORSOrigin; one origin names a page that may write
+ *   logger     (*log.Logger)  — receives a line for each refused request
+ *   next       (http.Handler) — the handler to protect
+ *
+ * Returns:
+ *   http.Handler — next, behind the check
+ *
+ * Example:
+ *   h := crossSiteMiddleware("", logger, mux)
+ */
+func crossSiteMiddleware(corsOrigin string, logger *log.Logger, next http.Handler) http.Handler {
+	allowed := ""
+	switch corsOrigin {
+	case "", "*", "off", "none":
+	default:
+		allowed = corsOrigin
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		default:
+			next.ServeHTTP(w, r)
+			return
+		}
+		origin := r.Header.Get("Origin")
+		if allowed != "" && origin == allowed {
+			next.ServeHTTP(w, r)
+			return
+		}
+		refuse := false
+		if origin != "" {
+			u, err := url.Parse(origin)
+			refuse = err != nil || u.Host == "" || !strings.EqualFold(u.Host, r.Host)
+		}
+		if sfs := r.Header.Get("Sec-Fetch-Site"); sfs != "" && sfs != "same-origin" && sfs != "none" {
+			refuse = true
+		}
+		if refuse {
+			logger.Printf("refused cross-site %s %s (Origin %q, Sec-Fetch-Site %q)",
+				r.Method, r.URL.Path, origin, r.Header.Get("Sec-Fetch-Site"))
+			writeJSONError(w, http.StatusForbidden, "cross-site request refused")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -1395,6 +1478,15 @@ Each OPML <outline> is matched back to a track by its url attribute against cont
 collection, are skipped and counted in "skipped" rather than failing the import.
 
 POST and DELETE are blocked (403) for non-loopback clients in share mode.
+
+## Requests from other web sites
+
+POST, PUT, PATCH and DELETE requests sent by a web page on another site are refused (403
+"cross-site request refused"), even though the browser reaches the server from 127.0.0.1. A
+request is refused when its Origin header is not the address it was made to, or its
+Sec-Fetch-Site header is cross-site or same-site. A request with neither header (curl, a
+script, the launcher) is accepted. To let a page on one other origin write, set corsOrigin in
+audio.yaml to that origin; "*" does not allow writes from other sites.
 
 ## Shutdown
 
