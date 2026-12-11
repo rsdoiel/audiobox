@@ -125,6 +125,95 @@ export function isFieldScopedQuery(q: string): boolean {
   );
 }
 
+/** Key under searchGroups for the tab-scoped search result set. */
+const SEARCH_ALL = "results";
+
+/** addAllBar renders the header above a tab-scoped search result list.
+ *
+ * Parameters:
+ *   count (number) — how many tracks (or albums) Add All will queue
+ *   albums (boolean) — true when the list is albums (Add All resolves tracks per album)
+ *
+ * Returns:
+ *   string — HTML for the bar with its Add All button
+ *
+ * Example:
+ *   addAllBar(12, false) // "…12 results…⊕ Add All…"
+ */
+export function addAllBar(count: number, albums: boolean): string {
+  const attr = albums
+    ? "data-add-all-albums"
+    : `data-group-label="${SEARCH_ALL}"`;
+  return `<div class="search-group-header"><span class="search-group-label">${count} ${
+    albums ? "albums" : "tracks"
+  }</span><button class="drill-add-all-btn" title="Add all to queue" ${attr}>⊕ Add All</button></div>`;
+}
+
+/** scopedSearchQuery builds the server query for a search typed on the
+ * Artists or Titles tab: plain text is scoped to that tab's field, while an
+ * explicit field:value or /regex/ query passes through unchanged.
+ *
+ * Parameters:
+ *   field ("artist" | "title") — the field the active tab lists
+ *   text (string) — raw search box text
+ *
+ * Returns:
+ *   string — a query suitable for AudioInfoAPI.search()
+ *
+ * Example:
+ *   scopedSearchQuery("artist", "Gould")       // 'artist:"Gould"'
+ *   scopedSearchQuery("artist", "title:Aria")  // "title:Aria"
+ */
+export function scopedSearchQuery(
+  field: "artist" | "title",
+  text: string,
+): string {
+  const t = text.trim();
+  if (isFieldScopedQuery(t) || /^\/.*\/$/.test(t)) return t;
+  return `${field}:"${t.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
+
+/** searchResultNames turns search hits into the list a tab-scoped search
+ * shows: distinct artist names (Artists tab) or distinct titles (Titles
+ * tab), in librarian order. For plain-text artist searches only names
+ * containing the text are kept, since a hit may also credit a co-artist who
+ * doesn't match.
+ *
+ * Parameters:
+ *   tab ("artists" | "titles") — the active browse tab
+ *   tracks (AudioInfo[]) — search results
+ *   text (string) — raw search box text
+ *
+ * Returns:
+ *   string[] — distinct names sorted by librarianSortKey
+ *
+ * Example:
+ *   searchResultNames("artists", tracks, "gould") // ["Glenn Gould"]
+ */
+export function searchResultNames(
+  tab: "artists" | "titles",
+  tracks: AudioInfo[],
+  text: string,
+): string[] {
+  const names = new Set<string>();
+  if (tab === "titles") {
+    for (const t of tracks) if (t.Name) names.add(t.Name);
+  } else {
+    const needle = text.trim().toLowerCase();
+    const filter = !isFieldScopedQuery(text) && !/^\s*\/.*\/\s*$/.test(text);
+    for (const t of tracks) {
+      for (const a of t.ByArtist ?? []) {
+        if (!a.name) continue;
+        if (!filter || a.name.toLowerCase().includes(needle)) names.add(a.name);
+      }
+    }
+  }
+  return [...names].sort((a, b) => {
+    const ka = librarianSortKey(a), kb = librarianSortKey(b);
+    return ka < kb ? -1 : ka > kb ? 1 : a < b ? -1 : a > b ? 1 : 0;
+  });
+}
+
 /** dirOfContentURL returns the directory portion of a track's ContentURL,
  * matching how the server derives an Album's `dir` (filepath.Dir of the
  * stored content_url) — used to map free-text search results back to the
@@ -873,6 +962,8 @@ export class AudioInfoPlayer extends _Base {
   private folderEnabled = new Map<string, boolean>();
   private searchResultsMap = new Map<string, AudioInfo>();
   private searchGroups = new Map<string, AudioInfo[]>();
+  /** Albums in the current Albums-tab search result, for Add All. */
+  private searchAlbums: AlbumEntry[] = [];
   private queueVisible = true;
   private libraryVisible = true;
   private seekDragging = false;
@@ -1050,12 +1141,16 @@ export class AudioInfoPlayer extends _Base {
    * itself (_searchAlbumsTab) so a query like an artist's name — with or
    * without an explicit "artist:" prefix — narrows down to that artist's
    * albums while staying in the Albums browsing view (click/add-to-queue
-   * still resolve by exact directory, not by tag). Every other tab keeps the
-   * existing cross-tab grouped-results search.
+   * still resolve by exact directory, not by tag). The Artists and Titles
+   * tabs list matching artists or titles (_searchStringTab). Every other tab
+   * keeps the cross-tab grouped-results search.
    */
   private _runSearch(q: string): void {
-    if (this.currentBrowseTab === "albums") {
+    const tab = this.currentBrowseTab;
+    if (tab === "albums") {
       this._searchAlbumsTab(q);
+    } else if (tab === "artists" || tab === "titles") {
+      this._searchStringTab(tab, q);
     } else {
       this._runGroupedSearch(q);
     }
@@ -1103,7 +1198,46 @@ export class AudioInfoPlayer extends _Base {
         );
         return;
       }
-      this._renderAlbumList(filtered);
+      this.searchAlbums = filtered;
+      this._renderAlbumList(filtered, true);
+    } catch (e) {
+      this._setListContent(
+        `<div class="list-empty">${this._escHtml(String(e))}</div>`,
+      );
+    }
+  }
+
+  /** _searchStringTab replaces the Artists or Titles list with the artists
+   * or titles matching the query, with an Add All button that queues every
+   * matching track. Clicking a row drills down exactly as in the browse list.
+   */
+  private async _searchStringTab(
+    tab: "artists" | "titles",
+    q: string,
+  ): Promise<void> {
+    const trimmed = q.trim();
+    if (!trimmed) return;
+    this._setListContent('<div class="list-empty">Searching…</div>');
+    try {
+      const tracks = await this.api.search(
+        scopedSearchQuery(tab === "artists" ? "artist" : "title", trimmed),
+      );
+      const names = searchResultNames(tab, tracks, trimmed);
+      if (names.length === 0) {
+        this._setListContent(
+          `<div class="list-empty">No matching ${tab}</div>`,
+        );
+        return;
+      }
+      const shown = new Set(names);
+      const matched = tab === "artists"
+        ? tracks.filter((t) =>
+          (t.ByArtist ?? []).some((a) => shown.has(a.name))
+        )
+        : tracks;
+      this.searchGroups.set(SEARCH_ALL, matched);
+      this.searchAlbums = [];
+      this._renderStringList(names, tab, matched.length);
     } catch (e) {
       this._setListContent(
         `<div class="list-empty">${this._escHtml(String(e))}</div>`,
@@ -1288,7 +1422,7 @@ export class AudioInfoPlayer extends _Base {
    * directory-derived name. The visible text shows displayName; data-browse-label
    * carries it through so the drilldown header reads correctly.
    */
-  private _renderAlbumList(albums: AlbumEntry[]): void {
+  private _renderAlbumList(albums: AlbumEntry[], addAll = false): void {
     if (albums.length === 0) {
       this._setListContent('<div class="list-empty">No items found</div>');
       return;
@@ -1297,7 +1431,7 @@ export class AudioInfoPlayer extends _Base {
       new Set(albums.flatMap((a) => jumpLetters(a.displayName))),
     );
     this._setListContent(
-      jumpBar +
+      (addAll ? addAllBar(albums.length, true) : "") + jumpBar +
         albums
           .map(
             (a) =>
@@ -1318,7 +1452,11 @@ export class AudioInfoPlayer extends _Base {
     );
   }
 
-  private _renderStringList(items: string[], tab: string): void {
+  private _renderStringList(
+    items: string[],
+    tab: string,
+    addAllCount?: number,
+  ): void {
     if (items.length === 0) {
       this._setListContent('<div class="list-empty">No items found</div>');
       return;
@@ -1327,7 +1465,8 @@ export class AudioInfoPlayer extends _Base {
       new Set(items.flatMap((item) => jumpLetters(item))),
     );
     this._setListContent(
-      jumpBar +
+      (addAllCount === undefined ? "" : addAllBar(addAllCount, false)) +
+        jumpBar +
         items
           .map(
             (item) =>
@@ -2130,7 +2269,14 @@ export class AudioInfoPlayer extends _Base {
         ".drill-add-all-btn",
       );
       if (addAllBtn) {
-        if (addAllBtn.dataset.groupLabel !== undefined) {
+        if (addAllBtn.hasAttribute("data-add-all-albums")) {
+          // Albums-tab search result: queue every track of every listed album.
+          Promise.all(
+            this.searchAlbums.map((a) => this.api.listAlbumTracks(a.dir)),
+          )
+            .then((lists) => this._addToQueue(lists.flat()))
+            .catch((err) => console.warn("add albums to queue:", String(err)));
+        } else if (addAllBtn.dataset.groupLabel !== undefined) {
           this._addToQueue(
             this.searchGroups.get(addAllBtn.dataset.groupLabel) ?? [],
           );

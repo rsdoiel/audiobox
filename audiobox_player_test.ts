@@ -2,7 +2,7 @@ import { assertEquals } from "@std/assert";
 import { DOMParser } from "deno-dom";
 
 // Pure utility functions — no DOM required
-import type { PodcastEpisode } from "./audiobox_api.ts";
+import type { AudioInfo, PodcastEpisode } from "./audiobox_api.ts";
 import {
   buildBrowseQuery,
   buildFolderTree,
@@ -20,6 +20,8 @@ import {
   PLAYER_TEMPLATE,
   podcastEpisodeToTrack,
   renderJumpBar,
+  scopedSearchQuery,
+  searchResultNames,
   shuffleQueue,
 } from "./audiobox_player.ts";
 
@@ -625,4 +627,64 @@ Deno.test("findJumpTarget - returns null when no row matches", () => {
     "text/html",
   )!;
   assertEquals(findJumpTarget(doc.body as unknown as HTMLElement, "Z"), null);
+});
+
+// ---------------------------------------------------------------------------
+// scopedSearchQuery / searchResultNames — tab-scoped search
+// ---------------------------------------------------------------------------
+
+function searchTrack(name: string, artists: string[]): AudioInfo {
+  return {
+    ID: name + artists.join(),
+    Name: name,
+    ByArtist: artists.map((a) => ({ type: "Person", name: a })),
+  } as unknown as AudioInfo;
+}
+
+Deno.test("scopedSearchQuery - wraps plain text in the tab's field", () => {
+  assertEquals(scopedSearchQuery("artist", "Gould"), 'artist:"Gould"');
+  assertEquals(scopedSearchQuery("title", "Aria"), 'title:"Aria"');
+});
+
+Deno.test("scopedSearchQuery - escapes quotes and backslashes", () => {
+  assertEquals(scopedSearchQuery("title", 'say "hi"'), 'title:"say \\"hi\\""');
+});
+
+Deno.test("scopedSearchQuery - passes an explicit field query through", () => {
+  assertEquals(scopedSearchQuery("artist", "title:Aria"), "title:Aria");
+  assertEquals(scopedSearchQuery("artist", "/Gould/"), "/Gould/");
+});
+
+Deno.test("searchResultNames - artists: distinct matching names, librarian order", () => {
+  const tracks = [
+    searchTrack("Aria", ["Glenn Gould"]),
+    searchTrack("Var 1", ["Glenn Gould", "Yo-Yo Ma"]),
+    searchTrack("Prelude", ["The Gould Orchestra"]),
+  ];
+  assertEquals(searchResultNames("artists", tracks, "gould"), [
+    "Glenn Gould",
+    "The Gould Orchestra",
+  ]);
+});
+
+Deno.test("searchResultNames - artists: field-scoped query keeps every artist on a hit", () => {
+  const tracks = [searchTrack("Var 1", ["Glenn Gould", "Yo-Yo Ma"])];
+  assertEquals(searchResultNames("artists", tracks, 'artist:"Gould"'), [
+    "Glenn Gould",
+    "Yo-Yo Ma",
+  ]);
+});
+
+Deno.test("searchResultNames - titles: distinct names, librarian order", () => {
+  const tracks = [
+    searchTrack("The Zebra", ["x"]),
+    searchTrack("Aria", ["x"]),
+    searchTrack("Aria", ["y"]),
+    searchTrack("A Moon", ["x"]),
+  ];
+  assertEquals(searchResultNames("titles", tracks, "a"), [
+    "Aria",
+    "A Moon",
+    "The Zebra",
+  ]);
 });

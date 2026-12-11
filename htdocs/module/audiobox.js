@@ -869,6 +869,37 @@ function buildBrowseQuery(tab, item) {
 function isFieldScopedQuery(q) {
   return /^\s*(title|name|album|artist|genre|recording_of|recording)\s*:/i.test(q);
 }
+var SEARCH_ALL = "results";
+function addAllBar(count, albums) {
+  const attr = albums ? "data-add-all-albums" : `data-group-label="${SEARCH_ALL}"`;
+  return `<div class="search-group-header"><span class="search-group-label">${count} ${albums ? "albums" : "tracks"}</span><button class="drill-add-all-btn" title="Add all to queue" ${attr}>\u2295 Add All</button></div>`;
+}
+function scopedSearchQuery(field, text) {
+  const t = text.trim();
+  if (isFieldScopedQuery(t) || /^\/.*\/$/.test(t)) return t;
+  return `${field}:"${t.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
+function searchResultNames(tab, tracks, text) {
+  const names = /* @__PURE__ */ new Set();
+  if (tab === "titles") {
+    for (const t of tracks) if (t.Name) names.add(t.Name);
+  } else {
+    const needle = text.trim().toLowerCase();
+    const filter = !isFieldScopedQuery(text) && !/^\s*\/.*\/\s*$/.test(text);
+    for (const t of tracks) {
+      for (const a of t.ByArtist ?? []) {
+        if (!a.name) continue;
+        if (!filter || a.name.toLowerCase().includes(needle)) names.add(a.name);
+      }
+    }
+  }
+  return [
+    ...names
+  ].sort((a, b) => {
+    const ka = librarianSortKey(a), kb = librarianSortKey(b);
+    return ka < kb ? -1 : ka > kb ? 1 : a < b ? -1 : a > b ? 1 : 0;
+  });
+}
 function dirOfContentURL(url) {
   const parts = url.replace(/\\/g, "/").split("/");
   parts.pop();
@@ -1375,6 +1406,8 @@ var AudioInfoPlayer = class extends _Base {
   folderEnabled = /* @__PURE__ */ new Map();
   searchResultsMap = /* @__PURE__ */ new Map();
   searchGroups = /* @__PURE__ */ new Map();
+  /** Albums in the current Albums-tab search result, for Add All. */
+  searchAlbums = [];
   queueVisible = true;
   libraryVisible = true;
   seekDragging = false;
@@ -1526,12 +1559,16 @@ var AudioInfoPlayer = class extends _Base {
    * itself (_searchAlbumsTab) so a query like an artist's name — with or
    * without an explicit "artist:" prefix — narrows down to that artist's
    * albums while staying in the Albums browsing view (click/add-to-queue
-   * still resolve by exact directory, not by tag). Every other tab keeps the
-   * existing cross-tab grouped-results search.
+   * still resolve by exact directory, not by tag). The Artists and Titles
+   * tabs list matching artists or titles (_searchStringTab). Every other tab
+   * keeps the cross-tab grouped-results search.
    */
   _runSearch(q) {
-    if (this.currentBrowseTab === "albums") {
+    const tab = this.currentBrowseTab;
+    if (tab === "albums") {
       this._searchAlbumsTab(q);
+    } else if (tab === "artists" || tab === "titles") {
+      this._searchStringTab(tab, q);
     } else {
       this._runGroupedSearch(q);
     }
@@ -1576,7 +1613,32 @@ var AudioInfoPlayer = class extends _Base {
         this._setListContent('<div class="list-empty">No matching albums</div>');
         return;
       }
-      this._renderAlbumList(filtered);
+      this.searchAlbums = filtered;
+      this._renderAlbumList(filtered, true);
+    } catch (e) {
+      this._setListContent(`<div class="list-empty">${this._escHtml(String(e))}</div>`);
+    }
+  }
+  /** _searchStringTab replaces the Artists or Titles list with the artists
+   * or titles matching the query, with an Add All button that queues every
+   * matching track. Clicking a row drills down exactly as in the browse list.
+   */
+  async _searchStringTab(tab, q) {
+    const trimmed = q.trim();
+    if (!trimmed) return;
+    this._setListContent('<div class="list-empty">Searching\u2026</div>');
+    try {
+      const tracks = await this.api.search(scopedSearchQuery(tab === "artists" ? "artist" : "title", trimmed));
+      const names = searchResultNames(tab, tracks, trimmed);
+      if (names.length === 0) {
+        this._setListContent(`<div class="list-empty">No matching ${tab}</div>`);
+        return;
+      }
+      const shown = new Set(names);
+      const matched = tab === "artists" ? tracks.filter((t) => (t.ByArtist ?? []).some((a) => shown.has(a.name))) : tracks;
+      this.searchGroups.set(SEARCH_ALL, matched);
+      this.searchAlbums = [];
+      this._renderStringList(names, tab, matched.length);
     } catch (e) {
       this._setListContent(`<div class="list-empty">${this._escHtml(String(e))}</div>`);
     }
@@ -1709,21 +1771,21 @@ var AudioInfoPlayer = class extends _Base {
    * directory-derived name. The visible text shows displayName; data-browse-label
    * carries it through so the drilldown header reads correctly.
    */
-  _renderAlbumList(albums) {
+  _renderAlbumList(albums, addAll = false) {
     if (albums.length === 0) {
       this._setListContent('<div class="list-empty">No items found</div>');
       return;
     }
     const jumpBar = renderJumpBar(new Set(albums.flatMap((a) => jumpLetters(a.displayName))));
-    this._setListContent(jumpBar + albums.map((a) => `<div class="list-item" ${jumpAttrs(a.displayName)} data-browse-tab="albums" data-browse-item="${this._escAttr(a.dir)}" data-browse-label="${this._escAttr(a.displayName)}"><div class="list-item-main"><div class="list-item-title">${this._escHtml(a.displayName)}</div></div><button class="row-add-btn" title="Add to queue" data-add-tab="albums" data-add-item="${this._escAttr(a.dir)}">\u2295</button></div>`).join(""));
+    this._setListContent((addAll ? addAllBar(albums.length, true) : "") + jumpBar + albums.map((a) => `<div class="list-item" ${jumpAttrs(a.displayName)} data-browse-tab="albums" data-browse-item="${this._escAttr(a.dir)}" data-browse-label="${this._escAttr(a.displayName)}"><div class="list-item-main"><div class="list-item-title">${this._escHtml(a.displayName)}</div></div><button class="row-add-btn" title="Add to queue" data-add-tab="albums" data-add-item="${this._escAttr(a.dir)}">\u2295</button></div>`).join(""));
   }
-  _renderStringList(items, tab) {
+  _renderStringList(items, tab, addAllCount) {
     if (items.length === 0) {
       this._setListContent('<div class="list-empty">No items found</div>');
       return;
     }
     const jumpBar = renderJumpBar(new Set(items.flatMap((item) => jumpLetters(item))));
-    this._setListContent(jumpBar + items.map((item) => `<div class="list-item" ${jumpAttrs(item)} data-browse-tab="${this._escAttr(tab)}" data-browse-item="${this._escAttr(item)}"><div class="list-item-main"><div class="list-item-title">${this._escHtml(item)}</div></div><button class="row-add-btn" title="Add to queue" data-add-tab="${this._escAttr(tab)}" data-add-item="${this._escAttr(item)}">\u2295</button></div>`).join(""));
+    this._setListContent((addAllCount === void 0 ? "" : addAllBar(addAllCount, false)) + jumpBar + items.map((item) => `<div class="list-item" ${jumpAttrs(item)} data-browse-tab="${this._escAttr(tab)}" data-browse-item="${this._escAttr(item)}"><div class="list-item-main"><div class="list-item-title">${this._escHtml(item)}</div></div><button class="row-add-btn" title="Add to queue" data-add-tab="${this._escAttr(tab)}" data-add-item="${this._escAttr(item)}">\u2295</button></div>`).join(""));
   }
   /** _renderFolderList renders the full folder tree as a single flat,
    * indented list — one row per directory at every depth (not just the top
@@ -2214,7 +2276,9 @@ var AudioInfoPlayer = class extends _Base {
       }
       const addAllBtn = e.target.closest(".drill-add-all-btn");
       if (addAllBtn) {
-        if (addAllBtn.dataset.groupLabel !== void 0) {
+        if (addAllBtn.hasAttribute("data-add-all-albums")) {
+          Promise.all(this.searchAlbums.map((a) => this.api.listAlbumTracks(a.dir))).then((lists) => this._addToQueue(lists.flat())).catch((err) => console.warn("add albums to queue:", String(err)));
+        } else if (addAllBtn.dataset.groupLabel !== void 0) {
           this._addToQueue(this.searchGroups.get(addAllBtn.dataset.groupLabel) ?? []);
         } else {
           this._addToQueue(this.drilldownTracks);
@@ -2824,6 +2888,7 @@ if (typeof customElements !== "undefined") {
 export {
   AudioInfoPlayer,
   PLAYER_TEMPLATE,
+  addAllBar,
   buildBrowseQuery,
   buildFolderTree,
   dirOfContentURL,
@@ -2839,5 +2904,7 @@ export {
   parseDurationSecs,
   podcastEpisodeToTrack,
   renderJumpBar,
+  scopedSearchQuery,
+  searchResultNames,
   shuffleQueue
 };

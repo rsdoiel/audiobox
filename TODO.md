@@ -7,8 +7,8 @@
 
 ## Next
 
-- [ ] Drop terminal based player, only support playback from web browser
-  - [ ] cleanup any code, simplify code base if possible
+- [x] Drop terminal based player, only support playback from web browser
+  - [x] cleanup any code, simplify code base if possible
 
 - [x] Podcast support: listen to MP3s in the Audio/Podcasts directory
   - [x] flag a podcast episode as listened-to
@@ -17,7 +17,7 @@
 
 ## Questions
 
-- [ ] Do we still need ffmpeg for if we don't need it for playback in the terminal?
+- [x] Do we still need ffmpeg for if we don't need it for playback in the terminal? No; removed from codemeta.json and README.md.
 
 
 ## Modernization (2026-11-16)
@@ -38,17 +38,21 @@ To match the workspace standard (knowledge and opml are the models; Go 1.27.3 ac
 
 ## GitHub
 
+- [ ] issue #? Improved streaming support
+      When I use audiobox in sharing mode the web server needs to help with the streaming while the client
+      pre-fetches songs to limit buffering issues on the remote client.
+- [ ] issue #? modernize cli DSL
+      audiobox needs to be modernize to reflect my current practices around verb/sub-verb phrases.
+      This would include configuration, setup and running audiobox in server mode so that audio can be enjoyed
+      across my local network.
 - [ ] issue #3 De-duplicating our collecions
       I have some folders that duplicate albums, example a folder named with "and" in the title versus "&" in the title.
       Some are just off, I have an audiobox collection showing up with "Fond" and Fondo, two names for one single ablum.
       I do have versions some albums that have U.S. and European releases (801 Live us a U.K and U.S. release versions).
       I need a means of safely organizing my collections and identifying the likely duplicates so I can consolidate them
       where appropriate.
-- [ ] issue #1 TUI player needs scrolling listing and queues
-      The screen is split into three parts, the top part is the active listing (Album, Artists, Title). This needs to scroll otherwise most of the albums are unreachable. The queue also should scroll when there are more than visible items.
-
-      The scrolling should support the page down, page up as well as arrow keys. Home should take you to the top of the list, end should take you to the end of the list.
-- [ ] issue #2 Search improvements
+- [x] issue #1 TUI player needs scrolling listing and queues — closed, the terminal player was removed
+- [x] issue #2 Search improvements (web player: Albums/Artists/Titles search is tab-scoped, each result list has Add All; needs a browser check) Search improvements
       When you use search you should be able to switch between albums, artist and titles.  Right now the list returned is just titles.
 
       We can re-use the elements visible, so if I search and "ablum" is active then the album is the search listing target, if "artists" then I am asking to return a list of artists, otherwise if title is active then titles are returned.
