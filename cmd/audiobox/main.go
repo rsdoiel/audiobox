@@ -284,8 +284,9 @@ DESCRIPTION
 
     port (int)           port to listen on (default: 8010)
     htdocs (string)      path to static web content directory
-    corsOrigin (string)  Access-Control-Allow-Origin value
-                         (default: "*"; set to "off" to disable)
+    corsOrigin (string)  Access-Control-Allow-Origin value: one origin
+                         (an app on that origin may use the API), or "*"
+                         (default: none; no CORS header is sent)
 
 SHARING (LAN access)
 

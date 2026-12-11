@@ -44,7 +44,7 @@ func resolveYAMLPath(path string) string {
  *   AudioDir    (string) — audio directory of the audio file tree to scan
  *   Htdocs      (string) — document root for the web server's static files (optional)
  *   Port        (int)    — port the web server listens on; 0 means default (8010)
- *   CORSOrigin  (string) — Access-Control-Allow-Origin value; "" means "*", "off" disables CORS
+ *   CORSOrigin  (string) — Access-Control-Allow-Origin value: one origin, or "*"; "" (the default), "off" and "none" send no CORS header
  *
  * Example:
  *   cfg := audiobox.CollectionConfig{

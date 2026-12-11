@@ -99,7 +99,7 @@ func (lm *listenerManager) run(initialAddr string, shutdownCh <-chan struct{}) e
  * The server binds to 127.0.0.1 on cfg.Port (default 8010).
  * /api/* endpoints expose collection operations as JSON.
  * Static files are served from cfg.Htdocs when that field is set.
- * CORS headers are added according to cfg.CORSOrigin ("" → "*", "off" → none).
+ * No CORS header is sent unless cfg.CORSOrigin names an origin (or "*"); "" and "off" send none.
  * A request whose Host header does not name the server is refused with 403 (hostMiddleware).
  * A POST, PUT, PATCH or DELETE sent by a page on another site is refused with 403
  * (crossSiteMiddleware); cfg.CORSOrigin, when it names one origin, is the one other site
@@ -223,15 +223,15 @@ func (c *Collection) newHandler(logger *log.Logger, lm *listenerManager, ss *sha
 		crossSiteMiddleware(c.cfg.CORSOrigin, logger, remoteAccessMiddleware(corsMiddleware(c.cfg.CORSOrigin, mux)))), nil
 }
 
-// corsMiddleware adds CORS headers to every response.
-// origin is used as the Access-Control-Allow-Origin value.
-// An empty origin defaults to "*"; "off" or "none" disables CORS headers.
+// corsMiddleware adds CORS headers to every response and answers a preflight.
+// origin is used as the Access-Control-Allow-Origin value: one origin, or "*"
+// to name every site. An empty origin (the default), "off" or "none" sends no
+// CORS header at all, so a page on another site cannot read an answer; the
+// player is served by the same server and needs none.
 func corsMiddleware(origin string, next http.Handler) http.Handler {
-	if origin == "off" || origin == "none" {
+	switch origin {
+	case "", "off", "none":
 		return next
-	}
-	if origin == "" {
-		origin = "*"
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", origin)
@@ -1608,6 +1608,13 @@ request is refused when its Origin header is not the address it was made to, or 
 Sec-Fetch-Site header is cross-site or same-site. A request with neither header (curl, a
 script, the launcher) is accepted. To let a page on one other origin write, set corsOrigin in
 audio.yaml to that origin; "*" does not allow writes from other sites.
+
+## CORS
+
+No Access-Control-* header is sent by default, so a web page on another site can send a
+request but cannot read the answer, and a preflight is not approved. The player is served by
+this server and needs none. To let an application on another origin use the API, set
+corsOrigin in audio.yaml to that origin (to "*" for any site, for reading only).
 
 ## Shutdown
 
