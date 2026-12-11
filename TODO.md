@@ -5,6 +5,8 @@
 
 - [ ] In the list that displays Artists when I click on "T" I get list positioned at entries starting with "A". "U" shows listing starting with "V". The "S" and "R" jump points work fine.
 
+- [ ] Security (found 2026-12-11, checked on the real binary): every response carries `Access-Control-Allow-Origin: *` unless `corsOrigin` is `off`, a preflight for `DELETE` from any origin is allowed, and the `Host` header is not checked. A browser on the owner's machine reaches the server from 127.0.0.1, which is treated as the owner, so a web page the owner visits can read the library and (by the code; not tried) call `POST /api/shutdown` and `DELETE /api/show/{id}`. Also checked: a cross-origin POST with a foreign `Origin` to `/api/shutdown` shut the server down, so removing the CORS header is not enough. The fix is three parts, in this order (kb plan audiobox/PL-0001, phases 1 to 3): refuse cross-site writes by `Origin`, check `Host`, then default to no CORS header (the last needs the author's go-ahead).
+
 ## Next
 
 - [x] Drop terminal based player, only support playback from web browser
@@ -21,7 +23,9 @@
 - [x] PWA: web app manifest, icons and a service worker so the player installs as a native-feeling window on macOS, Windows, Linux and Raspberry Pi OS (unreleased; install prompt not yet checked in Chrome/Edge/Safari; share mode over plain LAN http is not installable)
 - [x] Launcher for Linux and Raspberry Pi OS, in place of a tray icon (built 2026-12-11, unreleased; Windows skipped; icon from the release zip, hand-added block in installer.sh guarded by launcher_test.go; macOS Dock bounce untouched): a menu entry (`.desktop` file and icon) that starts `audiobox server`, the way the macOS bundle does, with no new C or Rust. Today `~/.local/share/applications/Audiobox.desktop` on the dev Pi is hand-written and points at the repo's `audiobox.jpg`; the installer does not provide one.
 - [x] Launching while audiobox is already running does nothing visible (fixed, unreleased; `ServerRunning`, checked with a real second launch): the second `server` fails to bind and exits before opening a browser. It should open the browser at the running server and exit (helps the macOS Dock bounce and the menu entry).
-- [ ] Markdown Web service: `/md/` pages and `/md/search?q=` answering Markdown, advertised by `Link: rel=search` and `/opensearch.xml`, with `.m3u` playlists for playback from a terminal client. Write the design record first.
+- [ ] Markdown Web service: `/md/` pages and `/md/search?q=` answering Markdown, advertised by `Link: rel=search` and `/opensearch.xml`, with `.m3u` playlists for playback from a terminal client. The design record is written (kb, audiobox/DS-0001, proposed); nothing built.
+- [ ] (Author's idea, 2026-12-11; later, maybe its own session; needs a design record first) `audiobox init AUDIOBOX_DIR`: host a collection on another drive or mount (for example the big USB drive on harvey). Starting audiobox from a folder that holds its Audiobox directory runs from that configuration instead of the one under `$HOME`. Meant for running server mode for the local network. Related to the open item about collections on mounted drives outside the home directory.
+- [ ] (Author's idea, 2026-12-11; later, maybe its own session; needs a design record first) Find other audiobox services on the local network, so a listener can pick their own audiobox or one running on a remote server. Open: how (mDNS/DNS-SD such as `_audiobox._tcp`, or a probe of known addresses with `ServerRunningAt`), what each service says about itself (name, version, track count, from `/api/status`), and how the player switches between them without the cross-origin and `Host` rules of the cross-origin plan getting in the way.
 - [ ] Genre tags: ID3v1 numeric forms such as `(17)` are shown raw; map them if they turn up in a real library
 
 ## Questions
