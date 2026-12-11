@@ -23,6 +23,7 @@ import {
   scopedSearchQuery,
   searchResultNames,
   shuffleQueue,
+  splitGenres,
 } from "./audiobox_player.ts";
 
 // ---------------------------------------------------------------------------
@@ -409,16 +410,16 @@ Deno.test("shuffleQueue - preserveCurrent=true with current track at the end of 
 // PLAYER_TEMPLATE structure (via deno-dom)
 // ---------------------------------------------------------------------------
 
-Deno.test("PLAYER_TEMPLATE - has six tab buttons", () => {
+Deno.test("PLAYER_TEMPLATE - has seven tab buttons", () => {
   const doc = new DOMParser().parseFromString(
     `<html><body>${PLAYER_TEMPLATE}</body></html>`,
     "text/html",
   )!;
   const tabs = doc.querySelectorAll(".tab");
-  assertEquals(tabs.length, 6);
+  assertEquals(tabs.length, 7);
 });
 
-Deno.test("PLAYER_TEMPLATE - tab labels are Albums, Artists, Titles, Folders, Playlists, Podcasts", () => {
+Deno.test("PLAYER_TEMPLATE - tab labels are Albums, Artists, Genres, Titles, Folders, Playlists, Podcasts", () => {
   const doc = new DOMParser().parseFromString(
     `<html><body>${PLAYER_TEMPLATE}</body></html>`,
     "text/html",
@@ -429,6 +430,7 @@ Deno.test("PLAYER_TEMPLATE - tab labels are Albums, Artists, Titles, Folders, Pl
   assertEquals(labels, [
     "Albums",
     "Artists",
+    "Genres",
     "Titles",
     "Folders",
     "Playlists",
@@ -686,5 +688,47 @@ Deno.test("searchResultNames - titles: distinct names, librarian order", () => {
     "Aria",
     "A Moon",
     "The Zebra",
+  ]);
+});
+
+// ---------------------------------------------------------------------------
+// Genres tab
+// ---------------------------------------------------------------------------
+
+Deno.test("buildBrowseQuery - genres tab", () => {
+  assertEquals(buildBrowseQuery("genres", "Baroque"), 'genre:"Baroque"');
+});
+
+Deno.test("splitGenres - splits on semicolon and NUL, not slash", () => {
+  assertEquals(splitGenres("Rock; Pop;"), ["Rock", "Pop"]);
+  assertEquals(splitGenres("Rock\x00Pop"), ["Rock", "Pop"]);
+  assertEquals(splitGenres("R&B/Soul"), ["R&B/Soul"]);
+  assertEquals(splitGenres(""), []);
+});
+
+Deno.test("searchResultNames - genres: distinct matching genres, case merged", () => {
+  const mk = (g: string) =>
+    ({ ID: g, Name: "t", Genre: g }) as unknown as AudioInfo;
+  const tracks = [
+    mk("Rock"),
+    mk("rock"),
+    mk("Rock;Pop"),
+    mk("Alternative Rock"),
+  ];
+  assertEquals(searchResultNames("genres", tracks, "rock"), [
+    "Alternative Rock",
+    "Rock",
+  ]);
+});
+
+Deno.test("searchResultNames - genres: field-scoped query keeps every genre on a hit", () => {
+  const tracks = [{
+    ID: "1",
+    Name: "t",
+    Genre: "Rock;Pop",
+  }] as unknown as AudioInfo[];
+  assertEquals(searchResultNames("genres", tracks, 'genre:"Rock"'), [
+    "Pop",
+    "Rock",
   ]);
 });

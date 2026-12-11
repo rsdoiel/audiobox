@@ -76,6 +76,23 @@ var AudioInfoAPI = class {
     const q = excludeFolders.length > 0 ? `?exclude=${excludeFolders.map(encodeURIComponent).join(",")}` : "";
     return this.getJSON(`/api/list/artists${q}`);
   }
+  /** listGenres returns all distinct genres in the collection. A tag that
+   * lists several genres separated by ";" counts as each of them, and
+   * spellings that differ only in case are merged.
+   *
+   * Parameters:
+   *   excludeFolders (string[], optional) — folder paths to leave out
+   *
+   * Returns:
+   *   Promise<string[]> — genres in librarian order
+   *
+   * Example:
+   *   const genres = await api.listGenres();
+   */
+  async listGenres(excludeFolders = []) {
+    const q = excludeFolders.length > 0 ? `?exclude=${excludeFolders.map(encodeURIComponent).join(",")}` : "";
+    return this.getJSON(`/api/list/genres${q}`);
+  }
   /** listTitles returns all distinct recording titles in the collection.
    *
    * Returns:
@@ -141,6 +158,7 @@ var AudioInfoAPI = class {
    *
    * Parameters:
    *   opts.artist         (string, optional)   — case-insensitive substring match against any artist name
+   *   opts.genre          (string, optional)   — whole-genre, case-insensitive match against any one genre of the track
    *   opts.yearFrom       (number, optional)   — inclusive lower bound on release year
    *   opts.yearTo         (number, optional)   — inclusive upper bound on release year
    *   opts.excludeFolders (string[], optional) — folder paths to exclude, one-off for this query
@@ -154,6 +172,7 @@ var AudioInfoAPI = class {
   async queryTracks(opts) {
     const params = new URLSearchParams();
     if (opts.artist) params.set("artist", opts.artist);
+    if (opts.genre) params.set("genre", opts.genre);
     if (opts.yearFrom) params.set("yearFrom", String(opts.yearFrom));
     if (opts.yearTo) params.set("yearTo", String(opts.yearTo));
     if (opts.excludeFolders && opts.excludeFolders.length > 0) {
@@ -860,6 +879,8 @@ function buildBrowseQuery(tab, item) {
       return `album:"${escaped}"`;
     case "artists":
       return `artist:"${escaped}"`;
+    case "genres":
+      return `genre:"${escaped}"`;
     case "titles":
       return `title:"${escaped}"`;
     default:
@@ -879,10 +900,26 @@ function scopedSearchQuery(field, text) {
   if (isFieldScopedQuery(t) || /^\/.*\/$/.test(t)) return t;
   return `${field}:"${t.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
+function splitGenres(s) {
+  return (s ?? "").split(/[;\0]/).map((g) => g.trim()).filter(Boolean);
+}
 function searchResultNames(tab, tracks, text) {
   const names = /* @__PURE__ */ new Set();
   if (tab === "titles") {
     for (const t of tracks) if (t.Name) names.add(t.Name);
+  } else if (tab === "genres") {
+    const needle = text.trim().toLowerCase();
+    const filter = !isFieldScopedQuery(text) && !/^\s*\/.*\/\s*$/.test(text);
+    const byKey = /* @__PURE__ */ new Map();
+    for (const t of tracks) {
+      for (const g of splitGenres(t.Genre ?? "")) {
+        const key = g.toLowerCase();
+        if (filter && !key.includes(needle)) continue;
+        const have = byKey.get(key);
+        if (have === void 0 || g < have) byKey.set(key, g);
+      }
+    }
+    for (const g of byKey.values()) names.add(g);
   } else {
     const needle = text.trim().toLowerCase();
     const filter = !isFieldScopedQuery(text) && !/^\s*\/.*\/\s*$/.test(text);
@@ -1286,6 +1323,7 @@ var PLAYER_TEMPLATE = `
   <div class="tabs">
     <button class="tab active" data-tab="albums">Albums</button>
     <button class="tab" data-tab="artists">Artists</button>
+    <button class="tab" data-tab="genres">Genres</button>
     <button class="tab" data-tab="titles">Titles</button>
     <button class="tab" data-tab="folders">Folders</button>
     <button class="tab" data-tab="playlists">Playlists</button>
@@ -1547,7 +1585,7 @@ var AudioInfoPlayer = class extends _Base {
       } else if (tab === "podcasts") {
         await this._loadPodcastsTab();
       } else {
-        const items = tab === "artists" ? await this.api.listArtists(excl) : await this.api.listTitles(excl);
+        const items = tab === "artists" ? await this.api.listArtists(excl) : tab === "genres" ? await this.api.listGenres(excl) : await this.api.listTitles(excl);
         this._renderStringList(items, tab);
       }
     } catch (e) {
@@ -1567,7 +1605,7 @@ var AudioInfoPlayer = class extends _Base {
     const tab = this.currentBrowseTab;
     if (tab === "albums") {
       this._searchAlbumsTab(q);
-    } else if (tab === "artists" || tab === "titles") {
+    } else if (tab === "artists" || tab === "genres" || tab === "titles") {
       this._searchStringTab(tab, q);
     } else {
       this._runGroupedSearch(q);
@@ -1619,8 +1657,8 @@ var AudioInfoPlayer = class extends _Base {
       this._setListContent(`<div class="list-empty">${this._escHtml(String(e))}</div>`);
     }
   }
-  /** _searchStringTab replaces the Artists or Titles list with the artists
-   * or titles matching the query, with an Add All button that queues every
+  /** _searchStringTab replaces the Artists, Genres or Titles list with the
+   * artists, genres or titles matching the query, with an Add All button that queues every
    * matching track. Clicking a row drills down exactly as in the browse list.
    */
   async _searchStringTab(tab, q) {
@@ -1628,14 +1666,14 @@ var AudioInfoPlayer = class extends _Base {
     if (!trimmed) return;
     this._setListContent('<div class="list-empty">Searching\u2026</div>');
     try {
-      const tracks = await this.api.search(scopedSearchQuery(tab === "artists" ? "artist" : "title", trimmed));
+      const tracks = await this.api.search(scopedSearchQuery(tab === "artists" ? "artist" : tab === "genres" ? "genre" : "title", trimmed));
       const names = searchResultNames(tab, tracks, trimmed);
       if (names.length === 0) {
         this._setListContent(`<div class="list-empty">No matching ${tab}</div>`);
         return;
       }
       const shown = new Set(names);
-      const matched = tab === "artists" ? tracks.filter((t) => (t.ByArtist ?? []).some((a) => shown.has(a.name))) : tracks;
+      const matched = tab === "artists" ? tracks.filter((t) => (t.ByArtist ?? []).some((a) => shown.has(a.name))) : tab === "genres" ? tracks.filter((t) => splitGenres(t.Genre ?? "").some((g) => shown.has(g))) : tracks;
       this.searchGroups.set(SEARCH_ALL, matched);
       this.searchAlbums = [];
       this._renderStringList(names, tab, matched.length);
@@ -2012,6 +2050,17 @@ var AudioInfoPlayer = class extends _Base {
     const label = `${tab}: ${item}`;
     this.api.search(q).then((tracks) => this._showDrilldown(tracks, label)).catch((err) => this._setListContent(`<div class="list-empty">${this._escHtml(String(err))}</div>`));
   }
+  /** _drillDownGenre lists the tracks of one genre. It asks /api/tracks, a
+   * whole-genre match, rather than searching: a search for "Rock" would also
+   * return "Alternative Rock".
+   */
+  _drillDownGenre(genre) {
+    this._setListContent('<div class="list-empty">Loading\u2026</div>');
+    this.api.queryTracks({
+      genre,
+      excludeFolders: this._getExcludedFolderPaths()
+    }).then((tracks) => this._showDrilldown(tracks, `genres: ${genre}`)).catch((err) => this._setListContent(`<div class="list-empty">${this._escHtml(String(err))}</div>`));
+  }
   /** _audioSrcFor resolves the streaming URL for a queue entry: the podcast
    * episode audio endpoint for a podcast track, the regular library audio
    * endpoint for everything else. See podcastEpisodeToTrack/QueueTrack.
@@ -2264,6 +2313,11 @@ var AudioInfoPlayer = class extends _Base {
           this.api.listFolderTracks(item).then((tracks) => this._addToQueue(tracks)).catch((err) => console.warn("add folder to queue:", String(err)));
         } else if (tab === "albums") {
           this.api.listAlbumTracks(item).then((tracks) => this._addToQueue(tracks)).catch((err) => console.warn("add album to queue:", String(err)));
+        } else if (tab === "genres") {
+          this.api.queryTracks({
+            genre: item,
+            excludeFolders: this._getExcludedFolderPaths()
+          }).then((tracks) => this._addToQueue(tracks)).catch((err) => console.warn("add genre to queue:", String(err)));
         } else if (tab) {
           const q = buildBrowseQuery(tab, item);
           this.api.search(q).then((tracks) => this._addToQueue(tracks)).catch((err) => console.warn("add to queue:", String(err)));
@@ -2296,6 +2350,8 @@ var AudioInfoPlayer = class extends _Base {
           this._drillDownAlbum(dir, `Album: ${label}`);
         } else if (el.dataset.browseTab === "artists") {
           this._drillDownArtistAlbums(el.dataset.browseItem ?? "");
+        } else if (el.dataset.browseTab === "genres") {
+          this._drillDownGenre(el.dataset.browseItem ?? "");
         } else {
           this._drillDown(el.dataset.browseTab, el.dataset.browseItem ?? "");
         }
@@ -2906,5 +2962,6 @@ export {
   renderJumpBar,
   scopedSearchQuery,
   searchResultNames,
-  shuffleQueue
+  shuffleQueue,
+  splitGenres
 };

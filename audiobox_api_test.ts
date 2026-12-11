@@ -718,3 +718,37 @@ Deno.test("podcastEpisodeAudioUrl - constructs URL without fetch", () => {
     "http://localhost:8010/api/podcasts/episodes/ep-1/audio",
   );
 });
+
+Deno.test("listGenres - returns string array from /api/list/genres", async () => {
+  let capturedUrl = "";
+  globalThis.fetch = (input: RequestInfo | URL) => {
+    capturedUrl = String(input);
+    return Promise.resolve(
+      new Response(JSON.stringify(["Jazz", "Rock"]), { status: 200 }),
+    );
+  };
+  try {
+    const api = new AudioInfoAPI("http://localhost:8010");
+    assertEquals(await api.listGenres(["A B"]), ["Jazz", "Rock"]);
+    const url = new URL(capturedUrl);
+    assertEquals(url.pathname, "/api/list/genres");
+    assertEquals(url.searchParams.get("exclude"), "A B");
+  } finally {
+    restoreFetch();
+  }
+});
+
+Deno.test("queryTracks - sends genre", async () => {
+  let capturedUrl = "";
+  globalThis.fetch = (input: RequestInfo | URL) => {
+    capturedUrl = String(input);
+    return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }));
+  };
+  try {
+    const api = new AudioInfoAPI("http://localhost:8010");
+    await api.queryTracks({ genre: "R&B/Soul" });
+    assertEquals(new URL(capturedUrl).searchParams.get("genre"), "R&B/Soul");
+  } finally {
+    restoreFetch();
+  }
+});

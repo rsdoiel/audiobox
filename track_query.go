@@ -18,6 +18,8 @@ var reLeadingYear = regexp.MustCompile(`\d{4}`)
  * Parameters:
  *   Artist         (string)   — case-insensitive substring match against any
  *                                artist name on the track
+ *   Genre          (string)   — whole-genre match, case-insensitive, against each
+ *                                genre of the track ("Rock" does not match "Alternative Rock")
  *   YearFrom       (int)      — inclusive lower bound on DatePublished's year; 0 = no bound
  *   YearTo         (int)      — inclusive upper bound on DatePublished's year; 0 = no bound
  *   ExcludeFolders ([]string) — directories to exclude, same semantics as
@@ -28,6 +30,7 @@ var reLeadingYear = regexp.MustCompile(`\d{4}`)
  */
 type TrackQueryOptions struct {
 	Artist         string
+	Genre          string
 	YearFrom       int
 	YearTo         int
 	ExcludeFolders []string
@@ -87,6 +90,9 @@ func (c *Collection) QueryTracks(opts TrackQueryOptions) ([]AudioInfo, error) {
 			if opts.YearTo > 0 && year > opts.YearTo {
 				continue
 			}
+		}
+		if opts.Genre != "" && !genreMatches(info.Genre, opts.Genre) {
+			continue
 		}
 		if artist != "" && !artistNameContains(info.ByArtist, artist) {
 			continue

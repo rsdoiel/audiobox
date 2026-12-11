@@ -141,6 +141,7 @@ func (c *Collection) Serve(logger *log.Logger) error {
 	mux.HandleFunc("POST /api/init", c.handleInit(logger))
 	mux.HandleFunc("GET /api/list/albums", c.handleListAlbums(logger))
 	mux.HandleFunc("GET /api/list/artists", c.handleListArtists(logger))
+	mux.HandleFunc("GET /api/list/genres", c.handleListGenres(logger))
 	mux.HandleFunc("GET /api/list/titles", c.handleListTitles(logger))
 	mux.HandleFunc("GET /api/list/folders", c.handleListFolders(logger))
 	mux.HandleFunc("GET /api/list/folder-tracks", c.handleListFolderTracks(logger))
@@ -334,6 +335,18 @@ func (c *Collection) handleListArtists(logger *log.Logger) http.HandlerFunc {
 	}
 }
 
+func (c *Collection) handleListGenres(logger *log.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		items, err := c.GetGenres(parseExcludeFolders(r)...)
+		if err != nil {
+			logger.Printf("list genres: %v", err)
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, items)
+	}
+}
+
 func (c *Collection) handleListTitles(logger *log.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		items, err := c.GetTitles(parseExcludeFolders(r)...)
@@ -397,6 +410,7 @@ func (c *Collection) handleQueryTracks(logger *log.Logger) http.HandlerFunc {
 		q := r.URL.Query()
 		opts := TrackQueryOptions{
 			Artist:         q.Get("artist"),
+			Genre:          q.Get("genre"),
 			ExcludeFolders: parseExcludeFolders(r),
 		}
 		if v := q.Get("yearFrom"); v != "" {
@@ -1230,6 +1244,7 @@ POST /api/init     — initialise or upgrade the ~/Audio collection
 ` + "```" + `
 GET /api/list/albums         — album entries derived from directory structure
 GET /api/list/artists        — distinct artist names
+GET /api/list/genres         — distinct genres (split on ";", case-insensitive)
 GET /api/list/titles         — distinct recording titles
 GET /api/list/folders        — directories containing audio files
 GET /api/list/folder-tracks  — tracks inside a folder (?dir=relative/path)
@@ -1237,7 +1252,7 @@ GET /api/list/album-tracks   — tracks inside an album directory (?dir=Album.Di
 ` + "```" + `
 
 albums returns a JSON array of Album objects: {name, displayName, dir}.
-artists and titles each return a JSON array of strings.
+artists, genres and titles each return a JSON array of strings.
 folders returns a JSON array of FolderEntry objects: {path, name, trackCount}.
 folder-tracks and album-tracks each return a JSON array of AudioInfo objects, resolved by
 directory rather than by tag — use these (not a field-scoped search) when the caller already
@@ -1252,7 +1267,8 @@ GET /api/tracks?artist=NAME&yearFrom=YYYY&yearTo=YYYY&exclude=folder1,folder2
 
 Returns a JSON array of AudioInfo objects matching all given filters (all optional; no
 filters returns every track). artist is a case-insensitive substring match against any
-artist name on the track. yearFrom/yearTo bound DatePublished's leading year (inclusive);
+artist name on the track. genre is a whole-genre, case-insensitive match against any one genre
+of the track ("Rock" does not match "Alternative Rock"). yearFrom/yearTo bound DatePublished's leading year (inclusive);
 when either is set, tracks with no parseable year are excluded. exclude is the same
 comma-separated folder-path list used by the list endpoints' exclude parameter, applied
 here as a one-off filter for this query — independent of any persisted folder exclusion.

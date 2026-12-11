@@ -261,6 +261,26 @@ export class AudioInfoAPI {
     return this.getJSON<string[]>(`/api/list/artists${q}`);
   }
 
+  /** listGenres returns all distinct genres in the collection. A tag that
+   * lists several genres separated by ";" counts as each of them, and
+   * spellings that differ only in case are merged.
+   *
+   * Parameters:
+   *   excludeFolders (string[], optional) — folder paths to leave out
+   *
+   * Returns:
+   *   Promise<string[]> — genres in librarian order
+   *
+   * Example:
+   *   const genres = await api.listGenres();
+   */
+  async listGenres(excludeFolders: string[] = []): Promise<string[]> {
+    const q = excludeFolders.length > 0
+      ? `?exclude=${excludeFolders.map(encodeURIComponent).join(",")}`
+      : "";
+    return this.getJSON<string[]>(`/api/list/genres${q}`);
+  }
+
   /** listTitles returns all distinct recording titles in the collection.
    *
    * Returns:
@@ -336,6 +356,7 @@ export class AudioInfoAPI {
    *
    * Parameters:
    *   opts.artist         (string, optional)   — case-insensitive substring match against any artist name
+   *   opts.genre          (string, optional)   — whole-genre, case-insensitive match against any one genre of the track
    *   opts.yearFrom       (number, optional)   — inclusive lower bound on release year
    *   opts.yearTo         (number, optional)   — inclusive upper bound on release year
    *   opts.excludeFolders (string[], optional) — folder paths to exclude, one-off for this query
@@ -348,12 +369,14 @@ export class AudioInfoAPI {
    */
   async queryTracks(opts: {
     artist?: string;
+    genre?: string;
     yearFrom?: number;
     yearTo?: number;
     excludeFolders?: string[];
   }): Promise<AudioInfo[]> {
     const params = new URLSearchParams();
     if (opts.artist) params.set("artist", opts.artist);
+    if (opts.genre) params.set("genre", opts.genre);
     if (opts.yearFrom) params.set("yearFrom", String(opts.yearFrom));
     if (opts.yearTo) params.set("yearTo", String(opts.yearTo));
     if (opts.excludeFolders && opts.excludeFolders.length > 0) {

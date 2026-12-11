@@ -79,7 +79,7 @@ export function parseDurationSecs(iso: string): number {
 /** buildBrowseQuery constructs a field-scoped search query for a browse tab selection.
  *
  * Parameters:
- *   tab  (string) — "albums" | "artists" | "titles"
+ *   tab  (string) — "albums" | "artists" | "genres" | "titles"
  *   item (string) — the selected item label
  *
  * Returns:
@@ -95,6 +95,8 @@ export function buildBrowseQuery(tab: string, item: string): string {
       return `album:"${escaped}"`;
     case "artists":
       return `artist:"${escaped}"`;
+    case "genres":
+      return `genre:"${escaped}"`;
     case "titles":
       return `title:"${escaped}"`;
     default:
@@ -150,11 +152,11 @@ export function addAllBar(count: number, albums: boolean): string {
 }
 
 /** scopedSearchQuery builds the server query for a search typed on the
- * Artists or Titles tab: plain text is scoped to that tab's field, while an
+ * Artists, Genres or Titles tab: plain text is scoped to that tab's field, while an
  * explicit field:value or /regex/ query passes through unchanged.
  *
  * Parameters:
- *   field ("artist" | "title") — the field the active tab lists
+ *   field ("artist" | "genre" | "title") — the field the active tab lists
  *   text (string) — raw search box text
  *
  * Returns:
@@ -165,7 +167,7 @@ export function addAllBar(count: number, albums: boolean): string {
  *   scopedSearchQuery("artist", "title:Aria")  // "title:Aria"
  */
 export function scopedSearchQuery(
-  field: "artist" | "title",
+  field: "artist" | "genre" | "title",
   text: string,
 ): string {
   const t = text.trim();
@@ -173,14 +175,32 @@ export function scopedSearchQuery(
   return `${field}:"${t.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 
+/** splitGenres splits a genre tag into its genres. ";" and NUL separate
+ * values; "/" does not ("R&B/Soul" is one genre). Matches the server's
+ * SplitGenres.
+ *
+ * Parameters:
+ *   s (string) — the raw genre tag
+ *
+ * Returns:
+ *   string[] — trimmed, non-empty genres
+ *
+ * Example:
+ *   splitGenres("Rock; Pop") // ["Rock", "Pop"]
+ */
+export function splitGenres(s: string): string[] {
+  return (s ?? "").split(/[;\0]/).map((g) => g.trim()).filter(Boolean);
+}
+
 /** searchResultNames turns search hits into the list a tab-scoped search
- * shows: distinct artist names (Artists tab) or distinct titles (Titles
- * tab), in librarian order. For plain-text artist searches only names
+ * shows: distinct artist names (Artists tab), genres (Genres tab) or
+ * titles (Titles tab), in librarian order. Genres that differ only in case
+ * are one entry. For plain-text artist searches only names
  * containing the text are kept, since a hit may also credit a co-artist who
  * doesn't match.
  *
  * Parameters:
- *   tab ("artists" | "titles") — the active browse tab
+ *   tab ("artists" | "genres" | "titles") — the active browse tab
  *   tracks (AudioInfo[]) — search results
  *   text (string) — raw search box text
  *
@@ -191,13 +211,26 @@ export function scopedSearchQuery(
  *   searchResultNames("artists", tracks, "gould") // ["Glenn Gould"]
  */
 export function searchResultNames(
-  tab: "artists" | "titles",
+  tab: "artists" | "genres" | "titles",
   tracks: AudioInfo[],
   text: string,
 ): string[] {
   const names = new Set<string>();
   if (tab === "titles") {
     for (const t of tracks) if (t.Name) names.add(t.Name);
+  } else if (tab === "genres") {
+    const needle = text.trim().toLowerCase();
+    const filter = !isFieldScopedQuery(text) && !/^\s*\/.*\/\s*$/.test(text);
+    const byKey = new Map<string, string>();
+    for (const t of tracks) {
+      for (const g of splitGenres(t.Genre ?? "")) {
+        const key = g.toLowerCase();
+        if (filter && !key.includes(needle)) continue;
+        const have = byKey.get(key);
+        if (have === undefined || g < have) byKey.set(key, g);
+      }
+    }
+    for (const g of byKey.values()) names.add(g);
   } else {
     const needle = text.trim().toLowerCase();
     const filter = !isFieldScopedQuery(text) && !/^\s*\/.*\/\s*$/.test(text);
@@ -822,6 +855,7 @@ export const PLAYER_TEMPLATE = `
   <div class="tabs">
     <button class="tab active" data-tab="albums">Albums</button>
     <button class="tab" data-tab="artists">Artists</button>
+    <button class="tab" data-tab="genres">Genres</button>
     <button class="tab" data-tab="titles">Titles</button>
     <button class="tab" data-tab="folders">Folders</button>
     <button class="tab" data-tab="playlists">Playlists</button>
@@ -1126,6 +1160,8 @@ export class AudioInfoPlayer extends _Base {
       } else {
         const items = tab === "artists"
           ? await this.api.listArtists(excl)
+          : tab === "genres"
+          ? await this.api.listGenres(excl)
           : await this.api.listTitles(excl);
         this._renderStringList(items, tab);
       }
@@ -1149,7 +1185,7 @@ export class AudioInfoPlayer extends _Base {
     const tab = this.currentBrowseTab;
     if (tab === "albums") {
       this._searchAlbumsTab(q);
-    } else if (tab === "artists" || tab === "titles") {
+    } else if (tab === "artists" || tab === "genres" || tab === "titles") {
       this._searchStringTab(tab, q);
     } else {
       this._runGroupedSearch(q);
@@ -1207,12 +1243,12 @@ export class AudioInfoPlayer extends _Base {
     }
   }
 
-  /** _searchStringTab replaces the Artists or Titles list with the artists
-   * or titles matching the query, with an Add All button that queues every
+  /** _searchStringTab replaces the Artists, Genres or Titles list with the
+   * artists, genres or titles matching the query, with an Add All button that queues every
    * matching track. Clicking a row drills down exactly as in the browse list.
    */
   private async _searchStringTab(
-    tab: "artists" | "titles",
+    tab: "artists" | "genres" | "titles",
     q: string,
   ): Promise<void> {
     const trimmed = q.trim();
@@ -1220,7 +1256,10 @@ export class AudioInfoPlayer extends _Base {
     this._setListContent('<div class="list-empty">Searching…</div>');
     try {
       const tracks = await this.api.search(
-        scopedSearchQuery(tab === "artists" ? "artist" : "title", trimmed),
+        scopedSearchQuery(
+          tab === "artists" ? "artist" : tab === "genres" ? "genre" : "title",
+          trimmed,
+        ),
       );
       const names = searchResultNames(tab, tracks, trimmed);
       if (names.length === 0) {
@@ -1233,6 +1272,10 @@ export class AudioInfoPlayer extends _Base {
       const matched = tab === "artists"
         ? tracks.filter((t) =>
           (t.ByArtist ?? []).some((a) => shown.has(a.name))
+        )
+        : tab === "genres"
+        ? tracks.filter((t) =>
+          splitGenres(t.Genre ?? "").some((g) => shown.has(g))
         )
         : tracks;
       this.searchGroups.set(SEARCH_ALL, matched);
@@ -1905,6 +1948,24 @@ export class AudioInfoPlayer extends _Base {
       );
   }
 
+  /** _drillDownGenre lists the tracks of one genre. It asks /api/tracks, a
+   * whole-genre match, rather than searching: a search for "Rock" would also
+   * return "Alternative Rock".
+   */
+  private _drillDownGenre(genre: string): void {
+    this._setListContent('<div class="list-empty">Loading…</div>');
+    this.api.queryTracks({
+      genre,
+      excludeFolders: this._getExcludedFolderPaths(),
+    })
+      .then((tracks) => this._showDrilldown(tracks, `genres: ${genre}`))
+      .catch((err) =>
+        this._setListContent(
+          `<div class="list-empty">${this._escHtml(String(err))}</div>`,
+        )
+      );
+  }
+
   /** _audioSrcFor resolves the streaming URL for a queue entry: the podcast
    * episode audio endpoint for a podcast track, the regular library audio
    * endpoint for everything else. See podcastEpisodeToTrack/QueueTrack.
@@ -2249,6 +2310,13 @@ export class AudioInfoPlayer extends _Base {
           this.api.listAlbumTracks(item)
             .then((tracks) => this._addToQueue(tracks))
             .catch((err) => console.warn("add album to queue:", String(err)));
+        } else if (tab === "genres") {
+          this.api.queryTracks({
+            genre: item,
+            excludeFolders: this._getExcludedFolderPaths(),
+          })
+            .then((tracks) => this._addToQueue(tracks))
+            .catch((err) => console.warn("add genre to queue:", String(err)));
         } else if (tab) {
           const q = buildBrowseQuery(tab, item);
           this.api.search(q)
@@ -2298,6 +2366,8 @@ export class AudioInfoPlayer extends _Base {
           this._drillDownAlbum(dir, `Album: ${label}`);
         } else if (el.dataset.browseTab === "artists") {
           this._drillDownArtistAlbums(el.dataset.browseItem ?? "");
+        } else if (el.dataset.browseTab === "genres") {
+          this._drillDownGenre(el.dataset.browseItem ?? "");
         } else {
           this._drillDown(el.dataset.browseTab, el.dataset.browseItem ?? "");
         }
