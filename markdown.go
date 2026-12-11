@@ -255,5 +255,11 @@ func (c *Collection) registerMarkdownRoutes(mux *http.ServeMux, logger *log.Logg
 		mux.Handle("/"+pg.name, c.mdWrap(negotiatePage(pg.h, pg.name, pg.keep...)))
 		mux.Handle("/"+pg.name+".md", c.mdWrap(readOnly(pg.h)))
 	}
+	for name, h := range map[string]http.Handler{
+		"search": c.handleM3USearch(logger), "album": c.handleM3UAlbum(logger),
+		"artist": c.handleM3UArtist(logger), "genre": c.handleM3UGenre(logger),
+	} {
+		mux.Handle("/"+name+".m3u", c.mdWrap(readOnly(h)))
+	}
 	mux.Handle("GET /opensearch.xml", c.mdWrap(c.handleOpenSearch()))
 }

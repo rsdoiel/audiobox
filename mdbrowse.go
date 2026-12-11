@@ -109,13 +109,74 @@ func (c *Collection) handleMDGenres(logger *log.Logger) http.HandlerFunc {
 	}
 }
 
-// mdTrackList renders a page of tracks.
-func mdTrackList(title string, tracks []AudioInfo, item, val string, start, count int) string {
+// mdTrackList renders a page of tracks; playAll is the path of their playlist.
+func mdTrackList(title string, tracks []AudioInfo, item, val, playAll string, start, count int) string {
 	return renderMDList(mdList{
 		Title: title, Noun: "tracks", Total: len(tracks),
-		Line: func(i int) string { return mdHitLine(i, tracks[i-1]) },
-		Link: mdPagerLink(item, val, count),
+		Line:    func(i int) string { return mdHitLine(i, tracks[i-1]) },
+		Link:    mdPagerLink(item, val, count),
+		PlayAll: playAll,
 	}, start, count)
+}
+
+// albumTracks returns the album in dir and its visible tracks, or a nil album
+// when there is no such album, or nothing of it that is not excluded.
+func (c *Collection) albumTracks(dir string) (*Album, []AudioInfo, error) {
+	albums, err := c.GetAlbumEntries(c.cfg.ExcludedFolders...)
+	if err != nil {
+		return nil, nil, err
+	}
+	var album *Album
+	for i := range albums {
+		if albums[i].Dir == dir {
+			album = &albums[i]
+		}
+	}
+	if album == nil {
+		return nil, nil, nil
+	}
+	all, err := c.GetTracksByAlbumDir(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	tracks := c.visibleTracks(all)
+	if len(tracks) == 0 {
+		return nil, nil, nil
+	}
+	return album, tracks, nil
+}
+
+// artistTracks returns an artist's visible tracks, as the player's Artists tab
+// finds them, and the albums they are on, in the Albums tab's order.
+func (c *Collection) artistTracks(name string) ([]AudioInfo, []Album, error) {
+	found, err := c.SearchAudioFiles(`artist:"` + escapeQueryValue(name) + `"`)
+	if err != nil {
+		return nil, nil, err
+	}
+	tracks := c.visibleTracks(found)
+	if len(tracks) == 0 {
+		return nil, nil, nil
+	}
+	albums, err := c.GetAlbumEntries(c.cfg.ExcludedFolders...)
+	if err != nil {
+		return nil, nil, err
+	}
+	dirs := map[string]bool{}
+	for _, t := range tracks {
+		dirs[filepath.Dir(t.ContentURL)] = true
+	}
+	var mine []Album
+	for _, a := range albums {
+		if dirs[a.Dir] {
+			mine = append(mine, a)
+		}
+	}
+	return tracks, mine, nil
+}
+
+// genreTracks returns the visible tracks of a genre, by the whole-genre match.
+func (c *Collection) genreTracks(name string) ([]AudioInfo, error) {
+	return c.QueryTracks(TrackQueryOptions{Genre: name, ExcludeFolders: c.cfg.ExcludedFolders})
 }
 
 func (c *Collection) handleMDAlbum(logger *log.Logger) http.HandlerFunc {
@@ -124,32 +185,16 @@ func (c *Collection) handleMDAlbum(logger *log.Logger) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		albums, err := c.GetAlbumEntries(c.cfg.ExcludedFolders...)
+		album, tracks, err := c.albumTracks(dir)
 		if err != nil {
 			mdServerError(w, logger, "album", err)
 			return
-		}
-		var album *Album
-		for i := range albums {
-			if albums[i].Dir == dir {
-				album = &albums[i]
-			}
 		}
 		if album == nil {
 			mdNotFound(w, "album")
 			return
 		}
-		all, err := c.GetTracksByAlbumDir(dir)
-		if err != nil {
-			mdServerError(w, logger, "album tracks", err)
-			return
-		}
-		tracks := c.visibleTracks(all)
-		if len(tracks) == 0 {
-			mdNotFound(w, "album")
-			return
-		}
-		writeMarkdown(w, http.StatusOK, mdTrackList("Album: "+album.DisplayName, tracks, "dir", dir, start, count))
+		writeMarkdown(w, http.StatusOK, mdTrackList("Album: "+album.DisplayName, tracks, "dir", dir, "/album.m3u?dir="+url.QueryEscape(dir), start, count))
 	}
 }
 
@@ -162,34 +207,18 @@ func (c *Collection) handleMDArtist(logger *log.Logger) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		found, err := c.SearchAudioFiles(`artist:"` + escapeQueryValue(name) + `"`)
+		tracks, mine, err := c.artistTracks(name)
 		if err != nil {
 			mdServerError(w, logger, "artist", err)
 			return
 		}
-		tracks := c.visibleTracks(found)
 		if len(tracks) == 0 {
 			mdNotFound(w, "artist")
 			return
 		}
-		albums, err := c.GetAlbumEntries(c.cfg.ExcludedFolders...)
-		if err != nil {
-			mdServerError(w, logger, "artist albums", err)
-			return
-		}
-		dirs := map[string]bool{}
-		for _, t := range tracks {
-			dirs[filepath.Dir(t.ContentURL)] = true
-		}
-		var mine []Album
-		for _, a := range albums {
-			if dirs[a.Dir] {
-				mine = append(mine, a)
-			}
-		}
-		title := "Artist: " + name
+		title, playAll := "Artist: "+name, "/artist.m3u?name="+url.QueryEscape(name)
 		if len(mine) == 0 {
-			writeMarkdown(w, http.StatusOK, mdTrackList(title, tracks, "name", name, start, count))
+			writeMarkdown(w, http.StatusOK, mdTrackList(title, tracks, "name", name, playAll, start, count))
 			return
 		}
 		writeMarkdown(w, http.StatusOK, renderMDList(mdList{
@@ -197,7 +226,8 @@ func (c *Collection) handleMDArtist(logger *log.Logger) http.HandlerFunc {
 			Line: func(i int) string {
 				return fmt.Sprintf("%d. [%s](/album?dir=%s)", i, mdLabel(mine[i-1].DisplayName), url.QueryEscape(mine[i-1].Dir))
 			},
-			Link: mdPagerLink("name", name, count),
+			Link:    mdPagerLink("name", name, count),
+			PlayAll: playAll,
 		}, start, count))
 	}
 }
@@ -208,7 +238,7 @@ func (c *Collection) handleMDGenre(logger *log.Logger) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		tracks, err := c.QueryTracks(TrackQueryOptions{Genre: name, ExcludeFolders: c.cfg.ExcludedFolders})
+		tracks, err := c.genreTracks(name)
 		if err != nil {
 			mdServerError(w, logger, "genre", err)
 			return
@@ -217,6 +247,6 @@ func (c *Collection) handleMDGenre(logger *log.Logger) http.HandlerFunc {
 			mdNotFound(w, "genre")
 			return
 		}
-		writeMarkdown(w, http.StatusOK, mdTrackList("Genre: "+name, tracks, "name", name, start, count))
+		writeMarkdown(w, http.StatusOK, mdTrackList("Genre: "+name, tracks, "name", name, "/genre.m3u?name="+url.QueryEscape(name), start, count))
 	}
 }

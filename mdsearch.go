@@ -81,19 +81,35 @@ var mdDurationRe = regexp.MustCompile(`^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)(?:\.\d+
  *   mdDuration("PT1H2M3S") // "1:02:03"
  */
 func mdDuration(iso string) string {
+	secs := mdDurationSeconds(iso)
+	switch {
+	case secs <= 0:
+		return ""
+	case secs >= 3600:
+		return fmt.Sprintf("%d:%02d:%02d", secs/3600, secs/60%60, secs%60)
+	}
+	return fmt.Sprintf("%d:%02d", secs/60, secs%60)
+}
+
+/** mdDurationSeconds returns the length of an ISO 8601 duration such as
+ * "PT3M45S" in whole seconds, or 0 for an empty, zero or unreadable one.
+ *
+ * Parameters:
+ *   iso (string) — AudioInfo.Duration
+ *
+ * Returns:
+ *   int — seconds; 0 when unknown
+ *
+ * Example:
+ *   mdDurationSeconds("PT1H2M3S") // 3723
+ */
+func mdDurationSeconds(iso string) int {
 	m := mdDurationRe.FindStringSubmatch(iso)
 	if m == nil {
-		return ""
+		return 0
 	}
 	n := func(s string) int { v, _ := strconv.Atoi(s); return v }
-	h, mi, s := n(m[1]), n(m[2]), n(m[3])
-	switch {
-	case h+mi+s == 0:
-		return ""
-	case h > 0:
-		return fmt.Sprintf("%d:%02d:%02d", h, mi, s)
-	}
-	return fmt.Sprintf("%d:%02d", mi, s)
+	return n(m[1])*3600 + n(m[2])*60 + n(m[3])
 }
 
 // pathExcluded reports whether a track's path is inside one of the excluded
@@ -192,37 +208,11 @@ func (c *Collection) visibleTracks(in []AudioInfo) []AudioInfo {
  *   name, count, start, ok := mdPageParams(w, r, "name")
  */
 func mdPageParams(w http.ResponseWriter, r *http.Request, item string) (val string, count, start int, ok bool) {
+	val, ok = mdQueryItem(w, r, item, true)
+	if !ok {
+		return "", 0, 0, false
+	}
 	params := r.URL.Query()
-	allowed := "count and startIndex"
-	if item != "" {
-		allowed = item + ", count and startIndex"
-	}
-	for name := range params {
-		if name != item && name != "count" && name != "startIndex" {
-			mdBadRequest(w, "The parameter "+mdEscape(name)+" is not allowed. Use "+allowed+".")
-			return "", 0, 0, false
-		}
-	}
-	if item != "" {
-		if len(params[item]) > 1 {
-			mdBadRequest(w, "The parameter "+item+" was given more than once.")
-			return "", 0, 0, false
-		}
-		if len(params[item]) == 1 {
-			val = params[item][0]
-		}
-		switch {
-		case strings.TrimSpace(val) == "" && item == "q":
-			mdBadRequest(w, "The parameter q is required: the words to search for.")
-			return "", 0, 0, false
-		case strings.TrimSpace(val) == "":
-			mdBadRequest(w, "The parameter "+item+" is required.")
-			return "", 0, 0, false
-		case len(val) > mdMaxQuery:
-			mdBadRequest(w, fmt.Sprintf("The parameter %s is too long: at most %d bytes.", item, mdMaxQuery))
-			return "", 0, 0, false
-		}
-	}
 	count, start = mdDefaultCount, 1
 	for _, p := range []struct {
 		name string
@@ -247,6 +237,72 @@ func mdPageParams(w http.ResponseWriter, r *http.Request, item string) (val stri
 	return val, count, start, true
 }
 
+/** mdQueryItem checks a Markdown page's query string and returns its item
+ * parameter: only item, and when paged is true count and startIndex, are
+ * allowed; item must be given once, not blank and at most 1024 bytes long.
+ * On a problem it writes a 400 Markdown page that names the parameter and does
+ * not repeat a value, and returns ok false.
+ *
+ * Parameters:
+ *   w     (http.ResponseWriter) — where a 400 is written
+ *   r     (*http.Request)       — the request
+ *   item  (string)              — "q", "dir" or "name"; "" for a page with none
+ *   paged (bool)                — whether count and startIndex are allowed
+ *
+ * Returns:
+ *   val (string) — the item parameter's value
+ *   ok  (bool)   — false when a 400 was written
+ *
+ * Example:
+ *   dir, ok := mdQueryItem(w, r, "dir", false)
+ */
+func mdQueryItem(w http.ResponseWriter, r *http.Request, item string, paged bool) (val string, ok bool) {
+	params := r.URL.Query()
+	var names []string
+	if item != "" {
+		names = append(names, item)
+	}
+	if paged {
+		names = append(names, "count", "startIndex")
+	}
+	allowedSet := map[string]bool{}
+	for _, n := range names {
+		allowedSet[n] = true
+	}
+	for name := range params {
+		if !allowedSet[name] {
+			list := strings.Join(names, ", ")
+			if len(names) > 1 {
+				list = strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+			}
+			mdBadRequest(w, "The parameter "+mdEscape(name)+" is not allowed. Use "+list+".")
+			return "", false
+		}
+	}
+	if item == "" {
+		return "", true
+	}
+	if len(params[item]) > 1 {
+		mdBadRequest(w, "The parameter "+item+" was given more than once.")
+		return "", false
+	}
+	if len(params[item]) == 1 {
+		val = params[item][0]
+	}
+	switch {
+	case strings.TrimSpace(val) == "" && item == "q":
+		mdBadRequest(w, "The parameter q is required: the words to search for.")
+		return "", false
+	case strings.TrimSpace(val) == "":
+		mdBadRequest(w, "The parameter "+item+" is required.")
+		return "", false
+	case len(val) > mdMaxQuery:
+		mdBadRequest(w, fmt.Sprintf("The parameter %s is too long: at most %d bytes.", item, mdMaxQuery))
+		return "", false
+	}
+	return val, true
+}
+
 func cut80(s string) string {
 	if len(s) > 80 {
 		return s[:80]
@@ -262,6 +318,8 @@ type mdList struct {
 	Total int
 	Line  func(i int) string
 	Link  func(label string, from int) string
+	// PlayAll is the path of the list's playlist; "" for a list with none.
+	PlayAll string
 }
 
 /** renderMDList returns one page of l: the count line, the numbered entries
@@ -297,6 +355,9 @@ func renderMDList(l mdList, start, count int) string {
 	noun := strings.ToUpper(l.Noun[:1]) + l.Noun[1:]
 	summary := fmt.Sprintf("%s %d to %d of %d", noun, start, end, l.Total)
 	b.WriteString(summary + ".\n\n")
+	if l.PlayAll != "" {
+		b.WriteString("[Play all](" + l.PlayAll + ")\n\n")
+	}
 	for i := start; i <= end; i++ {
 		b.WriteString(l.Line(i) + "\n")
 	}
@@ -349,11 +410,12 @@ func mdPagerLink(item, val string, count int) func(label string, from int) strin
  */
 func renderMDSearch(q string, hits []AudioInfo, start, count int) string {
 	return renderMDList(mdList{
-		Title: "Search: " + q,
-		Noun:  "hits",
-		Total: len(hits),
-		Line:  func(i int) string { return mdHitLine(i, hits[i-1]) },
-		Link:  mdPagerLink("q", q, count),
+		Title:   "Search: " + q,
+		Noun:    "hits",
+		Total:   len(hits),
+		Line:    func(i int) string { return mdHitLine(i, hits[i-1]) },
+		Link:    mdPagerLink("q", q, count),
+		PlayAll: "/search.m3u?q=" + url.QueryEscape(q),
 	}, start, count)
 }
 
