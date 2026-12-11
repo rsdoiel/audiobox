@@ -22,6 +22,8 @@ import (
 type crossSiteServer struct {
 	srv        *httptest.Server
 	col        *Collection
+	ss         *shareState
+	port       int
 	shutdownCh chan struct{}
 }
 
@@ -35,13 +37,19 @@ func newCrossSiteServer(t *testing.T, corsOrigin string) *crossSiteServer {
 	ss := &shareState{}
 	lm := &listenerManager{ctrl: make(chan listenRequest, 1), state: ss, logger: logger}
 	shutdownCh := make(chan struct{})
-	h, err := col.newHandler(logger, lm, ss, shutdownCh, 0)
+
+	// The handler needs the port it is served on (the Host check), so the
+	// listener is opened first and the handler set before the server starts.
+	srv := httptest.NewUnstartedServer(nil)
+	port := srv.Listener.Addr().(*net.TCPAddr).Port
+	h, err := col.newHandler(logger, lm, ss, shutdownCh, port)
 	if err != nil {
 		t.Fatalf("newHandler: %v", err)
 	}
-	srv := httptest.NewServer(h)
+	srv.Config.Handler = h
+	srv.Start()
 	t.Cleanup(srv.Close)
-	return &crossSiteServer{srv: srv, col: col, shutdownCh: shutdownCh}
+	return &crossSiteServer{srv: srv, col: col, ss: ss, port: port, shutdownCh: shutdownCh}
 }
 
 func (s *crossSiteServer) do(t *testing.T, method, path string, hdr map[string]string) *http.Response {

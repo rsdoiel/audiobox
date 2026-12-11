@@ -100,6 +100,7 @@ func (lm *listenerManager) run(initialAddr string, shutdownCh <-chan struct{}) e
  * /api/* endpoints expose collection operations as JSON.
  * Static files are served from cfg.Htdocs when that field is set.
  * CORS headers are added according to cfg.CORSOrigin ("" → "*", "off" → none).
+ * A request whose Host header does not name the server is refused with 403 (hostMiddleware).
  * A POST, PUT, PATCH or DELETE sent by a page on another site is refused with 403
  * (crossSiteMiddleware); cfg.CORSOrigin, when it names one origin, is the one other site
  * allowed to write.
@@ -218,7 +219,8 @@ func (c *Collection) newHandler(logger *log.Logger, lm *listenerManager, ss *sha
 		mux.Handle("/", http.FileServer(http.FS(sub)))
 	}
 
-	return crossSiteMiddleware(c.cfg.CORSOrigin, logger, remoteAccessMiddleware(corsMiddleware(c.cfg.CORSOrigin, mux))), nil
+	return hostMiddleware(port, ss, machineHostNames(), logger,
+		crossSiteMiddleware(c.cfg.CORSOrigin, logger, remoteAccessMiddleware(corsMiddleware(c.cfg.CORSOrigin, mux)))), nil
 }
 
 // corsMiddleware adds CORS headers to every response.
@@ -237,6 +239,117 @@ func corsMiddleware(origin string, next http.Handler) http.Handler {
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+/** hostAllowed reports whether a request's Host header names this server.
+ *
+ * The rules, which keep a page on another site from reaching the server
+ * through a name it controls (DNS rebinding):
+ *
+ *   - The port must be the one the server listens on; a Host with no port is
+ *     refused, since the server is not on the default port.
+ *   - An IP address is accepted, except the unspecified ones (0.0.0.0 and ::),
+ *     which a cross-site page can use to reach a local server. Rebinding needs
+ *     a name, so an address is not an attack.
+ *   - "localhost" is accepted.
+ *   - The machine's own names (names) are accepted only while sharing, since
+ *     only then can anyone reach the server by them.
+ *   - Case is ignored. Anything else is refused.
+ *
+ * Parameters:
+ *   host    (string)   — the Host header
+ *   port    (int)      — the port the server listens on
+ *   sharing (bool)     — whether share mode is on
+ *   names   ([]string) — the machine's own names, lower case
+ *
+ * Returns:
+ *   bool — true when the request may be served
+ *
+ * Example:
+ *   hostAllowed("harvey.local:8010", 8010, true, []string{"harvey", "harvey.local"}) // true
+ */
+func hostAllowed(host string, port int, sharing bool, names []string) bool {
+	h, p, err := net.SplitHostPort(host)
+	if err != nil || p != strconv.Itoa(port) {
+		return false
+	}
+	h = strings.ToLower(h)
+	if ip := net.ParseIP(h); ip != nil {
+		return !ip.IsUnspecified()
+	}
+	if h == "localhost" {
+		return true
+	}
+	if sharing {
+		for _, n := range names {
+			if h == n {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+/** machineHostNames returns the names this machine calls itself, lower case:
+ * its hostname, the hostname's first label, and that label with ".local", so
+ * a shared audiobox can be reached as "harvey" or "harvey.local". No names
+ * when the hostname cannot be read.
+ *
+ * Returns:
+ *   []string — the names, without duplicates
+ *
+ * Example:
+ *   machineHostNames() // ["harvey", "harvey.local"]
+ */
+func machineHostNames() []string {
+	h, err := os.Hostname()
+	h = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(h), "."))
+	if err != nil || h == "" {
+		return nil
+	}
+	short := strings.SplitN(h, ".", 2)[0]
+	var out []string
+	for _, n := range []string{h, short, short + ".local"} {
+		dup := false
+		for _, o := range out {
+			dup = dup || o == n
+		}
+		if !dup {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+/** hostMiddleware answers 403 to any request whose Host header does not name
+ * this server (see hostAllowed). It guards every route, the player's files
+ * included, and every method.
+ *
+ * Parameters:
+ *   port   (int)          — the port the server listens on
+ *   ss     (*shareState)  — read for whether share mode is on
+ *   names  ([]string)     — the machine's own names
+ *   logger (*log.Logger)  — receives a line for each refused request
+ *   next   (http.Handler) — the handler to protect
+ *
+ * Returns:
+ *   http.Handler — next, behind the check
+ *
+ * Example:
+ *   h := hostMiddleware(8010, ss, machineHostNames(), logger, mux)
+ */
+func hostMiddleware(port int, ss *shareState, names []string, logger *log.Logger, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ss.mu.RLock()
+		sharing := ss.sharing
+		ss.mu.RUnlock()
+		if !hostAllowed(r.Host, port, sharing, names) {
+			logger.Printf("refused %s %s for Host %q", r.Method, r.URL.Path, r.Host)
+			writeJSONError(w, http.StatusForbidden, "host not allowed")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -1478,6 +1591,14 @@ Each OPML <outline> is matched back to a track by its url attribute against cont
 collection, are skipped and counted in "skipped" rather than failing the import.
 
 POST and DELETE are blocked (403) for non-loopback clients in share mode.
+
+## Host check
+
+Every request, to every route, is answered only when its Host header names the server: an IP
+address (but not 0.0.0.0 or ::), localhost, or, while sharing, the machine's own hostname and
+HOSTNAME.local, each with the port the server listens on (403 "host not allowed" otherwise).
+This keeps a web page that makes the browser reach the server through a name it controls
+(DNS rebinding) from using it. A shared audiobox can be reached by IP address or by hostname.
 
 ## Requests from other web sites
 
