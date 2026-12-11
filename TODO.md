@@ -18,7 +18,7 @@
 ## Ideas (2026-12-11)
 
 - [x] Genres tab: `GET /api/list/genres`, `genre=` on `/api/tracks`, tab-scoped search, drill-down and add by whole-genre match (unreleased; codemeta releaseNotes still to add)
-- [ ] PWA: web app manifest, icons and a service worker so the player installs as a native-feeling window on macOS, Windows, Linux and Raspberry Pi OS
+- [x] PWA: web app manifest, icons and a service worker so the player installs as a native-feeling window on macOS, Windows, Linux and Raspberry Pi OS (unreleased; install prompt not yet checked in Chrome/Edge/Safari; share mode over plain LAN http is not installable)
 - [ ] Tray icon on Windows, Linux and Raspberry Pi OS to match the macOS one (open the player, share on/off, quit). Design needed: a pure-Go tray library that keeps the `CGO_ENABLED=0` release gate, or a small helper per platform
 - [ ] Markdown Web service: `/md/` pages and `/md/search?q=` answering Markdown, advertised by `Link: rel=search` and `/opensearch.xml`, with `.m3u` playlists for playback from a terminal client. Write the design record first.
 - [ ] Genre tags: ID3v1 numeric forms such as `(17)` are shown raw; map them if they turn up in a real library
