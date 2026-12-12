@@ -1,6 +1,7 @@
 package audiobox
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -55,12 +56,19 @@ func (c *Collection) handleTOC() http.HandlerFunc {
 	}
 }
 
-// handleBonbonJSON answers /.well-known/bonbon.json with the search address,
-// ending in q= as BonBon expects.
+// handleBonbonJSON answers /.well-known/bonbon.json with the search address.
+// BonBon loads urlSearch + "?q=" + the words as it stands, so the address is
+// absolute (built from the Host the request was checked against) and has no
+// query; cmarkbrowser's discovery adds q={searchTerms} to the same form.
 func handleBonbonJSON() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		b, err := json.Marshal(map[string]string{"urlSearch": "http://" + r.Host + "/search"})
+		if err != nil {
+			http.Error(w, "error", http.StatusInternalServerError)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		fmt.Fprint(w, "{\"urlSearch\": \"/search?q=\"}\n")
+		fmt.Fprintf(w, "%s\n", b)
 	}
 }

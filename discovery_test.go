@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -48,9 +49,15 @@ func parseTOC(t *testing.T, body string) (tocDoc, []tocOutline) {
 	return d, flat
 }
 
-func TestBonbonJSONNamesTheSearch(t *testing.T) {
+// BonBon (0.6.59, index.js searchSite) loads urlSearch + "?q=" +
+// encodeURIComponent(words) as it stands, with no resolving against the site:
+// urlSearch must be an absolute address with no query. Checked by running
+// BonBon against a real server (phase 9).
+func TestBonbonJSONNamesTheSearchAsBonbonUsesIt(t *testing.T) {
 	s := newCrossSiteServer(t, "")
-	resp, body := getBody(t, s, "/.well-known/bonbon.json", nil)
+	browseFixture(t, s.col)
+	host := "localhost:" + strconv.Itoa(s.port)
+	resp, body := getBody(t, s, "/.well-known/bonbon.json", map[string]string{"Host": host})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d", resp.StatusCode)
 	}
@@ -61,8 +68,25 @@ func TestBonbonJSONNamesTheSearch(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &got); err != nil {
 		t.Fatalf("not JSON: %v\n%s", err, body)
 	}
-	if len(got) != 1 || got["urlSearch"] != "/search?q=" {
-		t.Errorf("bonbon.json = %v, want only urlSearch /search?q=", got)
+	if len(got) != 1 || got["urlSearch"] != "http://"+host+"/search" {
+		t.Fatalf("bonbon.json = %v, want only urlSearch http://%s/search", got, host)
+	}
+	// what BonBon does with it
+	next := got["urlSearch"] + "?q=" + url.QueryEscape("Rock")
+	resp, page := getBody(t, s, strings.TrimPrefix(next, "http://"+host), map[string]string{"Accept": "text/markdown, text/x-opml"})
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/markdown") {
+		t.Errorf("BonBon's search request answers %d %q", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	if !strings.Contains(page, "Hits 1 to") {
+		t.Errorf("BonBon's search request found nothing:\n%s", page)
+	}
+}
+
+func TestBonbonJSONFollowsTheHost(t *testing.T) {
+	s := newCrossSiteServer(t, "")
+	_, body := getBody(t, s, "/.well-known/bonbon.json", map[string]string{"Host": "127.0.0.1:" + strconv.Itoa(s.port)})
+	if !strings.Contains(body, `"http://127.0.0.1:`+strconv.Itoa(s.port)+`/search"`) {
+		t.Errorf("urlSearch does not use the request's Host:\n%s", body)
 	}
 }
 
