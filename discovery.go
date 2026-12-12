@@ -15,13 +15,13 @@ import (
  * Parameters:
  *   name  (string)   — the collection's name, untrusted
  *   host  (string)   — the Host the request was checked against
- *   pages ([]mdLink) — the pages, home first; each Path is the always-Markdown address
+ *   pages ([]mdLink) — the pages, home first; each Path is the plain path
  *
  * Returns:
  *   string — the OPML document, text from tags escaped for XML
  *
  * Example:
- *   renderTOC("Music", "harvey.local:8010", []mdLink{{"Home", "/index.md"}})
+ *   renderTOC("Music", "harvey.local:8010", []mdLink{{"Home", "/"}})
  */
 func renderTOC(name, host string, pages []mdLink) string {
 	title := mdClean(name)
@@ -39,13 +39,11 @@ func renderTOC(name, host string, pages []mdLink) string {
 }
 
 // handleTOC answers /.well-known/toc.opml: home and every page in
-// mdBrowsePages, at their .md addresses, which always answer Markdown.
+// mdBrowsePages, at their plain paths, which answer Markdown to a client that
+// asks for it (audiobox/DR-0003).
 func (c *Collection) handleTOC() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		pages := []mdLink{{Title: "Home", Path: "/index.md"}}
-		for _, l := range mdBrowsePages {
-			pages = append(pages, mdLink{Title: l.Title, Path: l.Path + ".md"})
-		}
+		pages := append([]mdLink{{Title: "Home", Path: "/"}}, mdBrowsePages...)
 		w.Header().Set("Content-Type", "text/x-opml; charset=utf-8")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		fmt.Fprint(w, renderTOC(c.cfg.Name, r.Host, pages))

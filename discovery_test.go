@@ -81,9 +81,9 @@ func TestTOCListsOnlyPagesThatExist(t *testing.T) {
 	if d.Version != "2.0" {
 		t.Errorf("opml version = %q", d.Version)
 	}
-	want := []string{"/index.md"}
+	want := []string{"/"}
 	for _, l := range mdBrowsePages {
-		want = append(want, l.Path+".md")
+		want = append(want, l.Path)
 	}
 	if len(flat) != len(want) {
 		t.Fatalf("outline has %d entries, want %d (%v):\n%s", len(flat), len(want), want, body)
@@ -96,7 +96,8 @@ func TestTOCListsOnlyPagesThatExist(t *testing.T) {
 			t.Errorf("entry %d has no text", i)
 		}
 		path := strings.TrimPrefix(o.URL, "http://"+host)
-		r, _ := getBody(t, s, path, nil)
+		// a Markdown client sends this Accept, and the plain path must answer Markdown
+		r, _ := getBody(t, s, path, map[string]string{"Accept": "text/markdown, text/x-opml"})
 		if r.StatusCode != http.StatusOK || !strings.HasPrefix(r.Header.Get("Content-Type"), "text/markdown") {
 			t.Errorf("outline lists %s, which answers %d %q", path, r.StatusCode, r.Header.Get("Content-Type"))
 		}
@@ -106,7 +107,7 @@ func TestTOCListsOnlyPagesThatExist(t *testing.T) {
 func TestTOCFollowsTheHostAndRefusesAForeignOne(t *testing.T) {
 	s := newCrossSiteServer(t, "")
 	_, body := getBody(t, s, "/.well-known/toc.opml", map[string]string{"Host": "127.0.0.1:" + strconv.Itoa(s.port)})
-	if !strings.Contains(body, `url="http://127.0.0.1:`+strconv.Itoa(s.port)+`/index.md"`) {
+	if !strings.Contains(body, `url="http://127.0.0.1:`+strconv.Itoa(s.port)+`/"`) {
 		t.Errorf("outline does not use the request's Host:\n%s", body)
 	}
 	for _, p := range []string{"/.well-known/toc.opml", "/.well-known/bonbon.json"} {
