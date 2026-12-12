@@ -47,7 +47,9 @@ ACTIONS
     Remove the record with the given UUID from the collection.
 
   server
-    Start a localhost web server and open the default browser.
+    Start a localhost web server and open the default browser. The same server
+    answers a Markdown browser (BonBon, cmarkbrowser) with Markdown pages and
+    playlists; see "./bin/audiobox help server" and GET /api/help.
 
   sweep
     Remove database records whose audio files are no longer present on disk.

@@ -158,3 +158,26 @@ func TestTOCTitleIsInertForAHostileName(t *testing.T) {
 		t.Errorf("name was not escaped:\n%s", body)
 	}
 }
+
+// Phase 10: /api/help describes the Markdown service.
+func TestAPIHelpDescribesTheMarkdownService(t *testing.T) {
+	s := newCrossSiteServer(t, "")
+	_, body := getBody(t, s, "/api/help", nil)
+	want := []string{
+		"## Markdown Web service",
+		"Accept: text/markdown", "/index.md", "/search.md", "/opensearch.xml",
+		"count", "startIndex", "Play all", ".m3u", "/.well-known/toc.opml", "/.well-known/bonbon.json",
+		"rel=\"search\"",
+	}
+	for _, l := range mdBrowsePages {
+		want = append(want, l.Path, l.Path+".md")
+	}
+	for _, p := range []string{"/album", "/artist", "/genre"} {
+		want = append(want, p+".m3u")
+	}
+	for _, w := range want {
+		if !strings.Contains(body, w) {
+			t.Errorf("/api/help does not mention %q", w)
+		}
+	}
+}

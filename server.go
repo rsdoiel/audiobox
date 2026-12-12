@@ -1595,6 +1595,51 @@ collection, are skipped and counted in "skipped" rather than failing the import.
 
 POST and DELETE are blocked (403) for non-loopback clients in share mode.
 
+## Markdown Web service
+
+The collection is also served as Markdown pages, for a Markdown Web browser (BonBon, cmarkbrowser)
+or a terminal client. The pages are read-only (GET and HEAD; anything else is 405), sit behind the
+Host, cross-site and CORS rules below, and apply the excluded folders. A page's tracks are the
+ones the player shows for the same item.
+
+` + "```" + `
+/                 home: the track count and links to the pages below
+/search?q=WORDS   search, as /api/search (words, artist:, genre:, /regex/)
+/albums           albums            /album?dir=FOLDER
+/artists          artists           /artist?name=NAME
+/genres           genres            /genre?name=NAME
+/opensearch.xml   OpenSearch description of /search
+/api/help         this document
+` + "```" + `
+
+Each page above also has an address that always answers Markdown: /index.md, /search.md,
+/albums.md, /album.md?dir=..., and so on. At the plain address (/, /search, /albums, ...) the answer
+depends on the Accept header: a client that ranks text/markdown above text/html (it sends
+"Accept: text/markdown") is sent Markdown, with Content-Location naming the .md address and
+Vary: Accept; any other client is sent the player at / (and Markdown at the other plain addresses unless it
+refuses text/markdown, which is 406). The player's head carries
+<link rel="alternate" type="text/markdown" href="/index.md">, so a client that fetches HTML first can
+find the Markdown. Every Markdown response carries Link: </opensearch.xml>; rel="search".
+
+Lists are paged: count (1 to 100, default 50) and startIndex (from 1) are the only parameters
+besides the item's own (q, dir or name), and a page links to the one before and the one after. A
+parameter that is unknown, repeated, out of range or too long (a value over 1,024 bytes) is 400; an
+empty count or startIndex means the default, as a client that fills an optional template
+parameter with nothing sends it. An unknown or excluded album, artist or genre is a 404 page.
+
+Playlists: /search.m3u?q=, /album.m3u?dir=, /artist.m3u?name= and /genre.m3u?name= answer an
+extended M3U (audio/x-mpegurl) of all of the page's tracks, not one page of them, with absolute
+addresses built from the Host the request used. Each search, album, artist and genre page that
+has tracks has a "Play all" link to its playlist. The Markdown browsers show a track or playlist
+link as a file and do not play it; a player (VLC, mpv) can open the playlist address.
+
+Text from tags is escaped, so a title cannot become a link, an image or a macro in a page.
+
+Discovery: /.well-known/toc.opml is a flat OPML outline of the pages (the home page, then
+/albums.md, /artists.md and /genres.md) with absolute addresses, so a browser's next and
+previous keys step through them. /.well-known/bonbon.json is {"urlSearch":"http://HOST/search"},
+the address BonBon adds ?q=WORDS to. Both use the Host of the request.
+
 ## Host check
 
 Every request, to every route, is answered only when its Host header names the server: an IP

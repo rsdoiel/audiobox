@@ -81,7 +81,9 @@ ACTIONS
     Remove the record with the given UUID from the collection.
 
   server
-    Start a localhost web server and open the default browser.
+    Start a localhost web server and open the default browser. The same server
+    answers a Markdown browser (BonBon, cmarkbrowser) with Markdown pages and
+    playlists; see "{app_name} help server" and GET /api/help.
 
   sweep
     Remove database records whose audio files are no longer present on disk.
@@ -287,6 +289,30 @@ DESCRIPTION
     corsOrigin (string)  Access-Control-Allow-Origin value: one origin
                          (an app on that origin may use the API), or "*"
                          (default: none; no CORS header is sent)
+
+MARKDOWN WEB
+
+  The same server answers a Markdown Web browser. Point BonBon or cmarkbrowser
+  at the server's address (http://localhost:8010/): a client that asks for
+  text/markdown is sent Markdown pages for the home page, search, albums,
+  artists and genres instead of the player. Every page also has an address that
+  always answers Markdown (/index.md, /search.md, /albums.md, ...), and the
+  player's head links to /index.md. Searches are advertised by a Link header
+  and /opensearch.xml; /.well-known/toc.opml and /.well-known/bonbon.json let
+  BonBon find the pages and the search. A search, album, artist or genre page
+  has a "Play all" link to an .m3u playlist for a player such as VLC or mpv; the
+  Markdown browsers show a track or playlist link but do not play it.
+
+  The pages are read-only, apply the excluded folders and are covered by the
+  checks below. GET /api/help lists every route and its parameters.
+
+REQUEST CHECKS
+
+  A request is served only when its Host header names the server (an IP
+  address, localhost, or, while sharing, the machine's own name and
+  NAME.local, each with the server's port). A write (POST, PUT, PATCH, DELETE)
+  from a web page on another site is refused. No CORS header is sent unless
+  corsOrigin names one.
 
 SHARING (LAN access)
 
