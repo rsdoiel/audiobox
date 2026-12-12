@@ -224,7 +224,8 @@ func mdPageParams(w http.ResponseWriter, r *http.Request, item string) (val stri
 		{"startIndex", &start, int(^uint(0) >> 1), "a whole number from 1"},
 	} {
 		vals := params[p.name]
-		if len(vals) == 0 {
+		if len(vals) == 0 || (len(vals) == 1 && vals[0] == "") {
+			// absent, or an optional template parameter a client filled with nothing
 			continue
 		}
 		v, err := strconv.Atoi(vals[0])

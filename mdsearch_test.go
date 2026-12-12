@@ -416,3 +416,32 @@ func TestOpenSearchDescriptionRules(t *testing.T) {
 		t.Errorf("a cross-site POST got %d, want 403", resp.StatusCode)
 	}
 }
+
+// cmarkbrowser fills an optional template parameter with nothing, so a search
+// arrives as q=words&count=&startIndex=. An empty count or startIndex, given
+// once, means the same as leaving it out; more than one is still refused.
+func TestEmptyOptionalParametersMeanTheDefault(t *testing.T) {
+	s := newCrossSiteServer(t, "")
+	browseFixture(t, s.col)
+	for _, base := range []string{"/search", "/search.md"} {
+		_, want := getBody(t, s, base+"?q=Rock", map[string]string{"Accept": "text/markdown"})
+		for _, q := range []string{"&count=&startIndex=", "&count=", "&startIndex="} {
+			resp, got := getBody(t, s, base+"?q=Rock"+q, map[string]string{"Accept": "text/markdown"})
+			if resp.StatusCode != http.StatusOK {
+				t.Errorf("GET %s?q=Rock%s = %d, want 200", base, q, resp.StatusCode)
+			}
+			if got != want {
+				t.Errorf("GET %s?q=Rock%s differs from the page without them", base, q)
+			}
+		}
+	}
+	for _, p := range []string{"/search.md?q=Rock&count=&count=2", "/search.md?q=Rock&startIndex=&startIndex=1", "/search.md?q=&count="} {
+		if r, _ := getBody(t, s, p, nil); r.StatusCode != http.StatusBadRequest {
+			t.Errorf("GET %s = %d, want 400", p, r.StatusCode)
+		}
+	}
+	// the browse pages take them too
+	if r, _ := getBody(t, s, "/genres.md?count=&startIndex=", nil); r.StatusCode != http.StatusOK {
+		t.Errorf("GET /genres.md?count=&startIndex= = %d, want 200", r.StatusCode)
+	}
+}
