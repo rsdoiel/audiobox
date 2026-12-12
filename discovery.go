@@ -15,7 +15,7 @@ import (
  * Parameters:
  *   name  (string)   — the collection's name, untrusted
  *   host  (string)   — the Host the request was checked against
- *   pages ([]mdLink) — the pages, home first; each Path is the plain path
+ *   pages ([]mdLink) — the pages, home first; each Path is the address to list
  *
  * Returns:
  *   string — the OPML document, text from tags escaped for XML
@@ -39,11 +39,16 @@ func renderTOC(name, host string, pages []mdLink) string {
 }
 
 // handleTOC answers /.well-known/toc.opml: home and every page in
-// mdBrowsePages, at their plain paths, which answer Markdown to a client that
-// asks for it (audiobox/DR-0003).
+// mdBrowsePages. Home is the bare address, which answers Markdown to a client
+// that asks for it (audiobox/DR-0003). The others are at their .md addresses,
+// the form a client shows (Content-Location) and matches to step through the
+// outline: a plain path left cmarkbrowser's ] stuck on the first page.
 func (c *Collection) handleTOC() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		pages := append([]mdLink{{Title: "Home", Path: "/"}}, mdBrowsePages...)
+		pages := []mdLink{{Title: "Home", Path: "/"}}
+		for _, l := range mdBrowsePages {
+			pages = append(pages, mdLink{Title: l.Title, Path: l.Path + ".md"})
+		}
 		w.Header().Set("Content-Type", "text/x-opml; charset=utf-8")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		fmt.Fprint(w, renderTOC(c.cfg.Name, r.Host, pages))

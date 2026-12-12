@@ -81,9 +81,12 @@ func TestTOCListsOnlyPagesThatExist(t *testing.T) {
 	if d.Version != "2.0" {
 		t.Errorf("opml version = %q", d.Version)
 	}
+	// Home is the bare address; the others are their .md addresses, which is
+	// how the page is shown (Content-Location) and what a client matches to
+	// step through the outline with ] and [.
 	want := []string{"/"}
 	for _, l := range mdBrowsePages {
-		want = append(want, l.Path)
+		want = append(want, l.Path+".md")
 	}
 	if len(flat) != len(want) {
 		t.Fatalf("outline has %d entries, want %d (%v):\n%s", len(flat), len(want), want, body)
