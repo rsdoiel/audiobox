@@ -239,6 +239,8 @@ func (c *Collection) registerMarkdownRoutes(mux *http.ServeMux, logger *log.Logg
 	home := c.handleMDHome(logger)
 	mux.Handle("GET /{$}", c.mdWrap(negotiateRoot(home, player, "/index.md")))
 	mux.Handle("/index.md", c.mdWrap(readOnly(home)))
+	mux.Handle("/.well-known/toc.opml", c.mdWrap(readOnly(c.handleTOC())))
+	mux.Handle("/.well-known/bonbon.json", c.mdWrap(readOnly(handleBonbonJSON())))
 	for _, pg := range []struct {
 		name string
 		h    http.Handler

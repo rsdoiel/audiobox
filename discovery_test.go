@@ -1,0 +1,132 @@
+package audiobox
+
+import (
+	"encoding/json"
+	"encoding/xml"
+	"net/http"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// Phase 8: /.well-known/bonbon.json and /.well-known/toc.opml (audiobox/DR-0003
+// item 4). The outline lists only pages that exist, with absolute addresses
+// built from the Host the request was checked against.
+
+type tocOutline struct {
+	Text    string       `xml:"text,attr"`
+	URL     string       `xml:"url,attr"`
+	Outline []tocOutline `xml:"outline"`
+}
+
+type tocDoc struct {
+	XMLName xml.Name `xml:"opml"`
+	Version string   `xml:"version,attr"`
+	Title   string   `xml:"head>title"`
+	Body    struct {
+		Outline []tocOutline `xml:"outline"`
+	} `xml:"body"`
+}
+
+func parseTOC(t *testing.T, body string) (tocDoc, []tocOutline) {
+	t.Helper()
+	var d tocDoc
+	if err := xml.Unmarshal([]byte(body), &d); err != nil {
+		t.Fatalf("toc.opml does not parse: %v\n%s", err, body)
+	}
+	var flat []tocOutline
+	var walk func(o []tocOutline)
+	walk = func(o []tocOutline) {
+		for _, x := range o {
+			if x.URL != "" {
+				flat = append(flat, x)
+			}
+			walk(x.Outline)
+		}
+	}
+	walk(d.Body.Outline)
+	return d, flat
+}
+
+func TestBonbonJSONNamesTheSearch(t *testing.T) {
+	s := newCrossSiteServer(t, "")
+	resp, body := getBody(t, s, "/.well-known/bonbon.json", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		t.Errorf("Content-Type = %q", ct)
+	}
+	var got map[string]string
+	if err := json.Unmarshal([]byte(body), &got); err != nil {
+		t.Fatalf("not JSON: %v\n%s", err, body)
+	}
+	if len(got) != 1 || got["urlSearch"] != "/search?q=" {
+		t.Errorf("bonbon.json = %v, want only urlSearch /search?q=", got)
+	}
+}
+
+func TestTOCListsOnlyPagesThatExist(t *testing.T) {
+	s := newCrossSiteServer(t, "")
+	browseFixture(t, s.col)
+	host := "localhost:" + strconv.Itoa(s.port)
+	resp, body := getBody(t, s, "/.well-known/toc.opml", map[string]string{"Host": host})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/x-opml") && !strings.HasPrefix(ct, "text/xml") && !strings.HasPrefix(ct, "application/xml") {
+		t.Errorf("Content-Type = %q", ct)
+	}
+	d, flat := parseTOC(t, body)
+	if d.Version != "2.0" {
+		t.Errorf("opml version = %q", d.Version)
+	}
+	want := []string{"/index.md"}
+	for _, l := range mdBrowsePages {
+		want = append(want, l.Path+".md")
+	}
+	if len(flat) != len(want) {
+		t.Fatalf("outline has %d entries, want %d (%v):\n%s", len(flat), len(want), want, body)
+	}
+	for i, o := range flat {
+		if o.URL != "http://"+host+want[i] {
+			t.Errorf("entry %d url = %q, want http://%s%s", i, o.URL, host, want[i])
+		}
+		if o.Text == "" {
+			t.Errorf("entry %d has no text", i)
+		}
+		path := strings.TrimPrefix(o.URL, "http://"+host)
+		r, _ := getBody(t, s, path, nil)
+		if r.StatusCode != http.StatusOK || !strings.HasPrefix(r.Header.Get("Content-Type"), "text/markdown") {
+			t.Errorf("outline lists %s, which answers %d %q", path, r.StatusCode, r.Header.Get("Content-Type"))
+		}
+	}
+}
+
+func TestTOCFollowsTheHostAndRefusesAForeignOne(t *testing.T) {
+	s := newCrossSiteServer(t, "")
+	_, body := getBody(t, s, "/.well-known/toc.opml", map[string]string{"Host": "127.0.0.1:" + strconv.Itoa(s.port)})
+	if !strings.Contains(body, `url="http://127.0.0.1:`+strconv.Itoa(s.port)+`/index.md"`) {
+		t.Errorf("outline does not use the request's Host:\n%s", body)
+	}
+	for _, p := range []string{"/.well-known/toc.opml", "/.well-known/bonbon.json"} {
+		if r := s.do(t, "GET", p, map[string]string{"Host": "evil.example:" + strconv.Itoa(s.port)}); r.StatusCode != http.StatusForbidden {
+			t.Errorf("GET %s with a foreign Host = %d, want 403", p, r.StatusCode)
+		}
+		if h := corsHeaders(s.do(t, "GET", p, map[string]string{"Origin": "https://evil.example"})); len(h) > 0 {
+			t.Errorf("GET %s: CORS headers %v", p, h)
+		}
+		if r := s.do(t, "POST", p, nil); r.StatusCode != http.StatusMethodNotAllowed {
+			t.Errorf("POST %s = %d, want 405", p, r.StatusCode)
+		}
+	}
+}
+
+func TestTOCTitleIsInertForAHostileName(t *testing.T) {
+	s := newCrossSiteServer(t, "")
+	s.col.cfg.Name = `x"><evil/> & </title>`
+	_, body := getBody(t, s, "/.well-known/toc.opml", nil)
+	if _, _ = parseTOC(t, body); strings.Contains(body, "<evil/>") {
+		t.Errorf("name was not escaped:\n%s", body)
+	}
+}
