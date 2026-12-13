@@ -1,10 +1,14 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
+	"io/fs"
 	"log"
 	"net"
 	"os"
@@ -352,89 +356,143 @@ var helpTopics = map[string]string{
 // --------------------------------------------------------------------------
 
 func main() {
-	showHelp := flag.Bool("help", false, "display help")
-	flag.BoolVar(showHelp, "h", false, "display help")
-	showLicense := flag.Bool("license", false, "display license")
-	flag.BoolVar(showLicense, "l", false, "display license")
-	showVersion := flag.Bool("version", false, "display version")
-	flag.BoolVar(showVersion, "v", false, "display version")
-	fmtStr := flag.String("fmt", string(FormatText), "output format: text, json, yaml, xml")
-	flag.Parse()
+	os.Exit(run(os.Args[1:]))
+}
 
+/** run is audiobox as a function of its command line: it parses the options,
+ * runs the action and returns the process exit status (workspace DR-0003).
+ * Every failure is returned by the action as a classed error and reported once,
+ * here, by reportError.
+ *
+ * Parameters:
+ *   args ([]string) — the command line without the program name.
+ *
+ * Returns:
+ *   int — the exit status.
+ *
+ * Example:
+ *   os.Exit(run(os.Args[1:]))
+ */
+func run(args []string) int {
 	appName := os.Args[0]
+	flags := flag.NewFlagSet(appName, flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	showHelp := flags.Bool("help", false, "display help")
+	flags.BoolVar(showHelp, "h", false, "display help")
+	showLicense := flags.Bool("license", false, "display license")
+	flags.BoolVar(showLicense, "l", false, "display license")
+	showVersion := flags.Bool("version", false, "display version")
+	flags.BoolVar(showVersion, "v", false, "display version")
+	fmtStr := flags.String("fmt", string(FormatText), "output format: text, json, yaml, xml")
+	// If the options do not parse the mode is unknown: plain text, exit 2.
+	if err := flags.Parse(args); err != nil {
+		return reportError(os.Stdout, os.Stderr, false, usagef("%v", err))
+	}
 
 	if *showHelp {
 		fmt.Println(audiobox.FmtHelp(helpGeneral, appName, audiobox.Version, audiobox.ReleaseDate, audiobox.ReleaseHash))
-		os.Exit(0)
+		return 0
 	}
 	if *showLicense {
 		fmt.Print(audiobox.LicenseText)
-		os.Exit(0)
+		return 0
 	}
 	if *showVersion {
 		fmt.Println(audiobox.FmtHelp("{app_name} {version} (released {release_date}, commit {release_hash})",
 			appName, audiobox.Version, audiobox.ReleaseDate, audiobox.ReleaseHash))
-		os.Exit(0)
+		return 0
 	}
 
-	format := parseFormat(*fmtStr)
+	format, err := parseFormat(*fmtStr)
+	if err != nil {
+		return reportError(os.Stdout, os.Stderr, false, err)
+	}
+	err = dispatch(appName, flags.Args(), format)
+	return reportError(os.Stdout, os.Stderr, format == FormatJSON, err)
+}
 
+// dispatch runs the action named by the first of args and returns its error.
+func dispatch(appName string, args []string, format OutputFormat) error {
 	// No-argument default: start the web server.
-	if flag.NArg() < 1 {
+	if len(args) < 1 {
 		col, err := loadOrInit()
 		if err != nil {
-			log.Fatalf("error opening collection: %v", err)
+			return fmt.Errorf("opening collection: %w", err)
 		}
 		defer col.Close()
-		handleServer(col)
-		return
+		return handleServer(col)
 	}
 
-	action := strings.ToLower(flag.Arg(0))
-	args := flag.Args()[1:]
+	action := strings.ToLower(args[0])
+	args = args[1:]
 
 	switch action {
 	case "init":
-		handleInit(args)
+		return handleInit(args)
 	case "help":
-		handleHelp(appName, args)
+		return handleHelp(appName, args)
 	case "server":
 		// server auto-inits on first run just like the no-arg default.
 		col, err := loadOrInit()
 		if err != nil {
-			log.Fatalf("error opening collection: %v", err)
+			return fmt.Errorf("opening collection: %w", err)
 		}
 		defer col.Close()
 		if len(args) > 0 && strings.ToLower(args[0]) == "share" {
-			handleServerShare(col, args[1:])
-		} else {
-			handleServer(col)
+			return handleServerShare(col, args[1:])
 		}
+		return handleServer(col)
 	case "scan", "sweep", "list", "search", "show", "delete":
+		// A command line that is wrong is refused before the collection is
+		// opened: nothing is attempted (usage, exit 2).
+		if err := checkArgs(action, args); err != nil {
+			return err
+		}
 		col, err := audiobox.LoadAudiobox()
 		if err != nil {
-			log.Fatalf("error opening collection: %v", err)
+			return fmt.Errorf("opening collection: %w", err)
 		}
 		defer col.Close()
 		switch action {
 		case "scan":
-			handleScan(col)
+			return handleScan(col)
 		case "sweep":
-			handleSweep(col)
+			return handleSweep(col)
 		case "list":
-			handleList(col, args, format)
+			return handleList(col, args, format)
 		case "search":
-			handleSearch(col, args, format)
+			return handleSearch(col, args, format)
 		case "show":
-			handleShow(col, args, format)
-		case "delete":
-			handleDelete(col, args)
+			return handleShow(col, args, format)
+		default:
+			return handleDelete(col, args)
 		}
-	default:
-		fmt.Fprintf(os.Stderr, "unknown action %q\n", action)
-		fmt.Println(audiobox.FmtHelp(helpGeneral, appName, audiobox.Version, audiobox.ReleaseDate, audiobox.ReleaseHash))
-		os.Exit(1)
 	}
+	return usagef("unknown action %q (run %q for the list)", action, appName+" help")
+}
+
+// checkArgs returns a usage error when action's arguments are missing or not
+// in the closed vocabulary, before anything is opened.
+func checkArgs(action string, args []string) error {
+	switch action {
+	case "list":
+		if len(args) > 0 {
+			switch strings.ToLower(args[0]) {
+			case "albums", "artists", "titles":
+			default:
+				return usagef("unknown list category %q: use albums, artists, or titles", args[0])
+			}
+		}
+	case "search":
+		if len(args) < 1 {
+			return usagef("search requires a QUERY argument")
+		}
+	case "show", "delete":
+		if len(args) < 1 {
+			return usagef("%s requires an ID argument", action)
+		}
+	}
+	return nil
 }
 
 // --------------------------------------------------------------------------
@@ -451,7 +509,12 @@ func loadOrInit() (*audiobox.Collection, error) {
 	if err == nil {
 		return col, nil
 	}
-	// Config or directory missing — auto-init and try again.
+	// Only a missing config or directory is a reason to initialise. A config
+	// that is wrong, a database that is not one, or a file the OS refuses is
+	// reported as it is, not papered over by a second try.
+	if !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
 	col, err = audiobox.InitAudiobox()
 	if err != nil {
 		return nil, fmt.Errorf("auto-init failed: %w", err)
@@ -463,49 +526,52 @@ func loadOrInit() (*audiobox.Collection, error) {
 // Action handlers
 // --------------------------------------------------------------------------
 
-func handleHelp(appName string, args []string) {
+func handleHelp(appName string, args []string) error {
 	if len(args) == 0 {
 		fmt.Println(audiobox.FmtHelp(helpGeneral, appName, audiobox.Version, audiobox.ReleaseDate, audiobox.ReleaseHash))
-		return
+		return nil
 	}
 	topic := strings.ToLower(args[0])
 	text, ok := helpTopics[topic]
 	if !ok {
-		fmt.Fprintf(os.Stderr, "no help available for %q\n", topic)
-		os.Exit(1)
+		return usagef("no help available for %q", topic)
 	}
 	fmt.Println(audiobox.FmtHelp(text, appName, audiobox.Version, audiobox.ReleaseDate, audiobox.ReleaseHash))
+	return nil
 }
 
-func handleInit(args []string) {
+func handleInit(args []string) error {
 	col, err := audiobox.InitAudiobox()
 	if err != nil {
-		log.Fatalf("error initialising audiobox: %v", err)
+		return fmt.Errorf("initialising audiobox: %w", err)
 	}
 	defer col.Close()
 
 	cfg := col.Config()
 	fmt.Printf("Initialised audiobox\n  config:   %s\n  database: %s\n  audioDir: %s\n",
 		col.ConfigPath(), cfg.Database, cfg.AudioDir)
+	return nil
 }
 
-func handleScan(col *audiobox.Collection) {
+func handleScan(col *audiobox.Collection) error {
 	fmt.Print("Scanning…\n")
 	if err := col.ScanDirectories(); err != nil {
-		log.Fatalf("scan failed: %v", err)
+		return fmt.Errorf("scan failed: %w", err)
 	}
 	fmt.Print("Scan complete.\n")
+	return nil
 }
 
-func handleSweep(col *audiobox.Collection) {
+func handleSweep(col *audiobox.Collection) error {
 	n, err := col.Sweep()
 	if err != nil {
-		log.Fatalf("sweep failed: %v", err)
+		return fmt.Errorf("sweep failed: %w", err)
 	}
 	fmt.Printf("Sweep complete: %d stale record(s) removed.\n", n)
+	return nil
 }
 
-func handleList(col *audiobox.Collection, args []string, format OutputFormat) {
+func handleList(col *audiobox.Collection, args []string, format OutputFormat) error {
 	category := "albums"
 	if len(args) > 0 {
 		category = strings.ToLower(args[0])
@@ -516,7 +582,7 @@ func handleList(col *audiobox.Collection, args []string, format OutputFormat) {
 	if category == "albums" {
 		albums, err := col.GetAlbumEntries()
 		if err != nil {
-			log.Fatalf("error listing albums: %v", err)
+			return fmt.Errorf("listing albums: %w", err)
 		}
 		switch format {
 		case FormatText:
@@ -548,7 +614,7 @@ func handleList(col *audiobox.Collection, args []string, format OutputFormat) {
 			data, _ := xml.MarshalIndent(List{Items: xmlItems}, "", "  ")
 			fmt.Println(xml.Header + string(data))
 		}
-		return
+		return nil
 	}
 
 	var items []string
@@ -559,11 +625,10 @@ func handleList(col *audiobox.Collection, args []string, format OutputFormat) {
 	case "titles":
 		items, err = col.GetTitles()
 	default:
-		fmt.Fprintf(os.Stderr, "unknown list category %q — use albums, artists, or titles\n", category)
-		os.Exit(1)
+		return usagef("unknown list category %q: use albums, artists, or titles", category)
 	}
 	if err != nil {
-		log.Fatalf("error listing %s: %v", category, err)
+		return fmt.Errorf("listing %s: %w", category, err)
 	}
 
 	switch format {
@@ -586,38 +651,43 @@ func handleList(col *audiobox.Collection, args []string, format OutputFormat) {
 		data, _ := xml.MarshalIndent(List{Items: items}, "", "  ")
 		fmt.Println(xml.Header + string(data))
 	}
+	return nil
 }
 
-func handleSearch(col *audiobox.Collection, args []string, format OutputFormat) {
+func handleSearch(col *audiobox.Collection, args []string, format OutputFormat) error {
 	if len(args) < 1 {
-		fmt.Fprintln(os.Stderr, "error: search requires a QUERY argument")
-		os.Exit(1)
+		return usagef("search requires a QUERY argument")
 	}
 	query := strings.Join(args, " ")
 	results, err := col.SearchAudioFiles(query)
 	if err != nil {
-		log.Fatalf("search failed: %v", err)
+		return fmt.Errorf("search failed: %w", err)
 	}
+	// An empty query result is a negative answer (exit 1); an empty listing is
+	// not (workspace DR-0003).
 	if len(results) == 0 {
-		fmt.Println("No results found.")
-		return
+		return negativef("no results found for %q", query)
 	}
 	printAudioInfoList(results, format)
+	return nil
 }
 
-func handleShow(col *audiobox.Collection, args []string, format OutputFormat) {
+func handleShow(col *audiobox.Collection, args []string, format OutputFormat) error {
 	if len(args) < 1 {
-		fmt.Fprintln(os.Stderr, "error: show requires an ID argument")
-		os.Exit(1)
+		return usagef("show requires an ID argument")
 	}
 	info, err := col.Read(args[0])
+	if errors.Is(err, sql.ErrNoRows) {
+		return negativef("no record with id %s", args[0])
+	}
 	if err != nil {
-		log.Fatalf("error reading record: %v", err)
+		return fmt.Errorf("reading record: %w", err)
 	}
 	printAudioInfoList([]audiobox.AudioInfo{info}, format)
+	return nil
 }
 
-func handleServer(col *audiobox.Collection) {
+func handleServer(col *audiobox.Collection) error {
 	logger := log.New(os.Stderr, "", log.LstdFlags)
 	cfg := col.Config()
 	port := cfg.Port
@@ -626,7 +696,7 @@ func handleServer(col *audiobox.Collection) {
 	}
 	url := fmt.Sprintf("http://127.0.0.1:%d", port)
 	if openRunningServer(port, url, logger) {
-		return
+		return nil
 	}
 	go func() {
 		time.Sleep(500 * time.Millisecond)
@@ -635,8 +705,9 @@ func handleServer(col *audiobox.Collection) {
 		}
 	}()
 	if err := col.Serve(logger); err != nil {
-		log.Fatalf("server error: %v", err)
+		return fmt.Errorf("server: %w", err)
 	}
+	return nil
 }
 
 // openRunningServer handles a launch while audiobox is already running (a
@@ -654,32 +725,37 @@ func openRunningServer(port int, url string, logger *log.Logger) bool {
 	return true
 }
 
-func handleServerShare(col *audiobox.Collection, args []string) {
+func handleServerShare(col *audiobox.Collection, args []string) error {
 	logger := log.New(os.Stderr, "", log.LstdFlags)
 	cfg := col.Config()
 	port := cfg.Port
 	if port == 0 {
 		port = 8010
 	}
-	if openRunningServer(port, fmt.Sprintf("http://127.0.0.1:%d", port), logger) {
-		logger.Printf("sharing was not changed; use the Share button in the player")
-		return
-	}
 
+	// The command line is checked before anything is attempted, so a wrong
+	// address is a usage error whether or not a server is already running.
 	var shareAddr string
 	if len(args) > 0 {
 		shareAddr = args[0]
 		ip := net.ParseIP(shareAddr)
 		if ip == nil || ip.To4() == nil {
-			log.Fatalf("invalid IPv4 address: %q", shareAddr)
-		}
-		if err := col.SetShareAddress(shareAddr); err != nil {
-			log.Fatalf("error saving share address: %v", err)
+			return usagef("invalid IPv4 address: %q", shareAddr)
 		}
 	} else {
 		shareAddr = cfg.ShareAddress
 		if shareAddr == "" {
-			log.Fatalf("no share address configured; run: %s server share IP_ADDRESS", os.Args[0])
+			return usagef("no share address configured; run: %s server share IP_ADDRESS", os.Args[0])
+		}
+	}
+
+	if openRunningServer(port, fmt.Sprintf("http://127.0.0.1:%d", port), logger) {
+		logger.Printf("sharing was not changed; use the Share button in the player")
+		return nil
+	}
+	if len(args) > 0 {
+		if err := col.SetShareAddress(shareAddr); err != nil {
+			return fmt.Errorf("saving share address: %w", err)
 		}
 	}
 
@@ -692,19 +768,27 @@ func handleServerShare(col *audiobox.Collection, args []string) {
 		}
 	}()
 	if err := col.Serve(logger); err != nil {
-		log.Fatalf("server error: %v", err)
+		return fmt.Errorf("server: %w", err)
 	}
+	return nil
 }
 
-func handleDelete(col *audiobox.Collection, args []string) {
+func handleDelete(col *audiobox.Collection, args []string) error {
 	if len(args) < 1 {
-		fmt.Fprintln(os.Stderr, "error: delete requires an ID argument")
-		os.Exit(1)
+		return usagef("delete requires an ID argument")
+	}
+	// Delete of an id nothing carries removes nothing and succeeds in the
+	// library; the command line says "no such item", which is a negative answer.
+	if _, err := col.Read(args[0]); errors.Is(err, sql.ErrNoRows) {
+		return negativef("no record with id %s", args[0])
+	} else if err != nil {
+		return fmt.Errorf("deleting record: %w", err)
 	}
 	if err := col.Delete(args[0]); err != nil {
-		log.Fatalf("error deleting record: %v", err)
+		return fmt.Errorf("deleting record: %w", err)
 	}
 	fmt.Printf("Deleted %s\n", args[0])
+	return nil
 }
 
 // openBrowser opens url in the operating system's default web browser.
@@ -726,17 +810,18 @@ func openBrowser(url string) error {
 // Output helpers
 // --------------------------------------------------------------------------
 
-func parseFormat(s string) OutputFormat {
+func parseFormat(s string) (OutputFormat, error) {
 	switch strings.ToLower(s) {
+	case "text":
+		return FormatText, nil
 	case "json":
-		return FormatJSON
+		return FormatJSON, nil
 	case "yaml":
-		return FormatYAML
+		return FormatYAML, nil
 	case "xml":
-		return FormatXML
-	default:
-		return FormatText
+		return FormatXML, nil
 	}
+	return FormatText, usagef("unknown -fmt value %q: use text, json, yaml or xml", s)
 }
 
 // xmlAudioInfo is a flat XML-serialisable projection of AudioInfo.

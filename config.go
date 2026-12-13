@@ -91,10 +91,33 @@ func LoadConfig(yamlPath string) (CollectionConfig, error) {
 	}
 	var cfg CollectionConfig
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
-		return CollectionConfig{}, fmt.Errorf("parsing config %s: %w", yamlPath, err)
+		return CollectionConfig{}, &ConfigError{Path: yamlPath, Err: err}
 	}
 	return cfg, nil
 }
+
+/** ConfigError reports a configuration file that is present but cannot be
+ * parsed. Its message reads "parsing config PATH: CAUSE"; Unwrap returns the
+ * cause, and a caller finds the kind of failure with errors.As.
+ *
+ * Fields:
+ *   Path (string) — the configuration file.
+ *   Err  (error)  — the parser's error.
+ *
+ * Example:
+ *   var ce *audiobox.ConfigError
+ *   if errors.As(err, &ce) { fmt.Println(ce.Path) }
+ */
+type ConfigError struct {
+	Path string
+	Err  error
+}
+
+// Error returns "parsing config PATH: CAUSE".
+func (e *ConfigError) Error() string { return fmt.Sprintf("parsing config %s: %v", e.Path, e.Err) }
+
+// Unwrap returns the parser's error.
+func (e *ConfigError) Unwrap() error { return e.Err }
 
 /** SaveConfig writes a CollectionConfig to a YAML file on disk, creating or overwriting it.
  *
