@@ -1,11 +1,11 @@
 
-./bin/audiobox(1) — audio collection metadata manager
+audiobox(1) — audio collection metadata manager
 
 SYNOPSIS
 
-  ./bin/audiobox [OPTIONS] [ACTION [PARAMETERS]]
+  audiobox [OPTIONS] [ACTION [PARAMETERS]]
 
-  Running ./bin/audiobox with no arguments starts the web service and opens the
+  Running audiobox with no arguments starts the web service and opens the
   collection in the default browser.
 
 OPTIONS
@@ -26,7 +26,7 @@ ACTIONS
 
   (default)
     Start the web service and open the collection in the default browser.
-    Equivalent to running "./bin/audiobox server".
+    Equivalent to running "audiobox server".
 
   init
     Initialise (or upgrade) the standard ~/Audio audiobox installation.
@@ -49,37 +49,37 @@ ACTIONS
 
   playlist list|show|save|delete|export|import
     Work with saved playlists, including OPML export and import; see
-    "./bin/audiobox help playlist".
+    "audiobox help playlist".
 
   podcast list|add|sync|get|mark|delete|migrate|sweep
     Subscribe to podcasts, sync feeds and manage episodes; see
-    "./bin/audiobox help podcast".
+    "audiobox help podcast".
 
   server
     Start a localhost web server and open the default browser. The same server
     answers a Markdown browser (BonBon, cmarkbrowser) with Markdown pages and
-    playlists; see "./bin/audiobox help server" and GET /api/help.
+    playlists; see "audiobox help server" and GET /api/help.
 
   sweep
     Remove database records whose audio files are no longer present on disk.
 
-  help [ACTION]
-    Display detailed help for an action.
+  help [TOPIC]
+    Display detailed help for a topic. "audiobox help index" lists the topics.
 
 EXAMPLES
 
-  ./bin/audiobox
-  ./bin/audiobox init
-  ./bin/audiobox scan
-  ./bin/audiobox sweep
-  ./bin/audiobox list artists
-  ./bin/audiobox search "Bach"
-  ./bin/audiobox show 550e8400-e29b-41d4-a716-446655440000
-  ./bin/audiobox delete 550e8400-e29b-41d4-a716-446655440000
+  audiobox
+  audiobox init
+  audiobox scan
+  audiobox sweep
+  audiobox list artists
+  audiobox search "Bach"
+  audiobox show 550e8400-e29b-41d4-a716-446655440000
+  audiobox delete 550e8400-e29b-41d4-a716-446655440000
 
 EXIT STATUS
 
-  ./bin/audiobox follows the workspace exit-code convention: 0 and 1 answer the
+  audiobox follows the workspace exit-code convention: 0 and 1 answer the
   question that was asked, 2 says the command line was wrong, and the numbers
   above that say what went wrong, so a script can tell them apart.
 
@@ -96,7 +96,7 @@ EXIT STATUS
   65  data           the database is not a database, or is corrupt; a file
                      given to playlist import is not OPML
   66  no_input       the collection's audio.yaml, or a file named on the
-                     command line, is missing; run "./bin/audiobox init"
+                     command line, is missing; run "audiobox init"
   69  unavailable    the server could not listen for connections, or a
                      podcast feed or episode could not be fetched
   70  internal       a bug, or an error nothing classified
@@ -113,5 +113,5 @@ EXIT STATUS
 
 SEE ALSO
 
-  ./bin/audiobox(1) man page, https://github.com/rsdoiel/audiobox
+  audiobox(1) man page, https://github.com/rsdoiel/audiobox
 

@@ -18,7 +18,13 @@ MAN_PAGES_1 = $(shell ls -1 *.1.md | sed -E 's/.1.md/.1/g')
 
 MAN_PAGES_3 = $(shell ls -1 *.3.md | sed -E 's/.3.md/.3/g')
 
-MAN_PAGES_7 = $(shell ls -1 *.7.md | sed -E 's/.7.md/.7/g')
+# TOPICS names the help topics, as `audiobox help index` lists them (a test
+# checks this). Each is written to audiobox-TOPIC.7.md by `make build`. The
+# list is named, not globbed, so a missing page fails `make man` instead of
+# dropping the page.
+TOPICS = init scan sweep list search show delete playlist podcast server
+
+MAN_PAGES_7 = $(foreach p,$(PROGRAMS),$(addprefix $(p)-,$(addsuffix .7,$(TOPICS))))
 
 HTML_PAGES = $(shell find . -type f | grep -E '.html$')
 
@@ -67,7 +73,7 @@ version.go: .FORCE
 hash: .FORCE
 	git log --pretty=format:'%h' -n 1
 
-man: $(MAN_PAGES_1) # $(MAN_PAGES_3) $(MAN_PAGES_7)
+man: $(MAN_PAGES_1) $(MAN_PAGES_7) # $(MAN_PAGES_3)
 
 $(MAN_PAGES_1): .FORCE
 	mkdir -p man/man1
@@ -85,6 +91,7 @@ $(PROGRAMS): $(PACKAGE) htdocs/module/audiobox.js
 	@mkdir -p bin
 	go build -o "bin/$@$(EXT)" cmd/$@/*.go
 	@./bin/$@ -help >$@.1.md
+	@for topic in $(TOPICS); do ./bin/$@ help $$topic >$@-$$topic.7.md; done
 
 $(MAN_PAGES): .FORCE
 	mkdir -p man/man1

@@ -13,6 +13,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -101,8 +102,8 @@ ACTIONS
   sweep
     Remove database records whose audio files are no longer present on disk.
 
-  help [ACTION]
-    Display detailed help for an action.
+  help [TOPIC]
+    Display detailed help for a topic. "{app_name} help index" lists the topics.
 
 EXAMPLES
 
@@ -529,7 +530,7 @@ func main() {
  *   os.Exit(run(os.Args[1:]))
  */
 func run(args []string) int {
-	appName := os.Args[0]
+	appName := programName()
 	flags := flag.NewFlagSet(appName, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	showHelp := flags.Bool("help", false, "display help")
@@ -695,9 +696,13 @@ func handleHelp(appName string, args []string) error {
 		return nil
 	}
 	topic := strings.ToLower(args[0])
+	if topic == "index" || topic == "topics" {
+		fmt.Print(topicIndex())
+		return nil
+	}
 	text, ok := helpTopics[topic]
 	if !ok {
-		return usagef("no help available for %q", topic)
+		return usagef("no help available for %q (%s help index lists the topics)", topic, toolName)
 	}
 	fmt.Println(audiobox.FmtHelp(text, appName, audiobox.Version, audiobox.ReleaseDate, audiobox.ReleaseHash))
 	return nil
@@ -952,7 +957,7 @@ func handleServerShare(col *audiobox.Collection, args []string) error {
 	} else {
 		shareAddr = cfg.ShareAddress
 		if shareAddr == "" {
-			return usagef("no share address configured; run: %s server share IP_ADDRESS", os.Args[0])
+			return usagef("no share address configured; run: %s server share IP_ADDRESS", programName())
 		}
 	}
 
@@ -1101,4 +1106,49 @@ func printAudioInfoList(items []audiobox.AudioInfo, format OutputFormat) {
 		data, _ := xml.MarshalIndent(Results{Count: len(items), Items: xmlItems}, "", "  ")
 		fmt.Println(xml.Header + string(data))
 	}
+}
+
+// helpTopic is one entry of the help index: a topic name and what it covers.
+type helpTopic struct {
+	name, desc string
+}
+
+// topicList is the help index, in the order it is printed and its man pages
+// are built. Every key of helpTopics is listed here (a test checks), and the
+// Makefile's TOPICS names the same (a test checks that too).
+var topicList = []helpTopic{
+	{"init", "create the ~/Audio collection"},
+	{"scan", "ingest the audio files found under ~/Audio"},
+	{"sweep", "remove records whose files are gone"},
+	{"list", "list albums, artists, titles, genres or folders"},
+	{"search", "search the collection"},
+	{"show", "show one record"},
+	{"delete", "remove one record"},
+	{"playlist", "saved playlists, OPML export and import"},
+	{"podcast", "subscriptions, episodes and downloads"},
+	{"server", "start the web server, and share it on the network"},
+}
+
+/** topicIndex returns the help index: one line per topic, the name padded to a
+ * column and then what it covers.
+ *
+ * Returns:
+ *   string — the index, ending in a newline.
+ *
+ * Example:
+ *   fmt.Print(topicIndex()) // "init      create the ~/Audio collection\n..."
+ */
+func topicIndex() string {
+	var b strings.Builder
+	for _, t := range topicList {
+		fmt.Fprintf(&b, "%-10s %s\n", t.name, t.desc)
+	}
+	return b.String()
+}
+
+// programName is the name the program is run as, without its directory or a
+// Windows .exe, so help and the man pages made from it read the same wherever
+// the binary sits.
+func programName() string {
+	return strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe")
 }

@@ -24,6 +24,7 @@ This software is for Lourdes.
 - The web player bundle is committed, so `go install` works
 - Exit status follows the workspace convention: 0 success, 1 nothing found or no such record, 2 a wrong command line, then 65, 66, 69, 70, 74, 75, 77 and 78 for what went wrong (see EXIT STATUS in the man page). A search with no results and a delete of a missing ID now exit 1, an unknown -fmt value exits 2, and errors are one line starting "audiobox:". With -fmt json a failure is also written to standard output as {"error", "class", "code"}.
 - New command-line verbs for what the web player does: `list genres` and `list folders`; `playlist list|show|save|delete|export|import` (OPML); `podcast list|add|sync|get|mark|delete|migrate|sweep`. They return the same exit classes as the other verbs, and a feed or episode that cannot be fetched is exit 69.
+- Help: `audiobox help index` lists the help topics, and each topic has its own man page (`audiobox-TOPIC.7`, built by `make man`). Help and the man pages now name the program `audiobox` rather than the path it was run by.
 
 
 ### Authors

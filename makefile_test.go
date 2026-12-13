@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -66,5 +67,58 @@ func TestCheckCommitted(t *testing.T) {
 	must(work, "git", "push", "-q", "origin", "main")
 	if err := check(); err != nil {
 		t.Errorf("pushed again: want pass, got %v", err)
+	}
+}
+
+// helpTopicNames returns the topic names `audiobox help index` prints.
+func helpTopicNames(t *testing.T) []string {
+	t.Helper()
+	out, err := exec.Command("go", "run", "./cmd/audiobox", "help", "index").Output()
+	if err != nil {
+		t.Fatalf("audiobox help index: %v", err)
+	}
+	var names []string
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if f := strings.Fields(line); len(f) > 0 {
+			names = append(names, f[0])
+		}
+	}
+	return names
+}
+
+/** TestMakefileTopicsMatchHelpIndex keeps the TOPICS list the build uses in
+ * step with `audiobox help index`, and the checked-in audiobox-TOPIC.7.md
+ * pages in step with `audiobox help TOPIC`: a topic cannot be added to one
+ * without the other, and a page cannot go stale.
+ */
+func TestMakefileTopicsMatchHelpIndex(t *testing.T) {
+	mk, err := os.ReadFile("Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var topics string
+	for _, line := range strings.Split(string(mk), "\n") {
+		if strings.HasPrefix(line, "TOPICS =") {
+			topics = strings.TrimSpace(strings.TrimPrefix(line, "TOPICS ="))
+		}
+	}
+	names := helpTopicNames(t)
+	if got := strings.Join(names, " "); got != topics {
+		t.Fatalf("Makefile TOPICS = %q, help index = %q", topics, got)
+	}
+	for _, name := range names {
+		want, err := exec.Command("go", "run", "./cmd/audiobox", "help", name).Output()
+		if err != nil {
+			t.Fatalf("audiobox help %s: %v", name, err)
+		}
+		page := "audiobox-" + name + ".7.md"
+		have, err := os.ReadFile(page)
+		if err != nil {
+			t.Errorf("%s is missing (run make build): %v", page, err)
+			continue
+		}
+		if string(have) != string(want) {
+			t.Errorf("%s is stale; run make build", page)
+		}
 	}
 }
