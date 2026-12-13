@@ -38,6 +38,7 @@ About this software
 - Removed the terminal player and its beep/termlib dependencies; ffmpeg is no longer required
 - A-Z jump bar fix: prefers the filed-under row and scrolls by panel rectangle
 - The web player bundle is committed, so `go install` works
+- Exit status follows the workspace convention: 0 success, 1 nothing found or no such record, 2 a wrong command line, then 65, 66, 69, 70, 74, 75, 77 and 78 for what went wrong (see EXIT STATUS in the man page). A search with no results and a delete of a missing ID now exit 1, an unknown -fmt value exits 2, and errors are one line starting "audiobox:". With -fmt json a failure is also written to standard output as {"error", "class", "code"}.
 
 ## Authors
 

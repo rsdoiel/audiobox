@@ -68,6 +68,33 @@ EXAMPLES
   ./bin/audiobox show 550e8400-e29b-41d4-a716-446655440000
   ./bin/audiobox delete 550e8400-e29b-41d4-a716-446655440000
 
+EXIT STATUS
+
+  ./bin/audiobox follows the workspace exit-code convention: 0 and 1 answer the
+  question that was asked, 2 says the command line was wrong, and the numbers
+  above that say what went wrong, so a script can tell them apart.
+
+  0   ok             success; a listing that matches nothing is still success
+  1   negative       the command ran and the answer is no: a search found
+                     nothing, or no record has the ID given to show or delete
+  2   usage          the command line is wrong and nothing was attempted: an
+                     unknown option, action, help topic, list category or -fmt
+                     value, a missing QUERY or ID, a bad share address
+  65  data           the database is not a database, or is corrupt
+  66  no_input       the collection's audio.yaml is missing; run "./bin/audiobox init"
+  69  unavailable    the server could not listen for connections
+  70  internal       a bug, or an error nothing classified
+  74  io             a read or write failed part way
+  75  temp_fail      the database is locked by another process; try again
+  77  no_permission  the operating system refused access
+  78  config         audio.yaml is present but cannot be parsed
+
+  An error is written to standard error as one line starting with
+  "audiobox:". With -fmt json, standard output is always valid JSON, and a
+  failure is also written there as an object, for example
+  {"error": "no record with id x", "class": "negative", "code": 1}. A warning is
+  plain text on standard error only.
+
 SEE ALSO
 
   ./bin/audiobox(1) man page, https://github.com/rsdoiel/audiobox
