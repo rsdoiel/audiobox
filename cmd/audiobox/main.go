@@ -89,6 +89,10 @@ ACTIONS
     Work with saved playlists, including OPML export and import; see
     "{app_name} help playlist".
 
+  podcast list|add|sync|get|mark|delete|migrate|sweep
+    Subscribe to podcasts, sync feeds and manage episodes; see
+    "{app_name} help podcast".
+
   server
     Start a localhost web server and open the default browser. The same server
     answers a Markdown browser (BonBon, cmarkbrowser) with Markdown pages and
@@ -119,13 +123,20 @@ EXIT STATUS
 
   0   ok             success; a listing that matches nothing is still success
   1   negative       the command ran and the answer is no: a search found
-                     nothing, or no record has the ID given to show or delete
+                     nothing, or no record, playlist, track, podcast show or
+                     episode has the name or ID given; an episode that was
+                     never downloaded cannot be migrated
   2   usage          the command line is wrong and nothing was attempted: an
-                     unknown option, action, help topic, list category or -fmt
-                     value, a missing QUERY or ID, a bad share address
-  65  data           the database is not a database, or is corrupt
-  66  no_input       the collection's audio.yaml is missing; run "{app_name} init"
-  69  unavailable    the server could not listen for connections
+                     unknown option, action, subcommand, help topic, list
+                     category or -fmt value, a missing, surplus or blank
+                     argument, a bad share address, a destination outside
+                     ~/Audio
+  65  data           the database is not a database, or is corrupt; a file
+                     given to playlist import is not OPML
+  66  no_input       the collection's audio.yaml, or a file named on the
+                     command line, is missing; run "{app_name} init"
+  69  unavailable    the server could not listen for connections, or a
+                     podcast feed or episode could not be fetched
   70  internal       a bug, or an error nothing classified
   74  io             a read or write failed part way
   75  temp_fail      the database is locked by another process; try again
@@ -421,7 +432,69 @@ EXAMPLES
   {app_name} playlist import morning.opml
 `
 
+const helpPodcast = `
+{app_name} podcast — subscriptions, episodes and downloads
+
+SYNOPSIS
+
+  {app_name} podcast list [SHOW]
+  {app_name} podcast add LABEL FEED_URL
+  {app_name} podcast sync
+  {app_name} podcast get ID
+  {app_name} podcast mark ID listened|unlistened|keep|unkeep
+  {app_name} podcast delete ID
+  {app_name} podcast migrate ID DESTINATION
+  {app_name} podcast sweep
+
+DESCRIPTION
+
+  The same podcast feature the web player has.
+
+  list      prints the subscribed shows with their episode counts and the last
+            sync error, or, given a SHOW label, that show's episodes: ID,
+            status, listened and keep flags, title.
+  add       subscribes to a feed under LABEL (it is added to Podcasts/
+            subscriptions.md).
+  sync      checks every feed for new episodes and prints the counts. A feed
+            that cannot be fetched or read is reported on standard error; sync
+            still checks the rest and then exits 69.
+  get       downloads one episode's audio. Waits up to 30 minutes.
+  mark      sets an episode listened or unlistened, or exempts it from the
+            sweep (keep) or puts it back under it (unkeep).
+  delete    removes an episode and its downloaded file.
+  migrate   moves a downloaded episode into the music library, under
+            DESTINATION (a folder inside ~/Audio, such as Music/Podcasts),
+            and makes it a library track.
+  sweep     removes listened episodes older than the retention period (14 days
+            unless audio.yaml says otherwise), except
+            those marked keep, and prints how many.
+
+  A feed request waits up to 60 seconds.
+
+OPTIONS
+
+  -fmt text|json|yaml|xml   output format (default: text)
+
+EXIT STATUS
+
+  1  no show or episode has the name or ID given, or the episode was never
+     downloaded (migrate)
+  2  an unknown subcommand or mark, a missing or surplus argument, a blank
+     LABEL or FEED_URL, or a DESTINATION outside ~/Audio
+  69 a feed or an episode could not be fetched, or answered with an error
+     status or something that is not audio
+
+EXAMPLES
+
+  {app_name} podcast add "Radiolab" https://feeds.wnyc.org/radiolab
+  {app_name} podcast sync
+  {app_name} podcast list Radiolab
+  {app_name} podcast get 7c9e6679-7425-40de-944b-e07fc1f90ae7
+  {app_name} podcast mark 7c9e6679-7425-40de-944b-e07fc1f90ae7 keep
+`
+
 var helpTopics = map[string]string{
+	"podcast":  helpPodcast,
 	"playlist": helpPlaylist,
 	"init":     helpInit,
 	"scan":     helpScan,
@@ -524,7 +597,7 @@ func dispatch(appName string, args []string, format OutputFormat) error {
 			return handleServerShare(col, args[1:])
 		}
 		return handleServer(col)
-	case "scan", "sweep", "list", "search", "show", "delete", "playlist":
+	case "scan", "sweep", "list", "search", "show", "delete", "playlist", "podcast":
 		// A command line that is wrong is refused before the collection is
 		// opened: nothing is attempted (usage, exit 2).
 		if err := checkArgs(action, args, format); err != nil {
@@ -544,6 +617,8 @@ func dispatch(appName string, args []string, format OutputFormat) error {
 			return handleList(col, args, format)
 		case "search":
 			return handleSearch(col, args, format)
+		case "podcast":
+			return handlePodcast(col, args, format)
 		case "playlist":
 			return handlePlaylist(col, args, format)
 		case "show":
@@ -567,6 +642,8 @@ func checkArgs(action string, args []string, format OutputFormat) error {
 				return usagef("unknown list category %q: use albums, artists, titles, genres, or folders", args[0])
 			}
 		}
+	case "podcast":
+		return checkPodcastArgs(args)
 	case "playlist":
 		return checkPlaylistArgs(args, format)
 	case "search":

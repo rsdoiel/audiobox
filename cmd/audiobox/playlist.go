@@ -89,10 +89,10 @@ func checkPlaylistArgs(args []string, format OutputFormat) error {
 	sub, rest := strings.ToLower(args[0]), args[1:]
 	switch sub {
 	case "list":
-		return nil
+		return exactArgs("playlist list", rest, 0, 0, "no arguments")
 	case "show", "delete", "export":
-		if len(rest) < 1 {
-			return usagef("playlist %s requires a playlist ID", sub)
+		if err := exactArgs("playlist "+sub, rest, 1, 1, "a playlist ID"); err != nil {
+			return err
 		}
 		if sub == "export" && format != FormatText {
 			return usagef("playlist export writes OPML; -fmt does not apply")
@@ -105,9 +105,7 @@ func checkPlaylistArgs(args []string, format OutputFormat) error {
 			return usagef("playlist save requires one or more track IDs after the name")
 		}
 	case "import":
-		if len(rest) < 1 {
-			return usagef("playlist import requires an OPML FILE")
-		}
+		return exactArgs("playlist import", rest, 1, 2, "an OPML FILE and an optional NAME")
 	default:
 		return usagef("unknown playlist subcommand %q: use %s", args[0], playlistSubcommands)
 	}

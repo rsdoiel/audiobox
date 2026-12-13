@@ -161,6 +161,17 @@ func classify(err error) (exitClass, bool) {
 	if errors.As(err, &opmlErr) {
 		return classData, true
 	}
+	var fetchErr *audiobox.FetchError
+	var stateErr *audiobox.StateError
+	var argErr *audiobox.ArgError
+	switch {
+	case errors.As(err, &argErr):
+		return classUsage, true
+	case errors.As(err, &stateErr):
+		return classNegative, true
+	case errors.As(err, &fetchErr):
+		return classUnavailable, true
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return classNegative, true
 	}

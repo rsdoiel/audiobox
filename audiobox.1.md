@@ -51,6 +51,10 @@ ACTIONS
     Work with saved playlists, including OPML export and import; see
     "./bin/audiobox help playlist".
 
+  podcast list|add|sync|get|mark|delete|migrate|sweep
+    Subscribe to podcasts, sync feeds and manage episodes; see
+    "./bin/audiobox help podcast".
+
   server
     Start a localhost web server and open the default browser. The same server
     answers a Markdown browser (BonBon, cmarkbrowser) with Markdown pages and
@@ -81,13 +85,20 @@ EXIT STATUS
 
   0   ok             success; a listing that matches nothing is still success
   1   negative       the command ran and the answer is no: a search found
-                     nothing, or no record has the ID given to show or delete
+                     nothing, or no record, playlist, track, podcast show or
+                     episode has the name or ID given; an episode that was
+                     never downloaded cannot be migrated
   2   usage          the command line is wrong and nothing was attempted: an
-                     unknown option, action, help topic, list category or -fmt
-                     value, a missing QUERY or ID, a bad share address
-  65  data           the database is not a database, or is corrupt
-  66  no_input       the collection's audio.yaml is missing; run "./bin/audiobox init"
-  69  unavailable    the server could not listen for connections
+                     unknown option, action, subcommand, help topic, list
+                     category or -fmt value, a missing, surplus or blank
+                     argument, a bad share address, a destination outside
+                     ~/Audio
+  65  data           the database is not a database, or is corrupt; a file
+                     given to playlist import is not OPML
+  66  no_input       the collection's audio.yaml, or a file named on the
+                     command line, is missing; run "./bin/audiobox init"
+  69  unavailable    the server could not listen for connections, or a
+                     podcast feed or episode could not be fetched
   70  internal       a bug, or an error nothing classified
   74  io             a read or write failed part way
   75  temp_fail      the database is locked by another process; try again

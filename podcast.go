@@ -837,7 +837,7 @@ func (c *Collection) DownloadPodcastEpisodeWithClient(client *http.Client, id st
 		return ep, nil
 	}
 	if ep.EnclosureURL == "" {
-		return PodcastEpisode{}, fmt.Errorf("podcast episode %s has no enclosure to download", id)
+		return PodcastEpisode{}, &StateError{Err: fmt.Errorf("podcast episode %s has no enclosure to download", id)}
 	}
 
 	resp, err := client.Get(ep.EnclosureURL)
@@ -846,11 +846,11 @@ func (c *Collection) DownloadPodcastEpisodeWithClient(client *http.Client, id st
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return PodcastEpisode{}, fmt.Errorf("fetching %s: unexpected status %s", ep.EnclosureURL, resp.Status)
+		return PodcastEpisode{}, &FetchError{Err: fmt.Errorf("fetching %s: unexpected status %s", ep.EnclosureURL, resp.Status)}
 	}
 	contentType := resp.Header.Get("Content-Type")
 	if !strings.HasPrefix(strings.ToLower(contentType), "audio/") {
-		return PodcastEpisode{}, fmt.Errorf("fetching %s: unexpected content type %q, expected audio/*", ep.EnclosureURL, contentType)
+		return PodcastEpisode{}, &FetchError{Err: fmt.Errorf("fetching %s: unexpected content type %q, expected audio/*", ep.EnclosureURL, contentType)}
 	}
 
 	destDir := filepath.Join(c.cfg.AudioDir, "Podcasts", slugifyFilename(ep.ShowLabel))
@@ -1109,7 +1109,7 @@ func (c *Collection) resolveUnderAudioDir(rel string) (string, error) {
 	audioDir := filepath.Clean(c.cfg.AudioDir)
 	joined := filepath.Join(audioDir, rel)
 	if joined != audioDir && !strings.HasPrefix(joined, audioDir+string(filepath.Separator)) {
-		return "", fmt.Errorf("destination %q escapes AudioDir", rel)
+		return "", &ArgError{Err: fmt.Errorf("destination %q escapes AudioDir", rel)}
 	}
 	return joined, nil
 }
@@ -1181,7 +1181,7 @@ func (c *Collection) MigratePodcastEpisodeToLibrary(id, destination string) (str
 		return "", err
 	}
 	if ep.ContentURL == "" {
-		return "", fmt.Errorf("podcast episode %s has no downloaded file to migrate", id)
+		return "", &StateError{Err: fmt.Errorf("podcast episode %s has no downloaded file to migrate", id)}
 	}
 
 	oldPath := filepath.Join(c.cfg.AudioDir, ep.ContentURL)
