@@ -8,18 +8,20 @@ This software is for Lourdes.
 
 ## Release Notes
 
-- version: 0.0.4
+- version: 0.0.6
 - status: active
-- released: 2026-05-29
+- released: 2026-12-13
 
-- Folders tab: two-level browse tree (root → sub-folder) with per-folder ON/OFF toggles; exclusion state is persisted server-side in audio.yaml and applied automatically to Albums, Artists, and Titles browse views
-- Playlists: save the current queue as a named playlist; load or delete saved playlists from a new Playlists tab; backend schema adds playlists and playlist_tracks tables
-- Network sharing: Share button enables LAN access on a chosen IPv4 address; remoteAccessMiddleware restricts write operations to loopback clients; share address persisted in config
-- Relative path storage: content_url values are stored relative to AudioDir; automatic migration on DB open converts any absolute paths
-- Search improvements: grouped results (Albums / Artists / Titles / Tracks) with per-group Add All and per-item add/remove queue buttons
-- Player UX: always-visible now-playing panel, folder context line, queue runtime estimate, per-item remove, auto-advance on track end, no-autoplay on queue add
-- Scan / sweep elapsed-time indicator during async operations
-- Bug fixes: scan/sweep/share status buttons now capture DOM elements at click time to prevent null-reference errors in async poll callbacks; share listener restart delayed 300 ms to ensure HTTP response is delivered before connection closes
+- Markdown Web service: the same server now answers Markdown clients (cmarkbrowser, BonBon, curl). `/` and `/search` return Markdown when the Accept header asks for it, and every page is always available at `/x.md`; browse pages for albums, artists and genres, `.m3u` playlists and Play all links, and OpenSearch discovery via the Link header
+- Discovery files: `/.well-known/toc.opml` (table of contents) and `/.well-known/bonbon.json` (`urlSearch`, absolute, no query); empty `count` and `startIndex` mean the default
+- Genres tab, `/api/list/genres` and a genre filter on `/api/tracks`
+- Installable web app (PWA): manifest, icons and service worker
+- Linux application-menu entry installed from the release zip; launching a second copy opens the running server instead of failing
+- Search: tab-scoped Artists and Titles results and Add All (issue #2)
+- Security: no CORS header unless `corsOrigin` names an origin (a changed default); requests whose Host does not name the server are refused; cross-site writes are refused by Origin and Sec-Fetch-Site
+- Removed the terminal player and its beep/termlib dependencies; ffmpeg is no longer required
+- A-Z jump bar fix: prefers the filed-under row and scrolls by panel rectangle
+- The web player bundle is committed, so `go install` works
 
 
 ### Authors
@@ -30,7 +32,7 @@ This software is for Lourdes.
 
 ## Software Requirements
 
-- Go >= 1.27.3
+- Go >= 1.27.4
 
 ### Software Suggestions
 

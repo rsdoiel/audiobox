@@ -6,13 +6,13 @@ import (
 
 const (
     // Version number of release
-    Version = "0.0.5"
+    Version = "0.0.6"
 
     // ReleaseDate, the date version.go was generated
-    ReleaseDate = "2026-07-17"
+    ReleaseDate = "2026-12-13"
 
     // ReleaseHash, the Git hash when version.go was generated
-    ReleaseHash = "95fe8af"
+    ReleaseHash = "1b23158"
     LicenseText = `
 audioinfo a Go module for managing audio metadata in a SQLite3 database
 Copyright (C) 2026 R. S. Doiel

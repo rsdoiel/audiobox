@@ -12,33 +12,32 @@ authors:
 
 
 repository_code: https://github.com/rsdoiel/audiobox
-version: 0.0.5
+version: 0.0.6
 license_url: https://www.gnu.org/licenses/agpl-3.0.txt
 
 programming_language:
-  - Go >= 1.27.3
+  - Go >= 1.27.4
   - TypeScript
 
 
-date_released: 2026-07-17
+date_released: 2026-12-13
 ---
 
 About this software
 ===================
 
-## audiobox 0.0.5
+## audiobox 0.0.6
 
-- Album/folder resolution: Albums and Folders tabs now resolve tracks by exact directory instead of a tag-based search, fixing albums that appeared empty or pulled in tracks from a similarly-named sibling album (e.g. "Travel" vs "Travels with Jack")
-- Search correctness: exact field-scoped queries (album:/artist:/title:) no longer silently fall back to fuzzy matching on zero results — only free-text queries get typo tolerance
-- Artists tab: clicking an artist now shows their albums first (each with its own add-to-queue button) instead of a flat track list
-- Albums tab: plain-text search now filters by album name or artist name, with no prefix required; explicit album:/artist:/title:/genre: prefixes documented in the search box
-- Folders tab: the browse tree now expands every directory at every depth (was capped at two levels), each independently selectable, toggleable, and queueable
-- Librarian-style sort order for Albums, Artists, and Titles: a leading "The"/"A"/"An" is ignored for filing purposes (display text is unchanged)
-- A-Z jump bar on Albums/Artists/Titles: stays visible while scrolling; each entry is reachable from both its filed-under letter and its literal first-word letter
-- Playlists: import/export as OPML 2.0 files (matched back to tracks by file path, not database ID, so playlists survive rescans); "Build Playlist…" generates a playlist from criteria (artist name substring, release year range, one-off folder exclusions)
-- Queue shuffle: only protects tracks once playback has actually started — a freshly built, unplayed queue reshuffles fully instead of always keeping the same track first
-- WAV metadata: added a RIFF "LIST"/"INFO" chunk parser as a fallback tag source for .wav files (previously unsupported), recovering artist/title/album/genre when embedded
-- Fixed a metadata fallback bug where a library laid out as e.g. Music/Albums/<Album>/track.wav could misattribute the artist as the literal container folder name ("Music") instead of falling back correctly
+- Markdown Web service: the same server now answers Markdown clients (cmarkbrowser, BonBon, curl). `/` and `/search` return Markdown when the Accept header asks for it, and every page is always available at `/x.md`; browse pages for albums, artists and genres, `.m3u` playlists and Play all links, and OpenSearch discovery via the Link header
+- Discovery files: `/.well-known/toc.opml` (table of contents) and `/.well-known/bonbon.json` (`urlSearch`, absolute, no query); empty `count` and `startIndex` mean the default
+- Genres tab, `/api/list/genres` and a genre filter on `/api/tracks`
+- Installable web app (PWA): manifest, icons and service worker
+- Linux application-menu entry installed from the release zip; launching a second copy opens the running server instead of failing
+- Search: tab-scoped Artists and Titles results and Add All (issue #2)
+- Security: no CORS header unless `corsOrigin` names an origin (a changed default); requests whose Host does not name the server are refused; cross-site writes are refused by Origin and Sec-Fetch-Site
+- Removed the terminal player and its beep/termlib dependencies; ffmpeg is no longer required
+- A-Z jump bar fix: prefers the filed-under row and scrolls by panel rectangle
+- The web player bundle is committed, so `go install` works
 
 ## Authors
 
@@ -59,7 +58,7 @@ This software is for Lourdes.
 
 ## Programming languages
 
-- Go >= 1.27.3
+- Go >= 1.27.4
 - TypeScript
 
 
@@ -67,7 +66,7 @@ This software is for Lourdes.
 
 ## Software Requirements
 
-- Go >= 1.27.3
+- Go >= 1.27.4
 - github.com/rsdoiel/opml >= 0.0.12
 
 
