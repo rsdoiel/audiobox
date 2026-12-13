@@ -72,8 +72,9 @@ ACTIONS
   scan
     Walk ~/Audio and ingest every audio file found.
 
-  list [albums|artists|titles]
-    List distinct albums, artists, or titles (default: albums).
+  list [albums|artists|titles|genres|folders]
+    List distinct albums, artists, titles or genres, or the folders with their
+    track counts (default: albums).
 
   search QUERY
     Search records by title, album, or artist.
@@ -194,15 +195,16 @@ EXAMPLES
 `
 
 const helpList = `
-{app_name} list — list distinct albums, artists, or titles
+{app_name} list — list albums, artists, titles, genres, or folders
 
 SYNOPSIS
 
-  {app_name} list [albums|artists|titles]
+  {app_name} list [albums|artists|titles|genres|folders]
 
 DESCRIPTION
 
-  Prints a sorted, deduplicated list of the chosen category.
+  Prints a sorted, deduplicated list of the chosen category. folders lists
+  each folder of the collection with its track count.
   Defaults to albums when the category is omitted.
 
 OPTIONS
@@ -213,6 +215,8 @@ EXAMPLES
 
   {app_name} list
   {app_name} list artists
+  {app_name} list genres
+  {app_name} list folders
   {app_name} -fmt json list titles
 `
 
@@ -505,9 +509,9 @@ func checkArgs(action string, args []string) error {
 	case "list":
 		if len(args) > 0 {
 			switch strings.ToLower(args[0]) {
-			case "albums", "artists", "titles":
+			case "albums", "artists", "titles", "genres", "folders":
 			default:
-				return usagef("unknown list category %q: use albums, artists, or titles", args[0])
+				return usagef("unknown list category %q: use albums, artists, titles, genres, or folders", args[0])
 			}
 		}
 	case "search":
@@ -651,8 +655,12 @@ func handleList(col *audiobox.Collection, args []string, format OutputFormat) er
 		items, err = col.GetArtists()
 	case "titles":
 		items, err = col.GetTitles()
+	case "genres":
+		items, err = col.GetGenres()
+	case "folders":
+		return listFolders(col, format)
 	default:
-		return usagef("unknown list category %q: use albums, artists, or titles", category)
+		return usagef("unknown list category %q: use albums, artists, titles, genres, or folders", category)
 	}
 	if err != nil {
 		return fmt.Errorf("listing %s: %w", category, err)
@@ -674,6 +682,46 @@ func handleList(col *audiobox.Collection, args []string, format OutputFormat) er
 		type List struct {
 			XMLName xml.Name `xml:"list"`
 			Items   []string `xml:"item"`
+		}
+		data, _ := xml.MarshalIndent(List{Items: items}, "", "  ")
+		fmt.Println(xml.Header + string(data))
+	}
+	return nil
+}
+
+// listFolders prints the collection's folders with their track counts, in
+// the chosen format (the web player's folder tree, flattened).
+func listFolders(col *audiobox.Collection, format OutputFormat) error {
+	folders, err := col.GetFolders()
+	if err != nil {
+		return fmt.Errorf("listing folders: %w", err)
+	}
+	switch format {
+	case FormatText:
+		fmt.Println("Folders:")
+		for _, f := range folders {
+			fmt.Printf("  %s (%d)\n", f.Path, f.TrackCount)
+		}
+	case FormatJSON:
+		data, _ := json.MarshalIndent(map[string]interface{}{"folders": folders}, "", "  ")
+		fmt.Println(string(data))
+	case FormatYAML:
+		data, _ := yaml.Marshal(map[string]interface{}{"folders": folders})
+		fmt.Print(string(data))
+	case FormatXML:
+		type xmlFolder struct {
+			XMLName    xml.Name `xml:"folder"`
+			Path       string   `xml:"path"`
+			Name       string   `xml:"name"`
+			TrackCount int      `xml:"trackCount"`
+		}
+		type List struct {
+			XMLName xml.Name    `xml:"list"`
+			Items   []xmlFolder `xml:"folder"`
+		}
+		items := make([]xmlFolder, len(folders))
+		for i, f := range folders {
+			items[i] = xmlFolder{Path: f.Path, Name: f.Name, TrackCount: f.TrackCount}
 		}
 		data, _ := xml.MarshalIndent(List{Items: items}, "", "  ")
 		fmt.Println(xml.Header + string(data))

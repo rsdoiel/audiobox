@@ -34,8 +34,9 @@ ACTIONS
   scan
     Walk ~/Audio and ingest every audio file found.
 
-  list [albums|artists|titles]
-    List distinct albums, artists, or titles (default: albums).
+  list [albums|artists|titles|genres|folders]
+    List distinct albums, artists, titles or genres, or the folders with their
+    track counts (default: albums).
 
   search QUERY
     Search records by title, album, or artist.
