@@ -85,6 +85,10 @@ ACTIONS
   delete ID
     Remove the record with the given UUID from the collection.
 
+  playlist list|show|save|delete|export|import
+    Work with saved playlists, including OPML export and import; see
+    "{app_name} help playlist".
+
   server
     Start a localhost web server and open the default browser. The same server
     answers a Markdown browser (BonBon, cmarkbrowser) with Markdown pages and
@@ -371,15 +375,62 @@ EXAMPLES
   {app_name} server share
 `
 
+const helpPlaylist = `
+{app_name} playlist — saved playlists
+
+SYNOPSIS
+
+  {app_name} playlist list
+  {app_name} playlist show ID
+  {app_name} playlist save NAME TRACK_ID...
+  {app_name} playlist delete ID
+  {app_name} playlist export ID
+  {app_name} playlist import FILE [NAME]
+
+DESCRIPTION
+
+  The same playlists the web player saves and loads.
+
+  list     prints each playlist: its ID, name and track count.
+  show     prints the tracks of one playlist, in order, like search does.
+  save     saves the tracks with the given IDs (find them with search or
+           show) under NAME, and prints the new playlist's ID.
+  delete   removes a playlist; its tracks stay in the collection.
+  export   writes the playlist to standard output as OPML 2.0. -fmt does not
+           apply to export.
+  import   reads an OPML file and creates a playlist from it. Each outline is
+           matched back to a track by file path; those that match nothing are
+           skipped and counted. NAME overrides the title in the file.
+
+OPTIONS
+
+  -fmt text|json|yaml|xml   output format (default: text)
+
+EXIT STATUS
+
+  1  no playlist or track has the ID given
+  2  an unknown subcommand, or a missing NAME, ID, track or FILE
+  65 the file given to import is not OPML
+  66 the file given to import does not exist
+
+EXAMPLES
+
+  {app_name} playlist list
+  {app_name} playlist save "Morning" 550e8400-e29b-41d4-a716-446655440000
+  {app_name} playlist export 7c9e6679-7425-40de-944b-e07fc1f90ae7 >morning.opml
+  {app_name} playlist import morning.opml
+`
+
 var helpTopics = map[string]string{
-	"init":   helpInit,
-	"scan":   helpScan,
-	"sweep":  helpSweep,
-	"list":   helpList,
-	"search": helpSearch,
-	"show":   helpShow,
-	"delete": helpDelete,
-	"server": helpServer,
+	"playlist": helpPlaylist,
+	"init":     helpInit,
+	"scan":     helpScan,
+	"sweep":    helpSweep,
+	"list":     helpList,
+	"search":   helpSearch,
+	"show":     helpShow,
+	"delete":   helpDelete,
+	"server":   helpServer,
 }
 
 // --------------------------------------------------------------------------
@@ -473,10 +524,10 @@ func dispatch(appName string, args []string, format OutputFormat) error {
 			return handleServerShare(col, args[1:])
 		}
 		return handleServer(col)
-	case "scan", "sweep", "list", "search", "show", "delete":
+	case "scan", "sweep", "list", "search", "show", "delete", "playlist":
 		// A command line that is wrong is refused before the collection is
 		// opened: nothing is attempted (usage, exit 2).
-		if err := checkArgs(action, args); err != nil {
+		if err := checkArgs(action, args, format); err != nil {
 			return err
 		}
 		col, err := audiobox.LoadAudiobox()
@@ -493,6 +544,8 @@ func dispatch(appName string, args []string, format OutputFormat) error {
 			return handleList(col, args, format)
 		case "search":
 			return handleSearch(col, args, format)
+		case "playlist":
+			return handlePlaylist(col, args, format)
 		case "show":
 			return handleShow(col, args, format)
 		default:
@@ -504,7 +557,7 @@ func dispatch(appName string, args []string, format OutputFormat) error {
 
 // checkArgs returns a usage error when action's arguments are missing or not
 // in the closed vocabulary, before anything is opened.
-func checkArgs(action string, args []string) error {
+func checkArgs(action string, args []string, format OutputFormat) error {
 	switch action {
 	case "list":
 		if len(args) > 0 {
@@ -514,6 +567,8 @@ func checkArgs(action string, args []string) error {
 				return usagef("unknown list category %q: use albums, artists, titles, genres, or folders", args[0])
 			}
 		}
+	case "playlist":
+		return checkPlaylistArgs(args, format)
 	case "search":
 		if len(args) < 1 {
 			return usagef("search requires a QUERY argument")

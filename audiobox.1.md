@@ -47,6 +47,10 @@ ACTIONS
   delete ID
     Remove the record with the given UUID from the collection.
 
+  playlist list|show|save|delete|export|import
+    Work with saved playlists, including OPML export and import; see
+    "./bin/audiobox help playlist".
+
   server
     Start a localhost web server and open the default browser. The same server
     answers a Markdown browser (BonBon, cmarkbrowser) with Markdown pages and

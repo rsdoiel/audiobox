@@ -122,7 +122,7 @@ func (c *Collection) ImportPlaylistOPML(data []byte, name string) (PlaylistImpor
 	}
 	doc, err := opml.Parse(data)
 	if err != nil {
-		return PlaylistImportResult{}, fmt.Errorf("parsing OPML: %w", err)
+		return PlaylistImportResult{}, &OPMLError{Err: err}
 	}
 	if name == "" && doc.Head != nil {
 		name = doc.Head.Title
@@ -171,3 +171,24 @@ func (c *Collection) findTrackByContentURL(url string) (string, error) {
 	}
 	return id, nil
 }
+
+/** OPMLError reports a document that is not valid OPML. Its message reads
+ * "parsing OPML: CAUSE"; Unwrap returns the cause, and a caller finds the kind
+ * of failure with errors.As.
+ *
+ * Fields:
+ *   Err (error) — the parser's error.
+ *
+ * Example:
+ *   var oe *audiobox.OPMLError
+ *   if errors.As(err, &oe) { fmt.Println("not OPML") }
+ */
+type OPMLError struct {
+	Err error
+}
+
+// Error returns "parsing OPML: CAUSE".
+func (e *OPMLError) Error() string { return fmt.Sprintf("parsing OPML: %v", e.Err) }
+
+// Unwrap returns the parser's error.
+func (e *OPMLError) Unwrap() error { return e.Err }

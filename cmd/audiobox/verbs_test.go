@@ -138,3 +138,167 @@ func TestListHelpNamesGenresAndFolders(t *testing.T) {
 		}
 	}
 }
+
+// trackIDs returns the IDs of every track in the collection, in search order.
+func trackIDs(t *testing.T, home string) []string {
+	t.Helper()
+	r := runAudiobox(t, home, "-fmt", "json", "search", "Tune")
+	var items []struct{ ID string }
+	if err := json.Unmarshal([]byte(r.stdout), &items); err != nil || len(items) == 0 {
+		t.Fatalf("no tracks to use: %v, %q", err, r.stdout)
+	}
+	ids := make([]string, len(items))
+	for i, it := range items {
+		ids[i] = it.ID
+	}
+	return ids
+}
+
+// playlistIDByName finds a saved playlist's ID through list, as a script would.
+func playlistIDByName(t *testing.T, home, name string) string {
+	t.Helper()
+	r := runAudiobox(t, home, "-fmt", "json", "playlist", "list")
+	var l struct {
+		Playlists []struct {
+			ID, Name   string
+			TrackCount int `json:"trackCount"`
+		} `json:"playlists"`
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &l); err != nil {
+		t.Fatalf("playlist list json: %v, %q", err, r.stdout)
+	}
+	for _, p := range l.Playlists {
+		if p.Name == name {
+			return p.ID
+		}
+	}
+	t.Fatalf("no playlist %q in %q", name, r.stdout)
+	return ""
+}
+
+// playlist: save, list, show, export, import and delete, through the binary.
+func TestPlaylistVerbs(t *testing.T) {
+	home := libraryHome(t, trackJazz, trackRock)
+	ids := trackIDs(t, home)
+
+	if r := runAudiobox(t, home, "playlist", "list"); r.code != 0 {
+		t.Errorf("list when empty: exit %d, want 0", r.code)
+	}
+
+	r := runAudiobox(t, home, "playlist", "save", "Mix", ids[0], ids[1])
+	if r.code != 0 {
+		t.Fatalf("save: exit %d: %s", r.code, r.stderr)
+	}
+	id := playlistIDByName(t, home, "Mix")
+	if !strings.Contains(r.stdout, id) {
+		t.Errorf("save did not print the new ID %s: %q", id, r.stdout)
+	}
+
+	r = runAudiobox(t, home, "playlist", "list")
+	if r.code != 0 || !strings.Contains(r.stdout, "Mix") || !strings.Contains(r.stdout, id) {
+		t.Errorf("list: exit %d, %q", r.code, r.stdout)
+	}
+
+	r = runAudiobox(t, home, "playlist", "show", id)
+	if r.code != 0 || !strings.Contains(r.stdout, "Blue Tune") || !strings.Contains(r.stdout, "Loud Tune") {
+		t.Errorf("show: exit %d, %q", r.code, r.stdout)
+	}
+	r = runAudiobox(t, home, "-fmt", "json", "playlist", "show", id)
+	var shown []struct{ Name string }
+	if err := json.Unmarshal([]byte(r.stdout), &shown); err != nil || len(shown) != 2 {
+		t.Errorf("show json: %v, %q", err, r.stdout)
+	}
+
+	r = runAudiobox(t, home, "playlist", "export", id)
+	if r.code != 0 || !strings.HasPrefix(r.stdout, "<?xml") || !strings.Contains(r.stdout, "Blue Tune") {
+		t.Fatalf("export: exit %d, %q", r.code, r.stdout)
+	}
+	file := filepath.Join(t.TempDir(), "mix.opml")
+	if err := os.WriteFile(file, []byte(r.stdout), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if r := runAudiobox(t, home, "playlist", "delete", id); r.code != 0 {
+		t.Fatalf("delete: exit %d: %s", r.code, r.stderr)
+	}
+	if r := runAudiobox(t, home, "playlist", "show", id); r.code != 1 {
+		t.Errorf("show after delete: exit %d, want 1", r.code)
+	}
+
+	r = runAudiobox(t, home, "playlist", "import", file, "Again")
+	if r.code != 0 || !strings.Contains(r.stdout, "Again") || !strings.Contains(r.stdout, "2") {
+		t.Fatalf("import: exit %d, %q (%s)", r.code, r.stdout, r.stderr)
+	}
+	again := playlistIDByName(t, home, "Again")
+	if r := runAudiobox(t, home, "playlist", "show", again); !strings.Contains(r.stdout, "Loud Tune") {
+		t.Errorf("imported playlist lost its tracks: %q", r.stdout)
+	}
+	r = runAudiobox(t, home, "-fmt", "json", "playlist", "import", file, "Third")
+	var res struct {
+		ID       string `json:"id"`
+		Name     string `json:"name"`
+		Imported int    `json:"imported"`
+		Skipped  int    `json:"skipped"`
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &res); err != nil || res.Imported != 2 || res.Name != "Third" {
+		t.Errorf("import json: %v, %q", err, r.stdout)
+	}
+}
+
+// Playlist failures use the workspace classes: no such item is 1, a wrong
+// command line 2, a missing file 66, a file that is not OPML 65.
+func TestPlaylistExitStatus(t *testing.T) {
+	home := libraryHome(t, trackJazz)
+	ids := trackIDs(t, home)
+	notOPML := filepath.Join(t.TempDir(), "bad.opml")
+	os.WriteFile(notOPML, []byte("this is not <xml"), 0o644)
+
+	cases := []struct {
+		name string
+		args []string
+		want int
+	}{
+		{"no subcommand", []string{"playlist"}, 2},
+		{"unknown subcommand", []string{"playlist", "bogus"}, 2},
+		{"show without an id", []string{"playlist", "show"}, 2},
+		{"delete without an id", []string{"playlist", "delete"}, 2},
+		{"export without an id", []string{"playlist", "export"}, 2},
+		{"save without a name", []string{"playlist", "save"}, 2},
+		{"save without tracks", []string{"playlist", "save", "Empty"}, 2},
+		{"import without a file", []string{"playlist", "import"}, 2},
+		{"show a missing playlist", []string{"playlist", "show", "no-such"}, 1},
+		{"delete a missing playlist", []string{"playlist", "delete", "no-such"}, 1},
+		{"export a missing playlist", []string{"playlist", "export", "no-such"}, 1},
+		{"save with an unknown track", []string{"playlist", "save", "Bad", ids[0], "no-such-track"}, 1},
+		{"export under a non-text -fmt", []string{"-fmt", "json", "playlist", "export", "any"}, 2},
+		{"import a missing file", []string{"playlist", "import", "/no/such/file.opml"}, 66},
+		{"import a file that is not OPML", []string{"playlist", "import", notOPML}, 65},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := runAudiobox(t, home, c.args...)
+			if r.code != c.want {
+				t.Errorf("exit %d, want %d (stderr %q)", r.code, c.want, r.stderr)
+			}
+		})
+	}
+	// A refused save leaves no half-made playlist behind.
+	if r := runAudiobox(t, home, "-fmt", "json", "playlist", "list"); strings.Contains(r.stdout, `"Bad"`) {
+		t.Errorf("a failed save left a playlist: %q", r.stdout)
+	}
+}
+
+func TestPlaylistHelp(t *testing.T) {
+	text, ok := helpTopics["playlist"]
+	if !ok {
+		t.Fatal("no help topic for playlist")
+	}
+	for _, w := range []string{"save", "export", "import", "delete", "show", "list"} {
+		if !strings.Contains(text, w) {
+			t.Errorf("help playlist does not mention %q", w)
+		}
+	}
+	if !strings.Contains(helpGeneral, "playlist") {
+		t.Error("general help does not list the playlist action")
+	}
+}

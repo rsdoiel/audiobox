@@ -157,6 +157,10 @@ func classify(err error) (exitClass, bool) {
 	if errors.As(err, &cfg) {
 		return classConfig, true
 	}
+	var opmlErr *audiobox.OPMLError
+	if errors.As(err, &opmlErr) {
+		return classData, true
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return classNegative, true
 	}
