@@ -936,3 +936,63 @@ func TestDownloadPodcastEpisodeRejectsGenericBinaryForOtherURLs(t *testing.T) {
 		t.Fatal("a generic binary type for a URL with no audio extension must still be rejected")
 	}
 }
+
+func TestListPodcastShowsIncludesSubscriptionsNotYetSynced(t *testing.T) {
+	col, cleanup := setupTestCollection(t)
+	defer cleanup()
+
+	dir := filepath.Join(col.cfg.AudioDir, "Podcasts")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	sub := "- [Zed Show](https://example.invalid/zed)\n- [Alpha Show](https://example.invalid/alpha)\n"
+	if err := os.WriteFile(filepath.Join(dir, "subscriptions.md"), []byte(sub), 0644); err != nil {
+		t.Fatalf("write subscriptions.md: %v", err)
+	}
+
+	shows, err := col.ListPodcastShows()
+	if err != nil {
+		t.Fatalf("ListPodcastShows: %v", err)
+	}
+	if len(shows) != 2 {
+		t.Fatalf("expected both subscriptions listed before any sync, got %d: %+v", len(shows), shows)
+	}
+	if shows[0].Label != "Alpha Show" || shows[1].Label != "Zed Show" {
+		t.Errorf("expected alphabetical order, got %q then %q", shows[0].Label, shows[1].Label)
+	}
+	for _, s := range shows {
+		if s.EpisodeCount != 0 || s.LastSyncedAt != "" || s.LastError != "" {
+			t.Errorf("unsynced show should have no episodes or sync info: %+v", s)
+		}
+		if s.FeedURL == "" {
+			t.Errorf("unsynced show lost its feed URL: %+v", s)
+		}
+	}
+}
+
+func TestListPodcastShowsSyncedShowIsNotListedTwice(t *testing.T) {
+	col, cleanup := setupTestCollection(t)
+	defer cleanup()
+
+	srv, _ := newTestFeedServer(t)
+	defer srv.Close()
+
+	dir := filepath.Join(col.cfg.AudioDir, "Podcasts")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	sub := fmt.Sprintf("- [Test Show](%s)\n- [Later Show](https://example.invalid/later)\n", srv.URL)
+	if err := os.WriteFile(filepath.Join(dir, "subscriptions.md"), []byte(sub), 0644); err != nil {
+		t.Fatalf("write subscriptions.md: %v", err)
+	}
+	if _, err := col.SyncPodcasts(); err != nil {
+		t.Fatalf("SyncPodcasts: %v", err)
+	}
+	shows, err := col.ListPodcastShows()
+	if err != nil {
+		t.Fatalf("ListPodcastShows: %v", err)
+	}
+	if len(shows) != 2 {
+		t.Fatalf("expected 2 shows (one synced, one not), got %d: %+v", len(shows), shows)
+	}
+}

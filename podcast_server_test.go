@@ -755,3 +755,19 @@ func TestHandlePodcastShowDownloadByDate(t *testing.T) {
 		}
 	}
 }
+
+func TestHandlePodcastShowsEmptyIsAnArrayNotNull(t *testing.T) {
+	col, cleanup := setupTestCollection(t)
+	defer cleanup()
+	apiSrv, _ := newPodcastTestServer(t, col, http.DefaultClient)
+
+	resp, err := http.Get(apiSrv.URL + "/api/podcasts/shows")
+	if err != nil {
+		t.Fatalf("GET shows: %v", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if got := strings.TrimSpace(string(body)); got != "[]" {
+		t.Errorf("no subscriptions should answer [], got %q", got)
+	}
+}

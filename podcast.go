@@ -857,8 +857,12 @@ type PodcastShowSummary struct {
 /** ListPodcastShows returns every subscribed show, alphabetical by label, with
  * its episode count and last sync outcome.
  *
+ * A subscription in subscriptions.md that no sync has reached yet is listed
+ * too, with no episodes and no sync time, so a new subscriber sees what they
+ * subscribed to before pressing Sync Podcasts.
+ *
  * Returns:
- *   []PodcastShowSummary — one entry per row in podcast_feeds; nil if none
+ *   []PodcastShowSummary — one entry per synced feed plus one per unsynced subscription; empty, never nil
  *   error                — non-nil if the collection is not open or on a database failure
  *
  * Example:
@@ -879,7 +883,8 @@ func (c *Collection) ListPodcastShows() ([]PodcastShowSummary, error) {
 	}
 	defer rows.Close()
 
-	var out []PodcastShowSummary
+	out := []PodcastShowSummary{}
+	synced := map[string]bool{}
 	for rows.Next() {
 		var s PodcastShowSummary
 		var lastSyncedAt, lastError sql.NullString
@@ -889,9 +894,28 @@ func (c *Collection) ListPodcastShows() ([]PodcastShowSummary, error) {
 		s.LastSyncedAt = lastSyncedAt.String
 		s.LastError = lastError.String
 		out = append(out, s)
+		synced[s.FeedURL] = true
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("listing podcast shows: %w", err)
+	}
+	subs, err := c.LoadSubscriptions()
+	if err != nil {
+		return nil, err
+	}
+	added := false
+	for _, sub := range subs {
+		if synced[sub.FeedURL] {
+			continue
+		}
+		synced[sub.FeedURL] = true
+		out = append(out, PodcastShowSummary{Label: sub.Label, FeedURL: sub.FeedURL})
+		added = true
+	}
+	if added {
+		sort.SliceStable(out, func(i, j int) bool {
+			return strings.ToLower(out[i].Label) < strings.ToLower(out[j].Label)
+		})
 	}
 	return out, nil
 }

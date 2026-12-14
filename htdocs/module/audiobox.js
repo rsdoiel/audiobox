@@ -1135,6 +1135,8 @@ function formatPodcastDate(iso, timeZone) {
   return local === utc ? utc : `${utc} (${local} local)`;
 }
 function mergePodcastShows(subs, shows) {
+  shows = shows ?? [];
+  subs = subs ?? [];
   const byFeed = new Map(shows.map((s) => [
     s.feedURL,
     s

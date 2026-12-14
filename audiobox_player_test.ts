@@ -2,7 +2,7 @@ import { assertEquals } from "@std/assert";
 import { DOMParser } from "deno-dom";
 
 // Pure utility functions — no DOM required
-import type { AudioInfo, PodcastEpisode } from "./audiobox_api.ts";
+import type { AudioInfo, PodcastEpisode, PodcastShowSummary, Subscription } from "./audiobox_api.ts";
 import {
   buildBrowseQuery,
   buildFolderTree,
@@ -949,4 +949,23 @@ Deno.test("renderPodcastEpisodeRow - shows the title, escaped, with date and siz
   const sub = doc.querySelector(".list-item-sub")!.textContent!;
   assertEquals(sub.includes("12.3 MB"), true);
   assertEquals(sub.includes("2026-09-01"), true);
+});
+
+Deno.test("mergePodcastShows - a null shows list (nothing synced) still lists every subscription", () => {
+  const rows = mergePodcastShows(
+    [{ Label: "Marketplace", FeedURL: "https://a/feed" }],
+    null as unknown as PodcastShowSummary[],
+  );
+  assertEquals(rows.length, 1);
+  assertEquals(rows[0].synced, false);
+});
+
+Deno.test("mergePodcastShows - null subscriptions and null shows give no rows", () => {
+  assertEquals(
+    mergePodcastShows(
+      null as unknown as Subscription[],
+      null as unknown as PodcastShowSummary[],
+    ),
+    [],
+  );
 });

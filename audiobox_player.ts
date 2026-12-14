@@ -652,6 +652,9 @@ export function mergePodcastShows(
   subs: Subscription[],
   shows: PodcastShowSummary[],
 ): PodcastRow[] {
+  // The server answers null, not [], when nothing has been stored.
+  shows = shows ?? [];
+  subs = subs ?? [];
   const byFeed = new Map(shows.map((s) => [s.feedURL, s]));
   const used = new Set<string>();
   const rows: PodcastRow[] = [];
