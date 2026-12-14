@@ -722,6 +722,77 @@ export function podcastDurationText(ep: PodcastEpisode): string {
   return "~" + formatDuration(iso);
 }
 
+/** PodcastAction names what a click on an episode row's button did. */
+export type PodcastAction =
+  | "download"
+  | "queue"
+  | "listen"
+  | "unlisten"
+  | "keep"
+  | "migrate"
+  | "delete";
+
+/** podcastActionMessage words what an action just did to an episode, for the
+ * status line, so a click is always answered even when the list redraws.
+ *
+ * Parameters:
+ *   action (PodcastAction)  — what was done
+ *   ep     (PodcastEpisode) — the episode after the action (Keep as it now is)
+ *
+ * Returns:
+ *   string — for example "Downloaded “Veto Corleone” (7.9 MB) — it is now under Downloaded"
+ *
+ * Example:
+ *   this._setCatchUpStatus(podcastActionMessage("download", ep), "ok");
+ */
+export function podcastActionMessage(
+  action: PodcastAction,
+  ep: PodcastEpisode,
+): string {
+  const t = `“${ep.Title}”`;
+  switch (action) {
+    case "download": {
+      const size = ep.Length > 0 ? ` (${formatPodcastSize(ep.Length)})` : "";
+      return `Downloaded ${t}${size} — it is now under Downloaded`;
+    }
+    case "queue":
+      return `Added ${t} to the queue`;
+    case "listen":
+      return `Marked ${t} listened`;
+    case "unlisten":
+      return `Marked ${t} unlistened`;
+    case "keep":
+      return ep.Keep ? `Keeping ${t}` : `No longer keeping ${t}`;
+    case "migrate":
+      return `Moved ${t} into the library`;
+    case "delete":
+      return `Deleted ${t}`;
+  }
+}
+
+/** groupPodcastEpisodes sorts a show's episodes into the groups the episode
+ * view shows, playable ones first: Downloaded, then New, then Listened. Empty
+ * groups are dropped and the order within a group is kept.
+ *
+ * Parameters:
+ *   episodes (PodcastEpisode[]) — a show's episodes, newest first
+ *
+ * Returns:
+ *   Array<{ title: string; items: PodcastEpisode[] }> — the non-empty groups
+ *
+ * Example:
+ *   groupPodcastEpisodes(episodes).map((g) => g.title); // ["Downloaded", "New"]
+ */
+export function groupPodcastEpisodes(
+  episodes: PodcastEpisode[],
+): Array<{ title: string; items: PodcastEpisode[] }> {
+  return [
+    { title: "Downloaded", items: episodes.filter((e) => e.Status === "downloaded") },
+    { title: "New", items: episodes.filter((e) => e.Status === "new") },
+    { title: "Listened", items: episodes.filter((e) => e.Status === "listened") },
+  ].filter((g) => g.items.length > 0);
+}
+
 /** catchUpLabel words what the catch-up slider is set to: the number of
  * newest episodes and the date of the oldest one that reaches.
  *
@@ -1045,7 +1116,11 @@ const STYLES = `
 .podcast-row { cursor: pointer; }
 .podcast-row:hover { background: #f0f6ff; }
 .podcast-row-open { padding: 0 10px; font-size: 20px; color: #4a90d9; }
-.podcast-catchup { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; }
+.podcast-catchup {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px;
+  /* stays in view while a long episode list scrolls, so its status line is always seen */
+  position: sticky; top: 0; z-index: 1; background: #fff; border-bottom: 1px solid #e8e8e8;
+}
 .podcast-catchup-label { font-size: 13px; }
 .podcast-catchup-slider { width: 160px; }
 .podcast-ep-btn.podcast-keep-on { background: #fff8e1; border-color: #f9a825; color: #f9a825; }
@@ -1911,17 +1986,7 @@ export class AudioInfoPlayer extends _Base {
       `<span class="drill-context-label">🎙 ${this._escHtml(label)}</span>` +
       `</div>`;
 
-    const groups: Array<{ title: string; items: PodcastEpisode[] }> = [
-      { title: "New", items: episodes.filter((e) => e.Status === "new") },
-      {
-        title: "Downloaded",
-        items: episodes.filter((e) => e.Status === "downloaded"),
-      },
-      {
-        title: "Listened",
-        items: episodes.filter((e) => e.Status === "listened"),
-      },
-    ].filter((g) => g.items.length > 0);
+    const groups = groupPodcastEpisodes(episodes);
 
     if (groups.length === 0) {
       this._setListContent(
@@ -2014,40 +2079,55 @@ export class AudioInfoPlayer extends _Base {
    * refresh.
    */
   private async _handlePodcastEpisodeAction(btn: HTMLElement): Promise<void> {
+    const d = btn.dataset;
+    const id = d.podcastDownload ?? d.podcastQueue ?? d.podcastListen ??
+      d.podcastUnlisten ?? d.podcastKeep ?? d.podcastMigrate ??
+      d.podcastDelete ?? "";
+    const before = this.podcastEpisodesMap.get(id);
+    if (!before) return;
+    const panel = this.qs<HTMLElement>(".list-panel");
+    let action: PodcastAction;
+    let after: PodcastEpisode = before;
     try {
-      if (btn.dataset.podcastDownload !== undefined) {
-        this._setCatchUpStatus("Downloading…", "");
+      if (d.podcastDownload !== undefined) {
+        action = "download";
+        this._setCatchUpStatus(`Downloading “${before.Title}”…`, "");
         btn.setAttribute("disabled", "");
-        await this.api.downloadPodcastEpisode(btn.dataset.podcastDownload);
-      } else if (btn.dataset.podcastQueue !== undefined) {
-        const ep = this.podcastEpisodesMap.get(btn.dataset.podcastQueue);
-        if (ep) this._addToQueue([podcastEpisodeToTrack(ep)]);
+        after = await this.api.downloadPodcastEpisode(id);
+      } else if (d.podcastQueue !== undefined) {
+        this._addToQueue([podcastEpisodeToTrack(before)]);
+        this._setCatchUpStatus(podcastActionMessage("queue", before), "ok");
         return;
-      } else if (btn.dataset.podcastListen !== undefined) {
-        await this.api.markPodcastEpisodeListened(btn.dataset.podcastListen);
-      } else if (btn.dataset.podcastUnlisten !== undefined) {
-        await this.api.markPodcastEpisodeUnlistened(
-          btn.dataset.podcastUnlisten,
-        );
-      } else if (btn.dataset.podcastKeep !== undefined) {
-        const ep = this.podcastEpisodesMap.get(btn.dataset.podcastKeep);
-        if (ep) await this.api.setPodcastEpisodeKeep(ep.ID, !ep.Keep);
-      } else if (btn.dataset.podcastMigrate !== undefined) {
+      } else if (d.podcastListen !== undefined) {
+        action = "listen";
+        await this.api.markPodcastEpisodeListened(id);
+      } else if (d.podcastUnlisten !== undefined) {
+        action = "unlisten";
+        await this.api.markPodcastEpisodeUnlistened(id);
+      } else if (d.podcastKeep !== undefined) {
+        action = "keep";
+        after = { ...before, Keep: !before.Keep };
+        await this.api.setPodcastEpisodeKeep(id, after.Keep);
+      } else if (d.podcastMigrate !== undefined) {
+        action = "migrate";
         const dest = prompt(
           "Migrate to which folder under your audio library? (e.g. Classical/Lectures)",
         );
         if (dest === null || !dest.trim()) return;
-        await this.api.migratePodcastEpisode(
-          btn.dataset.podcastMigrate,
-          dest.trim(),
-        );
-      } else if (btn.dataset.podcastDelete !== undefined) {
+        await this.api.migratePodcastEpisode(id, dest.trim());
+      } else if (d.podcastDelete !== undefined) {
+        action = "delete";
         if (!confirm("Delete this episode and its downloaded file?")) return;
-        await this.api.deletePodcastEpisode(btn.dataset.podcastDelete);
+        await this.api.deletePodcastEpisode(id);
       } else {
         return;
       }
+      // Redraw so the row moves to its new group, but stay where the person
+      // was in a long list, and say what happened (the redraw clears the line).
+      const scrollTop = panel.scrollTop;
       await this._drillDownPodcastShow(this.podcastDrilldownLabel);
+      this.qs<HTMLElement>(".list-panel").scrollTop = scrollTop;
+      this._setCatchUpStatus(podcastActionMessage(action, after), "ok");
     } catch (e) {
       console.warn("podcast episode action:", String(e));
       btn.removeAttribute("disabled");

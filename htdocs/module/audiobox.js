@@ -1181,6 +1181,43 @@ function podcastDurationText(ep) {
   const iso = `PT${Math.floor(t / 3600)}H${Math.floor(t % 3600 / 60)}M${t % 60}S`;
   return "~" + formatDuration(iso);
 }
+function podcastActionMessage(action, ep) {
+  const t = `\u201C${ep.Title}\u201D`;
+  switch (action) {
+    case "download": {
+      const size = ep.Length > 0 ? ` (${formatPodcastSize(ep.Length)})` : "";
+      return `Downloaded ${t}${size} \u2014 it is now under Downloaded`;
+    }
+    case "queue":
+      return `Added ${t} to the queue`;
+    case "listen":
+      return `Marked ${t} listened`;
+    case "unlisten":
+      return `Marked ${t} unlistened`;
+    case "keep":
+      return ep.Keep ? `Keeping ${t}` : `No longer keeping ${t}`;
+    case "migrate":
+      return `Moved ${t} into the library`;
+    case "delete":
+      return `Deleted ${t}`;
+  }
+}
+function groupPodcastEpisodes(episodes) {
+  return [
+    {
+      title: "Downloaded",
+      items: episodes.filter((e) => e.Status === "downloaded")
+    },
+    {
+      title: "New",
+      items: episodes.filter((e) => e.Status === "new")
+    },
+    {
+      title: "Listened",
+      items: episodes.filter((e) => e.Status === "listened")
+    }
+  ].filter((g) => g.items.length > 0);
+}
 function catchUpLabel(published, k, timeZone) {
   return `Newest ${k} \xB7 back to ${formatPodcastDate(published[k - 1] ?? "", timeZone)}`;
 }
@@ -1454,7 +1491,11 @@ var STYLES = `
 .podcast-row { cursor: pointer; }
 .podcast-row:hover { background: #f0f6ff; }
 .podcast-row-open { padding: 0 10px; font-size: 20px; color: #4a90d9; }
-.podcast-catchup { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; }
+.podcast-catchup {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px;
+  /* stays in view while a long episode list scrolls, so its status line is always seen */
+  position: sticky; top: 0; z-index: 1; background: #fff; border-bottom: 1px solid #e8e8e8;
+}
 .podcast-catchup-label { font-size: 13px; }
 .podcast-catchup-slider { width: 160px; }
 .podcast-ep-btn.podcast-keep-on { background: #fff8e1; border-color: #f9a825; color: #f9a825; }
@@ -2055,20 +2096,7 @@ var AudioInfoPlayer = class extends _Base {
     this.podcastEpisodesMap.clear();
     for (const ep of episodes) this.podcastEpisodesMap.set(ep.ID, ep);
     const backBar = `<div class="drill-back-bar"><button class="drill-back-btn" data-podcast-back>\u2190 Back</button><span class="drill-context-label">\u{1F399} ${this._escHtml(label)}</span></div>`;
-    const groups = [
-      {
-        title: "New",
-        items: episodes.filter((e) => e.Status === "new")
-      },
-      {
-        title: "Downloaded",
-        items: episodes.filter((e) => e.Status === "downloaded")
-      },
-      {
-        title: "Listened",
-        items: episodes.filter((e) => e.Status === "listened")
-      }
-    ].filter((g) => g.items.length > 0);
+    const groups = groupPodcastEpisodes(episodes);
     if (groups.length === 0) {
       this._setListContent(backBar + '<div class="list-empty">No episodes yet \u2014 press Sync Podcasts (Library panel).</div>');
       return;
@@ -2107,35 +2135,54 @@ var AudioInfoPlayer = class extends _Base {
    * refresh.
    */
   async _handlePodcastEpisodeAction(btn) {
+    const d = btn.dataset;
+    const id = d.podcastDownload ?? d.podcastQueue ?? d.podcastListen ?? d.podcastUnlisten ?? d.podcastKeep ?? d.podcastMigrate ?? d.podcastDelete ?? "";
+    const before = this.podcastEpisodesMap.get(id);
+    if (!before) return;
+    const panel = this.qs(".list-panel");
+    let action;
+    let after = before;
     try {
-      if (btn.dataset.podcastDownload !== void 0) {
-        this._setCatchUpStatus("Downloading\u2026", "");
+      if (d.podcastDownload !== void 0) {
+        action = "download";
+        this._setCatchUpStatus(`Downloading \u201C${before.Title}\u201D\u2026`, "");
         btn.setAttribute("disabled", "");
-        await this.api.downloadPodcastEpisode(btn.dataset.podcastDownload);
-      } else if (btn.dataset.podcastQueue !== void 0) {
-        const ep = this.podcastEpisodesMap.get(btn.dataset.podcastQueue);
-        if (ep) this._addToQueue([
-          podcastEpisodeToTrack(ep)
+        after = await this.api.downloadPodcastEpisode(id);
+      } else if (d.podcastQueue !== void 0) {
+        this._addToQueue([
+          podcastEpisodeToTrack(before)
         ]);
+        this._setCatchUpStatus(podcastActionMessage("queue", before), "ok");
         return;
-      } else if (btn.dataset.podcastListen !== void 0) {
-        await this.api.markPodcastEpisodeListened(btn.dataset.podcastListen);
-      } else if (btn.dataset.podcastUnlisten !== void 0) {
-        await this.api.markPodcastEpisodeUnlistened(btn.dataset.podcastUnlisten);
-      } else if (btn.dataset.podcastKeep !== void 0) {
-        const ep = this.podcastEpisodesMap.get(btn.dataset.podcastKeep);
-        if (ep) await this.api.setPodcastEpisodeKeep(ep.ID, !ep.Keep);
-      } else if (btn.dataset.podcastMigrate !== void 0) {
+      } else if (d.podcastListen !== void 0) {
+        action = "listen";
+        await this.api.markPodcastEpisodeListened(id);
+      } else if (d.podcastUnlisten !== void 0) {
+        action = "unlisten";
+        await this.api.markPodcastEpisodeUnlistened(id);
+      } else if (d.podcastKeep !== void 0) {
+        action = "keep";
+        after = {
+          ...before,
+          Keep: !before.Keep
+        };
+        await this.api.setPodcastEpisodeKeep(id, after.Keep);
+      } else if (d.podcastMigrate !== void 0) {
+        action = "migrate";
         const dest = prompt("Migrate to which folder under your audio library? (e.g. Classical/Lectures)");
         if (dest === null || !dest.trim()) return;
-        await this.api.migratePodcastEpisode(btn.dataset.podcastMigrate, dest.trim());
-      } else if (btn.dataset.podcastDelete !== void 0) {
+        await this.api.migratePodcastEpisode(id, dest.trim());
+      } else if (d.podcastDelete !== void 0) {
+        action = "delete";
         if (!confirm("Delete this episode and its downloaded file?")) return;
-        await this.api.deletePodcastEpisode(btn.dataset.podcastDelete);
+        await this.api.deletePodcastEpisode(id);
       } else {
         return;
       }
+      const scrollTop = panel.scrollTop;
       await this._drillDownPodcastShow(this.podcastDrilldownLabel);
+      this.qs(".list-panel").scrollTop = scrollTop;
+      this._setCatchUpStatus(podcastActionMessage(action, after), "ok");
     } catch (e) {
       console.warn("podcast episode action:", String(e));
       btn.removeAttribute("disabled");
@@ -3196,6 +3243,7 @@ export {
   formatDuration,
   formatPodcastDate,
   formatPodcastSize,
+  groupPodcastEpisodes,
   isFieldScopedQuery,
   jumpAttrs,
   jumpLetter,
@@ -3204,6 +3252,7 @@ export {
   literalJumpLetter,
   mergePodcastShows,
   parseDurationSecs,
+  podcastActionMessage,
   podcastCatchUpMax,
   podcastDurationText,
   podcastEpisodeToTrack,

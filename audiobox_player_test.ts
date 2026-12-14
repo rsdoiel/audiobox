@@ -21,6 +21,8 @@ import {
   catchUpLabel,
   formatPodcastDate,
   formatPodcastSize,
+  groupPodcastEpisodes,
+  podcastActionMessage,
   mergePodcastShows,
   podcastDurationText,
   podcastCatchUpMax,
@@ -877,4 +879,34 @@ Deno.test("mergePodcastShows - a renamed subscription keeps its episodes by feed
   assertEquals(rows[0].episodeCount, 9);
   // Episodes are stored under the label they were synced with, so that is the one to open.
   assertEquals(rows[0].label, "Old Name");
+});
+
+Deno.test("groupPodcastEpisodes - playable first: Downloaded, then New, then Listened; empty groups dropped", () => {
+  const eps = [
+    sampleEpisode({ ID: "a", Status: "new" }),
+    sampleEpisode({ ID: "b", Status: "listened" }),
+    sampleEpisode({ ID: "c", Status: "downloaded" }),
+    sampleEpisode({ ID: "d", Status: "new" }),
+  ];
+  const groups = groupPodcastEpisodes(eps);
+  assertEquals(groups.map((g) => g.title), ["Downloaded", "New", "Listened"]);
+  assertEquals(groups[1].items.map((e) => e.ID), ["a", "d"]); // order within a group is kept
+  assertEquals(groupPodcastEpisodes([sampleEpisode({ Status: "new" })]).map((g) => g.title), ["New"]);
+  assertEquals(groupPodcastEpisodes([]), []);
+});
+
+Deno.test("podcastActionMessage - says what happened to which episode", () => {
+  const ep = sampleEpisode({ Title: "Veto Corleone", Length: 7_940_582, Status: "downloaded" });
+  assertEquals(
+    podcastActionMessage("download", ep),
+    "Downloaded “Veto Corleone” (7.9 MB) — it is now under Downloaded",
+  );
+  assertEquals(podcastActionMessage("listen", ep), "Marked “Veto Corleone” listened");
+  assertEquals(podcastActionMessage("unlisten", ep), "Marked “Veto Corleone” unlistened");
+  assertEquals(podcastActionMessage("keep", sampleEpisode({ Title: "T", Keep: true })), "Keeping “T”");
+  assertEquals(podcastActionMessage("keep", sampleEpisode({ Title: "T", Keep: false })), "No longer keeping “T”");
+  assertEquals(podcastActionMessage("delete", ep), "Deleted “Veto Corleone”");
+  assertEquals(podcastActionMessage("queue", ep), "Added “Veto Corleone” to the queue");
+  assertEquals(podcastActionMessage("migrate", ep), "Moved “Veto Corleone” into the library");
+  assertEquals(podcastActionMessage("download", sampleEpisode({ Title: "T", Length: 0 })), "Downloaded “T” — it is now under Downloaded");
 });
