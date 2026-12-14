@@ -378,14 +378,22 @@ func (c *Collection) syncFeed(client *http.Client, sub Subscription) (int, []Pod
 		return 0, nil, err
 	}
 
+	// An episode cataloged before the length column existed needs the feed read
+	// in full, so a 304 would leave it sizeless until the feed next changed.
+	missing, err := c.feedHasEpisodesWithoutLength(sub.FeedURL)
+	if err != nil {
+		return 0, nil, err
+	}
+	sendValidators := !missing
+
 	req, err := http.NewRequest(http.MethodGet, sub.FeedURL, nil)
 	if err != nil {
 		return 0, nil, fmt.Errorf("building request for %s: %w", sub.FeedURL, err)
 	}
-	if etag != "" {
+	if etag != "" && sendValidators {
 		req.Header.Set("If-None-Match", etag)
 	}
-	if lastModified != "" {
+	if lastModified != "" && sendValidators {
 		req.Header.Set("If-Modified-Since", lastModified)
 	}
 
@@ -441,6 +449,20 @@ func (c *Collection) syncFeed(client *http.Client, sub Subscription) (int, []Pod
 	}
 	sort.SliceStable(fresh, func(i, j int) bool { return fresh[i].Published > fresh[j].Published })
 	return count, fresh, nil
+}
+
+// feedHasEpisodesWithoutLength reports whether any episode of the feed was
+// cataloged before lengths were recorded (length NULL).
+func (c *Collection) feedHasEpisodesWithoutLength(feedURL string) (bool, error) {
+	var one int
+	err := c.db.QueryRow(`SELECT 1 FROM podcast_episodes WHERE feed_url = ? AND length IS NULL LIMIT 1`, feedURL).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("checking episode lengths for %s: %w", feedURL, err)
+	}
+	return true, nil
 }
 
 // feedLastSynced returns when a feed was last synced as a UTC RFC 3339
@@ -503,13 +525,6 @@ func enclosureLength(item *gofeed.Item) int64 {
 	n, err := strconv.ParseInt(strings.TrimSpace(item.Enclosures[0].Length), 10, 64)
 	if err != nil || n < 0 {
 		return 0
-	}
-	return n
-}
-
-func nullableInt(n int64) interface{} {
-	if n <= 0 {
-		return nil
 	}
 	return n
 }
@@ -609,11 +624,10 @@ func (c *Collection) insertEpisode(feedURL, showLabel string, item *gofeed.Item)
 		return "", false, err
 	}
 	if exists {
-		// Episodes cataloged before the length column existed have none.
-		if n := enclosureLength(item); n > 0 {
-			if _, err := c.db.Exec(`UPDATE podcast_episodes SET length = ? WHERE feed_url = ? AND guid = ? AND length IS NULL`, n, feedURL, guid); err != nil {
-				return "", false, fmt.Errorf("recording length of %q: %w", guid, err)
-			}
+		// Episodes cataloged before the length column existed have NULL;
+		// record what the feed says (0 if it says nothing) so we look once.
+		if _, err := c.db.Exec(`UPDATE podcast_episodes SET length = ? WHERE feed_url = ? AND guid = ? AND length IS NULL`, enclosureLength(item), feedURL, guid); err != nil {
+			return "", false, fmt.Errorf("recording length of %q: %w", guid, err)
 		}
 		return "", false, nil
 	}
@@ -637,7 +651,7 @@ func (c *Collection) insertEpisode(feedURL, showLabel string, item *gofeed.Item)
 		INSERT INTO podcast_episodes
 			(id, feed_url, show_label, guid, title, published, enclosure_url, length, duration, status)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, id, feedURL, showLabel, guid, item.Title, published, enclosureURL, nullableInt(length), nullableString(duration), PodcastStatusNew)
+	`, id, feedURL, showLabel, guid, item.Title, published, enclosureURL, length, nullableString(duration), PodcastStatusNew)
 	if err != nil {
 		return "", false, fmt.Errorf("inserting episode %q: %w", guid, err)
 	}

@@ -531,3 +531,41 @@ func TestFormatPodcastDate(t *testing.T) {
 		}
 	}
 }
+
+// A feed that answers 304 Not Modified is never re-read, so episodes
+// cataloged before the length column existed would stay sizeless until the
+// feed next changed. A missing length makes sync read the feed in full.
+func TestSyncBackfillsLengthsEvenWhenFeedIsNotModified(t *testing.T) {
+	col, cleanup := setupTestCollection(t)
+	defer cleanup()
+
+	srv, fullFetches := newTestFeedServer(t) // honours If-None-Match with 304
+	defer srv.Close()
+	subscribeTo(t, col, "Test Show", srv.URL)
+
+	if _, err := col.SyncPodcasts(); err != nil {
+		t.Fatalf("SyncPodcasts (first): %v", err)
+	}
+	if _, err := col.SyncPodcasts(); err != nil {
+		t.Fatalf("SyncPodcasts (second): %v", err)
+	}
+	if *fullFetches != 1 {
+		t.Fatalf("with every length known, the second sync should be a 304; full fetches = %d", *fullFetches)
+	}
+
+	if _, err := col.db.Exec(`UPDATE podcast_episodes SET length = NULL`); err != nil {
+		t.Fatalf("clearing lengths: %v", err)
+	}
+	if _, err := col.SyncPodcasts(); err != nil {
+		t.Fatalf("SyncPodcasts (third): %v", err)
+	}
+	if *fullFetches != 2 {
+		t.Errorf("a missing length should force a full read; full fetches = %d, want 2", *fullFetches)
+	}
+	eps, _ := col.ListPodcastEpisodes(srv.URL)
+	for _, e := range eps {
+		if e.Length == 0 {
+			t.Errorf("%s still has no length", e.GUID)
+		}
+	}
+}
