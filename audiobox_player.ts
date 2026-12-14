@@ -573,6 +573,49 @@ export function podcastEpisodeToTrack(ep: PodcastEpisode): QueueTrack {
   };
 }
 
+/** podcastCatchUpMax is the largest number the catch-up slider offers for a
+ * show: its episode count, capped at 100 (a show can have close to a thousand
+ * back-catalog episodes, and a slider that long cannot be set to a number).
+ *
+ * Parameters:
+ *   total (number) — how many episodes the show has
+ *
+ * Returns:
+ *   number — the slider's maximum; 0 when the show has no episodes
+ *
+ * Example:
+ *   podcastCatchUpMax(966); // 100
+ */
+export function podcastCatchUpMax(total: number): number {
+  return Math.min(Math.max(total, 0), 100);
+}
+
+/** renderPodcastCatchUp renders the "download the newest N episodes" panel
+ * shown above a show's episode list: a slider from 1 to podcastCatchUpMax
+ * (starting at 3, the sync's own default), the chosen number, a Download now
+ * button and a status line.
+ *
+ * Parameters:
+ *   total (number) — how many episodes the show has
+ *
+ * Returns:
+ *   string — HTML, or "" when the show has no episodes
+ *
+ * Example:
+ *   this._setListContent(backBar + renderPodcastCatchUp(episodes.length) + body);
+ */
+export function renderPodcastCatchUp(total: number): string {
+  const max = podcastCatchUpMax(total);
+  if (max < 1) return "";
+  const start = Math.min(3, max);
+  return `<div class="podcast-catchup">` +
+    `<label>Keep the newest <span class="podcast-catchup-count">${start}</span> downloaded ` +
+    `<input type="range" class="podcast-catchup-slider" min="1" max="${max}" value="${start}" /></label>` +
+    `<button class="lib-btn podcast-catchup-btn">Download now</button>` +
+    `<span class="lib-status podcast-catchup-status"></span>` +
+    `</div>`;
+}
+
 // ---------------------------------------------------------------------------
 // Shadow DOM template
 // ---------------------------------------------------------------------------
@@ -837,6 +880,9 @@ const STYLES = `
   border-radius: 4px; font-size: 12px;
 }
 .podcast-subscribe-status { display: block; padding: 0 10px 8px; }
+.podcast-catchup { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; }
+.podcast-catchup label { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.podcast-catchup-slider { width: 160px; }
 .podcast-ep-btn.podcast-keep-on { background: #fff8e1; border-color: #f9a825; color: #f9a825; }
 `;
 
@@ -1005,6 +1051,7 @@ export class AudioInfoPlayer extends _Base {
   private sweepPollTimer = 0;
   private podcastSyncPollTimer = 0;
   private podcastSweepPollTimer = 0;
+  private podcastDownloadPollTimer = 0;
   private podcastEpisodesMap = new Map<string, PodcastEpisode>();
   private podcastDrilldownLabel = "";
 
@@ -1723,7 +1770,7 @@ export class AudioInfoPlayer extends _Base {
       g.items.map((ep) => this._renderPodcastEpisodeRow(ep)).join("")
     ).join("");
 
-    this._setListContent(backBar + body);
+    this._setListContent(backBar + renderPodcastCatchUp(episodes.length) + body);
   }
 
   private _renderPodcastEpisodeRow(ep: PodcastEpisode): string {
@@ -1800,6 +1847,8 @@ export class AudioInfoPlayer extends _Base {
   private async _handlePodcastEpisodeAction(btn: HTMLElement): Promise<void> {
     try {
       if (btn.dataset.podcastDownload !== undefined) {
+        this._setCatchUpStatus("Downloading…", "");
+        btn.setAttribute("disabled", "");
         await this.api.downloadPodcastEpisode(btn.dataset.podcastDownload);
       } else if (btn.dataset.podcastQueue !== undefined) {
         const ep = this.podcastEpisodesMap.get(btn.dataset.podcastQueue);
@@ -1832,7 +1881,78 @@ export class AudioInfoPlayer extends _Base {
       await this._drillDownPodcastShow(this.podcastDrilldownLabel);
     } catch (e) {
       console.warn("podcast episode action:", String(e));
+      btn.removeAttribute("disabled");
+      this._setCatchUpStatus(`Failed: ${String(e)}`, "error");
     }
+  }
+
+  /** _setCatchUpStatus writes the one status line under the show view's
+   * catch-up panel; it is where single-episode and batch downloads report.
+   */
+  private _setCatchUpStatus(text: string, cls: "" | "ok" | "error"): void {
+    const el = this.shadow.querySelector<HTMLElement>(".podcast-catchup-status");
+    if (!el) return;
+    el.className = cls ? `lib-status ${cls}` : "lib-status";
+    el.textContent = text;
+  }
+
+  /** _startPodcastCatchUp starts the server-side download of the current
+   * show's newest N episodes (N from the slider), polls its progress into
+   * the status line, and reloads the episode list when it finishes so the
+   * new ⊕ buttons appear.
+   */
+  private async _startPodcastCatchUp(): Promise<void> {
+    const label = this.podcastDrilldownLabel;
+    const slider = this.qs<HTMLInputElement>(".podcast-catchup-slider");
+    const btn = this.qs<HTMLButtonElement>(".podcast-catchup-btn");
+    const count = parseInt(slider.value, 10);
+    btn.disabled = true;
+    this._setCatchUpStatus("Starting…", "");
+    try {
+      await this.api.downloadPodcastShow(label, count);
+    } catch (e) {
+      btn.disabled = false;
+      this._setCatchUpStatus(String(e), "error");
+      return;
+    }
+    if (this.podcastDownloadPollTimer) {
+      clearInterval(this.podcastDownloadPollTimer);
+    }
+    this.podcastDownloadPollTimer = setInterval(async () => {
+      try {
+        const s = await this.api.podcastDownloadStatus();
+        if (s.status === "running") {
+          this._setCatchUpStatus(
+            s.total ? `Downloading ${s.done ?? 0} of ${s.total}…` : "Downloading…",
+            "",
+          );
+          return;
+        }
+        clearInterval(this.podcastDownloadPollTimer);
+        this.podcastDownloadPollTimer = 0;
+        let text = "";
+        let cls: "ok" | "error" = "ok";
+        if (s.status === "error") {
+          text = `Error: ${s.error ?? "unknown"}`;
+          cls = "error";
+        } else {
+          const n = s.downloaded ?? 0;
+          text = `Downloaded ${n} episode${n !== 1 ? "s" : ""}`;
+          if (n === 0 && !s.failed) text = "Already downloaded";
+          if (s.failed) {
+            text += `; ${s.failed} failed (${s.errors?.[0] ?? "unknown error"})`;
+            cls = "error";
+          }
+        }
+        // Only repaint if the user is still looking at that show.
+        if (this.podcastDrilldownLabel === label) {
+          await this._drillDownPodcastShow(label);
+          this._setCatchUpStatus(text, cls);
+        }
+      } catch (e) {
+        console.warn("podcast download poll:", e);
+      }
+    }, 1000) as unknown as number;
   }
 
   private async _handleAddPodcastSubscription(): Promise<void> {
@@ -2144,6 +2264,15 @@ export class AudioInfoPlayer extends _Base {
       }
     });
 
+    // Catch-up slider: show the chosen number as it moves.
+    this.qs(".list-panel").addEventListener("input", (e: Event) => {
+      const t = e.target as HTMLInputElement;
+      if (t.classList?.contains("podcast-catchup-slider")) {
+        const out = this.shadow.querySelector(".podcast-catchup-count");
+        if (out) out.textContent = t.value;
+      }
+    });
+
     // Browse/result list clicks (delegated on list-panel)
     this.qs(".list-panel").addEventListener("click", (e: Event) => {
       // Podcast episode action buttons (download/queue/listen/keep/migrate/delete).
@@ -2153,6 +2282,12 @@ export class AudioInfoPlayer extends _Base {
       );
       if (podcastBtn) {
         this._handlePodcastEpisodeAction(podcastBtn);
+        return;
+      }
+
+      // Download now (catch-up) button in a show's episode view.
+      if ((e.target as Element).closest(".podcast-catchup-btn")) {
+        this._startPodcastCatchUp();
         return;
       }
 
@@ -2826,9 +2961,16 @@ export class AudioInfoPlayer extends _Base {
           const n = s.new_episodes ?? 0;
           const feeds = s.feeds_checked ?? 0;
           status.className = "lib-status ok";
+          const d = s.downloaded ?? 0;
           status.textContent = `${n} new episode${
             n !== 1 ? "s" : ""
-          } across ${feeds} feed${feeds !== 1 ? "s" : ""}`;
+          }, ${d} downloaded, across ${feeds} feed${feeds !== 1 ? "s" : ""}`;
+          if (s.feed_errors && Object.keys(s.feed_errors).length > 0) {
+            status.className = "lib-status error";
+            status.textContent += ` — ${
+              Object.keys(s.feed_errors).length
+            } feed(s) had errors: ${Object.values(s.feed_errors)[0]}`;
+          }
           if (this.currentBrowseTab === "podcasts") this._loadTab("podcasts");
         } else if (s.status === "error") {
           clearInterval(this.podcastSyncPollTimer);

@@ -752,3 +752,73 @@ Deno.test("queryTracks - sends genre", async () => {
     restoreFetch();
   }
 });
+
+Deno.test("downloadPodcastShow - posts the count as JSON to the show's download endpoint", async () => {
+  let capturedUrl = "";
+  let capturedInit: RequestInit | undefined;
+  globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    capturedUrl = String(input);
+    capturedInit = init;
+    return Promise.resolve(
+      new Response(JSON.stringify({ status: "started", started_at: "t" }), {
+        status: 202,
+      }),
+    );
+  };
+  try {
+    const api = new AudioInfoAPI("http://localhost:8010");
+    const s = await api.downloadPodcastShow("Heather Cox Richardson", 7);
+    assertEquals(
+      capturedUrl,
+      "http://localhost:8010/api/podcasts/shows/Heather%20Cox%20Richardson/download",
+    );
+    assertEquals(capturedInit?.method, "POST");
+    assertEquals(JSON.parse(String(capturedInit?.body)), { count: 7 });
+    assertEquals(s.status, "started");
+  } finally {
+    restoreFetch();
+  }
+});
+
+Deno.test("downloadPodcastShow - surfaces the server's error message", async () => {
+  globalThis.fetch = () =>
+    Promise.resolve(
+      new Response(JSON.stringify({ error: "podcast download already in progress" }), {
+        status: 409,
+      }),
+    );
+  try {
+    const api = new AudioInfoAPI();
+    let msg = "";
+    try {
+      await api.downloadPodcastShow("X", 3);
+    } catch (e) {
+      msg = (e as Error).message;
+    }
+    assertEquals(msg, "podcast download already in progress");
+  } finally {
+    restoreFetch();
+  }
+});
+
+Deno.test("podcastDownloadStatus - returns progress while running and counts when done", async () => {
+  mockFetch({ status: "running", show: "X", done: 1, total: 4 });
+  try {
+    const api = new AudioInfoAPI();
+    const s = await api.podcastDownloadStatus();
+    assertEquals(s.status, "running");
+    assertEquals(s.done, 1);
+    assertEquals(s.total, 4);
+  } finally {
+    restoreFetch();
+  }
+  mockFetch({ status: "completed", requested: 4, downloaded: 3, failed: 1, errors: ["a: boom"] });
+  try {
+    const s = await new AudioInfoAPI().podcastDownloadStatus();
+    assertEquals(s.downloaded, 3);
+    assertEquals(s.failed, 1);
+    assertEquals(s.errors, ["a: boom"]);
+  } finally {
+    restoreFetch();
+  }
+});

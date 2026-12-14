@@ -153,7 +153,21 @@ export interface PodcastShowSummary {
 export interface PodcastSyncStatus extends ScanStatus {
   feeds_checked?: number;
   new_episodes?: number;
+  downloaded?: number;
   feed_errors?: Record<string, string>;
+}
+
+/** PodcastDownloadStatus extends ScanStatus with the progress and outcome of
+ * a "download the newest N episodes of a show" job: done/total while running;
+ * requested/downloaded/failed (and one message per failure) once completed. */
+export interface PodcastDownloadStatus extends ScanStatus {
+  show?: string;
+  done?: number;
+  total?: number;
+  requested?: number;
+  downloaded?: number;
+  failed?: number;
+  errors?: string[];
 }
 
 /** PodcastSweepStatus extends ScanStatus with an episodes_removed count. */
@@ -854,8 +868,8 @@ export class AudioInfoAPI {
   }
 
   /** startPodcastSync initiates an asynchronous check of every subscribed
-   * feed for new episodes. Sync only discovers episode metadata; it does
-   * not download audio.
+   * feed for new episodes and downloads the newest few of each (3 by default;
+   * podcastAutoDownload in audio.yaml).
    *
    * Returns:
    *   Promise<ScanStarted> — confirmation with started_at timestamp; throws on 409 conflict
@@ -888,6 +902,50 @@ export class AudioInfoAPI {
    */
   async podcastSyncStatus(): Promise<PodcastSyncStatus> {
     return this.getJSON<PodcastSyncStatus>("/api/podcasts/sync/status");
+  }
+
+  /** downloadPodcastShow starts an asynchronous download of a show's newest
+   * count episodes (those not already on disk). Poll podcastDownloadStatus
+   * for progress.
+   *
+   * Parameters:
+   *   label (string) — the show label
+   *   count (number) — how many of the newest episodes to have downloaded (1..500)
+   *
+   * Returns:
+   *   Promise<ScanStarted> — confirmation; throws with the server's message on 400, 404 or 409 (already running)
+   *
+   * Example:
+   *   await api.downloadPodcastShow("Radiolab", 10);
+   */
+  async downloadPodcastShow(label: string, count: number): Promise<ScanStarted> {
+    const resp = await fetch(
+      this.baseUrl + `/api/podcasts/shows/${encodeURIComponent(label)}/download`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ count }),
+      },
+    );
+    if (resp.status !== 202) {
+      const body = await resp.json().catch(() => ({
+        error: resp.statusText,
+      })) as { error?: string };
+      throw new Error(body.error ?? resp.statusText);
+    }
+    return resp.json() as Promise<ScanStarted>;
+  }
+
+  /** podcastDownloadStatus returns the state of the async show download.
+   *
+   * Returns:
+   *   Promise<PodcastDownloadStatus> — idle | running (done/total) | completed (requested/downloaded/failed) | error
+   *
+   * Example:
+   *   const s = await api.podcastDownloadStatus();
+   */
+  async podcastDownloadStatus(): Promise<PodcastDownloadStatus> {
+    return this.getJSON<PodcastDownloadStatus>("/api/podcasts/download/status");
   }
 
   /** listPodcastShows returns every subscribed show with its episode count

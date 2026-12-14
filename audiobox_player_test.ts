@@ -18,8 +18,10 @@ import {
   literalJumpLetter,
   parseDurationSecs,
   PLAYER_TEMPLATE,
+  podcastCatchUpMax,
   podcastEpisodeToTrack,
   renderJumpBar,
+  renderPodcastCatchUp,
   scopedSearchQuery,
   searchResultNames,
   shuffleQueue,
@@ -731,4 +733,44 @@ Deno.test("searchResultNames - genres: field-scoped query keeps every genre on a
     "Pop",
     "Rock",
   ]);
+});
+
+// ---------------------------------------------------------------------------
+// podcast catch-up panel
+// ---------------------------------------------------------------------------
+
+Deno.test("podcastCatchUpMax - is the episode count, capped at 100", () => {
+  assertEquals(podcastCatchUpMax(0), 0);
+  assertEquals(podcastCatchUpMax(2), 2);
+  assertEquals(podcastCatchUpMax(100), 100);
+  assertEquals(podcastCatchUpMax(966), 100);
+});
+
+Deno.test("renderPodcastCatchUp - slider runs 1..max and starts at 3", () => {
+  const doc = new DOMParser().parseFromString(
+    `<html><body>${renderPodcastCatchUp(966)}</body></html>`,
+    "text/html",
+  )!;
+  const slider = doc.querySelector("input.podcast-catchup-slider")!;
+  assertEquals(slider.getAttribute("type"), "range");
+  assertEquals(slider.getAttribute("min"), "1");
+  assertEquals(slider.getAttribute("max"), "100");
+  assertEquals(slider.getAttribute("value"), "3");
+  assertEquals(doc.querySelector(".podcast-catchup-count")?.textContent, "3");
+  assertEquals(doc.querySelector("button.podcast-catchup-btn") !== null, true);
+  assertEquals(doc.querySelector(".podcast-catchup-status") !== null, true);
+});
+
+Deno.test("renderPodcastCatchUp - a show with 2 episodes starts at 2, not 3", () => {
+  const doc = new DOMParser().parseFromString(
+    `<html><body>${renderPodcastCatchUp(2)}</body></html>`,
+    "text/html",
+  )!;
+  const slider = doc.querySelector("input.podcast-catchup-slider")!;
+  assertEquals(slider.getAttribute("max"), "2");
+  assertEquals(slider.getAttribute("value"), "2");
+});
+
+Deno.test("renderPodcastCatchUp - a show with no episodes renders nothing", () => {
+  assertEquals(renderPodcastCatchUp(0), "");
 });
