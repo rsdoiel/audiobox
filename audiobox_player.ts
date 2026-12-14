@@ -590,27 +590,87 @@ export function podcastCatchUpMax(total: number): number {
   return Math.min(Math.max(total, 0), 100);
 }
 
-/** renderPodcastCatchUp renders the "download the newest N episodes" panel
- * shown above a show's episode list: a slider from 1 to podcastCatchUpMax
- * (starting at 3, the sync's own default), the chosen number, a Download now
- * button and a status line.
+/** formatPodcastDate shows when an episode was published as its UTC date,
+ * followed by the viewer's local date in parentheses when that is a different
+ * day. A show that publishes late in the western Pacific's evening is on
+ * another calendar day there than in UTC, and the feed's date is the UTC one.
  *
  * Parameters:
- *   total (number) — how many episodes the show has
+ *   iso      (string) — an RFC 3339 timestamp, as PodcastEpisode.Published
+ *   timeZone (string) — IANA zone to treat as local; defaults to the browser's
  *
  * Returns:
- *   string — HTML, or "" when the show has no episodes
+ *   string — "2026-12-12", or "2026-12-12 (2026-12-11 local)"; "" if iso is empty or unparseable
  *
  * Example:
- *   this._setListContent(backBar + renderPodcastCatchUp(episodes.length) + body);
+ *   formatPodcastDate("2026-12-12T03:00:00Z", "America/Los_Angeles"); // "2026-12-12 (2026-12-11 local)"
  */
-export function renderPodcastCatchUp(total: number): string {
-  const max = podcastCatchUpMax(total);
+export function formatPodcastDate(iso: string, timeZone?: string): string {
+  const d = new Date(iso);
+  if (!iso || isNaN(d.getTime())) return "";
+  const ymd = (tz: string | undefined) =>
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: tz,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(d);
+  const utc = ymd("UTC");
+  const local = ymd(timeZone);
+  return local === utc ? utc : `${utc} (${local} local)`;
+}
+
+/** catchUpLabel words what the catch-up slider is set to: the number of
+ * newest episodes and the date of the oldest one that reaches.
+ *
+ * Parameters:
+ *   published (string[]) — episodes' Published timestamps, newest first
+ *   k         (number)   — the slider position, 1-based
+ *   timeZone  (string)   — see formatPodcastDate
+ *
+ * Returns:
+ *   string — for example "Newest 12 · back to 2026-11-03"
+ *
+ * Example:
+ *   catchUpLabel(dates, 12); // "Newest 12 · back to 2026-11-03"
+ */
+export function catchUpLabel(
+  published: string[],
+  k: number,
+  timeZone?: string,
+): string {
+  return `Newest ${k} · back to ${formatPodcastDate(published[k - 1] ?? "", timeZone)}`;
+}
+
+/** renderPodcastCatchUp renders the "download the newest N episodes" panel
+ * shown above a show's episode list: a slider from 1 to podcastCatchUpMax
+ * (starting at 3, the sync's own default) whose position is worded as a count
+ * and the date it reaches back to, a Download now button and a status line.
+ * The slider carries the episodes' dates in data-dates so the date at its
+ * position can be sent to the server as "since".
+ *
+ * Parameters:
+ *   published (string[]) — Published timestamps of the show's episodes that have one, newest first
+ *   timeZone  (string)   — see formatPodcastDate
+ *
+ * Returns:
+ *   string — HTML, or "" when there are no dated episodes
+ *
+ * Example:
+ *   this._setListContent(backBar + renderPodcastCatchUp(dates) + body);
+ */
+export function renderPodcastCatchUp(
+  published: string[],
+  timeZone?: string,
+): string {
+  const max = podcastCatchUpMax(published.length);
   if (max < 1) return "";
+  const dates = published.slice(0, max);
   const start = Math.min(3, max);
   return `<div class="podcast-catchup">` +
-    `<label>Keep the newest <span class="podcast-catchup-count">${start}</span> downloaded ` +
-    `<input type="range" class="podcast-catchup-slider" min="1" max="${max}" value="${start}" /></label>` +
+    `<span class="podcast-catchup-label">${catchUpLabel(dates, start, timeZone)}</span>` +
+    `<input type="range" class="podcast-catchup-slider" min="1" max="${max}" value="${start}" ` +
+    `data-dates="${dates.join(",")}" />` +
     `<button class="lib-btn podcast-catchup-btn">Download now</button>` +
     `<span class="lib-status podcast-catchup-status"></span>` +
     `</div>`;
@@ -881,7 +941,7 @@ const STYLES = `
 }
 .podcast-subscribe-status { display: block; padding: 0 10px 8px; }
 .podcast-catchup { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; }
-.podcast-catchup label { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.podcast-catchup-label { font-size: 13px; }
 .podcast-catchup-slider { width: 160px; }
 .podcast-ep-btn.podcast-keep-on { background: #fff8e1; border-color: #f9a825; color: #f9a825; }
 `;
@@ -1770,13 +1830,15 @@ export class AudioInfoPlayer extends _Base {
       g.items.map((ep) => this._renderPodcastEpisodeRow(ep)).join("")
     ).join("");
 
-    this._setListContent(backBar + renderPodcastCatchUp(episodes.length) + body);
+    const dated = episodes.map((e) => e.Published).filter(Boolean)
+      .sort().reverse();
+    this._setListContent(backBar + renderPodcastCatchUp(dated) + body);
   }
 
   private _renderPodcastEpisodeRow(ep: PodcastEpisode): string {
     const sub = [
       formatDuration(ep.Duration),
-      ep.Published ? new Date(ep.Published).toLocaleDateString() : "",
+      formatPodcastDate(ep.Published),
     ].filter(Boolean).join(" · ");
 
     const buttons: string[] = [];
@@ -1905,11 +1967,14 @@ export class AudioInfoPlayer extends _Base {
     const label = this.podcastDrilldownLabel;
     const slider = this.qs<HTMLInputElement>(".podcast-catchup-slider");
     const btn = this.qs<HTMLButtonElement>(".podcast-catchup-btn");
-    const count = parseInt(slider.value, 10);
+    // The slider position is "the newest k episodes"; the date of the kth is
+    // what the server is told, so the CLI's get-since says the same thing.
+    const dates = (slider.dataset.dates ?? "").split(",");
+    const since = dates[parseInt(slider.value, 10) - 1];
     btn.disabled = true;
     this._setCatchUpStatus("Starting…", "");
     try {
-      await this.api.downloadPodcastShow(label, count);
+      await this.api.downloadPodcastShowSince(label, since);
     } catch (e) {
       btn.disabled = false;
       this._setCatchUpStatus(String(e), "error");
@@ -2268,8 +2333,9 @@ export class AudioInfoPlayer extends _Base {
     this.qs(".list-panel").addEventListener("input", (e: Event) => {
       const t = e.target as HTMLInputElement;
       if (t.classList?.contains("podcast-catchup-slider")) {
-        const out = this.shadow.querySelector(".podcast-catchup-count");
-        if (out) out.textContent = t.value;
+        const out = this.shadow.querySelector(".podcast-catchup-label");
+        const dates = (t.dataset.dates ?? "").split(",");
+        if (out) out.textContent = catchUpLabel(dates, parseInt(t.value, 10));
       }
     });
 

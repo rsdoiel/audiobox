@@ -822,3 +822,25 @@ Deno.test("podcastDownloadStatus - returns progress while running and counts whe
     restoreFetch();
   }
 });
+
+Deno.test("downloadPodcastShowSince - posts since and until as JSON", async () => {
+  let capturedUrl = "";
+  let capturedInit: RequestInit | undefined;
+  globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    capturedUrl = String(input);
+    capturedInit = init;
+    return Promise.resolve(
+      new Response(JSON.stringify({ status: "started", started_at: "t" }), { status: 202 }),
+    );
+  };
+  try {
+    const api = new AudioInfoAPI("http://localhost:8010");
+    await api.downloadPodcastShowSince("Radiolab", "2026-08-02T12:00:00Z");
+    assertEquals(capturedUrl, "http://localhost:8010/api/podcasts/shows/Radiolab/download");
+    assertEquals(JSON.parse(String(capturedInit?.body)), { since: "2026-08-02T12:00:00Z" });
+    await api.downloadPodcastShowSince("Radiolab", "2026-08-02", "2026-08-09");
+    assertEquals(JSON.parse(String(capturedInit?.body)), { since: "2026-08-02", until: "2026-08-09" });
+  } finally {
+    restoreFetch();
+  }
+});

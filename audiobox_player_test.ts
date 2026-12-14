@@ -18,6 +18,8 @@ import {
   literalJumpLetter,
   parseDurationSecs,
   PLAYER_TEMPLATE,
+  catchUpLabel,
+  formatPodcastDate,
   podcastCatchUpMax,
   podcastEpisodeToTrack,
   renderJumpBar,
@@ -746,31 +748,72 @@ Deno.test("podcastCatchUpMax - is the episode count, capped at 100", () => {
   assertEquals(podcastCatchUpMax(966), 100);
 });
 
-Deno.test("renderPodcastCatchUp - slider runs 1..max and starts at 3", () => {
+// Five episodes, newest first: Aug 5 .. Aug 1, all at 12:00 UTC.
+const FIVE_DATES = [5, 4, 3, 2, 1].map((d) => `2026-08-0${d}T12:00:00Z`);
+
+Deno.test("renderPodcastCatchUp - slider runs 1..max, starts at 3, carries the dates", () => {
   const doc = new DOMParser().parseFromString(
-    `<html><body>${renderPodcastCatchUp(966)}</body></html>`,
+    `<html><body>${renderPodcastCatchUp(FIVE_DATES, "UTC")}</body></html>`,
     "text/html",
   )!;
   const slider = doc.querySelector("input.podcast-catchup-slider")!;
   assertEquals(slider.getAttribute("type"), "range");
   assertEquals(slider.getAttribute("min"), "1");
-  assertEquals(slider.getAttribute("max"), "100");
+  assertEquals(slider.getAttribute("max"), "5");
   assertEquals(slider.getAttribute("value"), "3");
-  assertEquals(doc.querySelector(".podcast-catchup-count")?.textContent, "3");
+  assertEquals(slider.getAttribute("data-dates"), FIVE_DATES.join(","));
+  assertEquals(
+    doc.querySelector(".podcast-catchup-label")?.textContent,
+    "Newest 3 · back to 2026-08-03",
+  );
   assertEquals(doc.querySelector("button.podcast-catchup-btn") !== null, true);
   assertEquals(doc.querySelector(".podcast-catchup-status") !== null, true);
 });
 
-Deno.test("renderPodcastCatchUp - a show with 2 episodes starts at 2, not 3", () => {
+Deno.test("renderPodcastCatchUp - caps the slider at 100 and keeps only those dates", () => {
+  const many = Array.from({ length: 300 }, (_, i) => `2026-01-01T00:00:${String(i % 60).padStart(2, "0")}Z`);
   const doc = new DOMParser().parseFromString(
-    `<html><body>${renderPodcastCatchUp(2)}</body></html>`,
+    `<html><body>${renderPodcastCatchUp(many, "UTC")}</body></html>`,
     "text/html",
   )!;
   const slider = doc.querySelector("input.podcast-catchup-slider")!;
-  assertEquals(slider.getAttribute("max"), "2");
-  assertEquals(slider.getAttribute("value"), "2");
+  assertEquals(slider.getAttribute("max"), "100");
+  assertEquals(slider.getAttribute("data-dates")!.split(",").length, 100);
 });
 
-Deno.test("renderPodcastCatchUp - a show with no episodes renders nothing", () => {
-  assertEquals(renderPodcastCatchUp(0), "");
+Deno.test("renderPodcastCatchUp - two episodes start at 2; none renders nothing", () => {
+  const doc = new DOMParser().parseFromString(
+    `<html><body>${renderPodcastCatchUp(FIVE_DATES.slice(0, 2), "UTC")}</body></html>`,
+    "text/html",
+  )!;
+  assertEquals(doc.querySelector("input")!.getAttribute("value"), "2");
+  assertEquals(renderPodcastCatchUp([], "UTC"), "");
+});
+
+Deno.test("catchUpLabel - names the count and the date of the oldest episode it reaches", () => {
+  assertEquals(catchUpLabel(FIVE_DATES, 1, "UTC"), "Newest 1 · back to 2026-08-05");
+  assertEquals(catchUpLabel(FIVE_DATES, 5, "UTC"), "Newest 5 · back to 2026-08-01");
+});
+
+Deno.test("formatPodcastDate - UTC date alone when the local date is the same", () => {
+  assertEquals(formatPodcastDate("2026-12-12T11:00:00Z", "UTC"), "2026-12-12");
+  assertEquals(formatPodcastDate("2026-12-12T20:00:00Z", "America/Los_Angeles"), "2026-12-12");
+});
+
+Deno.test("formatPodcastDate - adds the local date in parentheses when it differs", () => {
+  // 03:00 UTC on the 12th is still the 11th on the US west coast ...
+  assertEquals(
+    formatPodcastDate("2026-12-12T03:00:00Z", "America/Los_Angeles"),
+    "2026-12-12 (2026-12-11 local)",
+  );
+  // ... and already the 13th in the western Pacific.
+  assertEquals(
+    formatPodcastDate("2026-12-12T20:00:00Z", "Pacific/Auckland"),
+    "2026-12-12 (2026-12-13 local)",
+  );
+});
+
+Deno.test("formatPodcastDate - empty or unparseable gives an empty string", () => {
+  assertEquals(formatPodcastDate("", "UTC"), "");
+  assertEquals(formatPodcastDate("not a date", "UTC"), "");
 });

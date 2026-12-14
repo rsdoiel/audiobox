@@ -659,20 +659,46 @@ var AudioInfoAPI = class {
    *   await api.downloadPodcastShow("Radiolab", 10);
    */
   async downloadPodcastShow(label, count) {
+    return this.postShowDownload(label, {
+      count
+    });
+  }
+  /** downloadPodcastShowSince starts an asynchronous download of every episode
+   * of a show published since a date (and, when given, until another), those
+   * not already on disk. Poll podcastDownloadStatus for progress.
+   *
+   * Parameters:
+   *   label (string) — the show label
+   *   since (string) — YYYY-MM-DD (a whole day, UTC) or an RFC 3339 timestamp (exact)
+   *   until (string) — optional, same forms; a plain date includes that whole day
+   *
+   * Returns:
+   *   Promise<ScanStarted> — confirmation; throws with the server's message on 400, 404 or 409 (already running)
+   *
+   * Example:
+   *   await api.downloadPodcastShowSince("Radiolab", "2026-11-01");
+   */
+  async downloadPodcastShowSince(label, since, until) {
+    return this.postShowDownload(label, until ? {
+      since,
+      until
+    } : {
+      since
+    });
+  }
+  async postShowDownload(label, body) {
     const resp = await fetch(this.baseUrl + `/api/podcasts/shows/${encodeURIComponent(label)}/download`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json"
       },
-      body: JSON.stringify({
-        count
-      })
+      body: JSON.stringify(body)
     });
     if (resp.status !== 202) {
-      const body = await resp.json().catch(() => ({
+      const err = await resp.json().catch(() => ({
         error: resp.statusText
       }));
-      throw new Error(body.error ?? resp.statusText);
+      throw new Error(err.error ?? resp.statusText);
     }
     return resp.json();
   }
@@ -1095,11 +1121,28 @@ function podcastEpisodeToTrack(ep) {
 function podcastCatchUpMax(total) {
   return Math.min(Math.max(total, 0), 100);
 }
-function renderPodcastCatchUp(total) {
-  const max = podcastCatchUpMax(total);
+function formatPodcastDate(iso, timeZone) {
+  const d = new Date(iso);
+  if (!iso || isNaN(d.getTime())) return "";
+  const ymd = (tz) => new Intl.DateTimeFormat("en-CA", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).format(d);
+  const utc = ymd("UTC");
+  const local = ymd(timeZone);
+  return local === utc ? utc : `${utc} (${local} local)`;
+}
+function catchUpLabel(published, k, timeZone) {
+  return `Newest ${k} \xB7 back to ${formatPodcastDate(published[k - 1] ?? "", timeZone)}`;
+}
+function renderPodcastCatchUp(published, timeZone) {
+  const max = podcastCatchUpMax(published.length);
   if (max < 1) return "";
+  const dates = published.slice(0, max);
   const start = Math.min(3, max);
-  return `<div class="podcast-catchup"><label>Keep the newest <span class="podcast-catchup-count">${start}</span> downloaded <input type="range" class="podcast-catchup-slider" min="1" max="${max}" value="${start}" /></label><button class="lib-btn podcast-catchup-btn">Download now</button><span class="lib-status podcast-catchup-status"></span></div>`;
+  return `<div class="podcast-catchup"><span class="podcast-catchup-label">${catchUpLabel(dates, start, timeZone)}</span><input type="range" class="podcast-catchup-slider" min="1" max="${max}" value="${start}" data-dates="${dates.join(",")}" /><button class="lib-btn podcast-catchup-btn">Download now</button><span class="lib-status podcast-catchup-status"></span></div>`;
 }
 var STYLES = `
 :host {
@@ -1362,7 +1405,7 @@ var STYLES = `
 }
 .podcast-subscribe-status { display: block; padding: 0 10px 8px; }
 .podcast-catchup { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; }
-.podcast-catchup label { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.podcast-catchup-label { font-size: 13px; }
 .podcast-catchup-slider { width: 160px; }
 .podcast-ep-btn.podcast-keep-on { background: #fff8e1; border-color: #f9a825; color: #f9a825; }
 `;
@@ -1975,12 +2018,13 @@ var AudioInfoPlayer = class extends _Base {
       return;
     }
     const body = groups.map((g) => `<div class="search-group-header"><span class="search-group-label">${g.title} (${g.items.length})</span></div>` + g.items.map((ep) => this._renderPodcastEpisodeRow(ep)).join("")).join("");
-    this._setListContent(backBar + renderPodcastCatchUp(episodes.length) + body);
+    const dated = episodes.map((e) => e.Published).filter(Boolean).sort().reverse();
+    this._setListContent(backBar + renderPodcastCatchUp(dated) + body);
   }
   _renderPodcastEpisodeRow(ep) {
     const sub = [
       formatDuration(ep.Duration),
-      ep.Published ? new Date(ep.Published).toLocaleDateString() : ""
+      formatPodcastDate(ep.Published)
     ].filter(Boolean).join(" \xB7 ");
     const buttons = [];
     if (ep.Status === "new") {
@@ -2059,11 +2103,12 @@ var AudioInfoPlayer = class extends _Base {
     const label = this.podcastDrilldownLabel;
     const slider = this.qs(".podcast-catchup-slider");
     const btn = this.qs(".podcast-catchup-btn");
-    const count = parseInt(slider.value, 10);
+    const dates = (slider.dataset.dates ?? "").split(",");
+    const since = dates[parseInt(slider.value, 10) - 1];
     btn.disabled = true;
     this._setCatchUpStatus("Starting\u2026", "");
     try {
-      await this.api.downloadPodcastShow(label, count);
+      await this.api.downloadPodcastShowSince(label, since);
     } catch (e) {
       btn.disabled = false;
       this._setCatchUpStatus(String(e), "error");
@@ -2331,8 +2376,9 @@ var AudioInfoPlayer = class extends _Base {
     this.qs(".list-panel").addEventListener("input", (e) => {
       const t = e.target;
       if (t.classList?.contains("podcast-catchup-slider")) {
-        const out = this.shadow.querySelector(".podcast-catchup-count");
-        if (out) out.textContent = t.value;
+        const out = this.shadow.querySelector(".podcast-catchup-label");
+        const dates = (t.dataset.dates ?? "").split(",");
+        if (out) out.textContent = catchUpLabel(dates, parseInt(t.value, 10));
       }
     });
     this.qs(".list-panel").addEventListener("click", (e) => {
@@ -3086,10 +3132,12 @@ export {
   addAllBar,
   buildBrowseQuery,
   buildFolderTree,
+  catchUpLabel,
   dirOfContentURL,
   findJumpTarget,
   formatArtists,
   formatDuration,
+  formatPodcastDate,
   isFieldScopedQuery,
   jumpAttrs,
   jumpLetter,

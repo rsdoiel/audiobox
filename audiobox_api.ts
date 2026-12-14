@@ -919,19 +919,49 @@ export class AudioInfoAPI {
    *   await api.downloadPodcastShow("Radiolab", 10);
    */
   async downloadPodcastShow(label: string, count: number): Promise<ScanStarted> {
+    return this.postShowDownload(label, { count });
+  }
+
+  /** downloadPodcastShowSince starts an asynchronous download of every episode
+   * of a show published since a date (and, when given, until another), those
+   * not already on disk. Poll podcastDownloadStatus for progress.
+   *
+   * Parameters:
+   *   label (string) — the show label
+   *   since (string) — YYYY-MM-DD (a whole day, UTC) or an RFC 3339 timestamp (exact)
+   *   until (string) — optional, same forms; a plain date includes that whole day
+   *
+   * Returns:
+   *   Promise<ScanStarted> — confirmation; throws with the server's message on 400, 404 or 409 (already running)
+   *
+   * Example:
+   *   await api.downloadPodcastShowSince("Radiolab", "2026-11-01");
+   */
+  async downloadPodcastShowSince(
+    label: string,
+    since: string,
+    until?: string,
+  ): Promise<ScanStarted> {
+    return this.postShowDownload(label, until ? { since, until } : { since });
+  }
+
+  private async postShowDownload(
+    label: string,
+    body: Record<string, unknown>,
+  ): Promise<ScanStarted> {
     const resp = await fetch(
       this.baseUrl + `/api/podcasts/shows/${encodeURIComponent(label)}/download`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ count }),
+        body: JSON.stringify(body),
       },
     );
     if (resp.status !== 202) {
-      const body = await resp.json().catch(() => ({
+      const err = await resp.json().catch(() => ({
         error: resp.statusText,
       })) as { error?: string };
-      throw new Error(body.error ?? resp.statusText);
+      throw new Error(err.error ?? resp.statusText);
     }
     return resp.json() as Promise<ScanStarted>;
   }
