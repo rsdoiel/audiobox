@@ -21,9 +21,14 @@ DESCRIPTION
             status, listened and keep flags, title.
   add       subscribes to a feed under LABEL (it is added to Podcasts/
             subscriptions.md).
-  sync      checks every feed for new episodes and prints the counts. A feed
-            that cannot be fetched or read is reported on standard error; sync
-            still checks the rest and then exits 69.
+  sync      checks every feed for new episodes, downloads the newest 3 of each
+            feed's fresh episodes (podcastAutoDownload in audio.yaml sets
+            another number; a negative one turns it off), and prints the
+            counts. A feed that cannot be fetched or read, or an episode that
+            cannot be downloaded, is reported on standard error; sync still
+            does the rest and then exits 69. To fetch more of a show's back
+            catalog use "get" for one episode, or the Podcasts tab in the web
+            player, which has a slider and a Download now button.
   get       downloads one episode's audio. Waits up to 30 minutes.
   mark      sets an episode listened or unlistened, or exempts it from the
             sweep (keep) or puts it back under it (unkeep).

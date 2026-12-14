@@ -1632,8 +1632,18 @@ POST /api/podcasts/sweep                        — start async removal of stale
 GET  /api/podcasts/sweep/status                 — poll sweep progress
 ` + "```" + `
 
-Sync only discovers new episodes (status ` + "`new`" + `); it does not download audio.
-Completed sync status includes ` + "`feeds_checked`" + `, ` + "`new_episodes`" + `, and (when any feed
+Sync catalogs new episodes (status ` + "`new`" + `), then downloads the newest few
+of each feed's fresh episodes: the collection's ` + "`podcastAutoDownload`" + ` (audio.yaml;
+default 3 per subscription, a negative value disables it). On a feed's first
+sync that is its newest episodes; afterwards only episodes published since the
+previous sync, so an old episode the sweep removed is not fetched again.
+A failed download leaves the episode ` + "`new`" + ` and is reported in ` + "`feed_errors`" + `.
+To catch up on a back catalog, POST ` + "`/api/podcasts/shows/{label}/download`" + ` with
+` + "`{\"count\": N}`" + `: it makes sure the newest N episodes of the show are on disk,
+fetching only those that are not, and runs asynchronously. Its status
+(` + "`/api/podcasts/download/status`" + `) has ` + "`done`" + ` and ` + "`total`" + ` while running and
+` + "`requested`" + `, ` + "`downloaded`" + `, ` + "`failed`" + ` and ` + "`errors`" + ` when completed.
+Completed sync status includes ` + "`feeds_checked`" + `, ` + "`new_episodes`" + `, ` + "`downloaded`" + `, and (when any feed
 failed) ` + "`feed_errors`" + ` — a map of feed URL to error message. Download is idempotent:
 calling it again on an already-downloaded episode is a no-op that returns the
 existing result, and it rejects a response whose Content-Type does not start
