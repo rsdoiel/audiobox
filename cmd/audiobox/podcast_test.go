@@ -215,10 +215,59 @@ func TestPodcastHelp(t *testing.T) {
 // real feeds, and a test must never reach the network beyond its own server.
 func podcastHome(t *testing.T) string {
 	t.Helper()
+	home := podcastHomeAutoDownload(t)
+	// Most podcast tests are not about auto-download: keep sync to cataloging.
+	yaml := filepath.Join(home, "Audio", "audio.yaml")
+	f, err := os.OpenFile(yaml, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString("podcastAutoDownload: -1\n"); err != nil {
+		t.Fatal(err)
+	}
+	return home
+}
+
+// podcastHomeAutoDownload is podcastHome with audio.yaml left alone, so sync
+// auto-downloads at the default cap.
+func podcastHomeAutoDownload(t *testing.T) string {
+	t.Helper()
 	home := freshHome(t)
 	subs := filepath.Join(home, "Audio", "Podcasts", "subscriptions.md")
 	if err := os.WriteFile(subs, []byte("# Subscriptions\n\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return home
+}
+
+// With the default configuration, sync downloads what it finds and reports it.
+// The fixture's newest two enclosures are bad, so the sync exits 69 while the
+// good one still lands.
+func TestPodcastSyncAutoDownloads(t *testing.T) {
+	srv := podcastServer(t)
+	home := podcastHomeAutoDownload(t)
+	runAudiobox(t, home, "podcast", "add", "Test Show", srv.URL+"/feed.xml")
+
+	r := runAudiobox(t, home, "-fmt", "json", "podcast", "sync")
+	var sync struct {
+		NewEpisodes int `json:"newEpisodes"`
+		Downloaded  int `json:"downloaded"`
+	}
+	if err := json.NewDecoder(strings.NewReader(r.stdout)).Decode(&sync); err != nil {
+		t.Fatalf("sync json: %v, %q", err, r.stdout)
+	}
+	if sync.NewEpisodes != 3 || sync.Downloaded != 1 {
+		t.Errorf("newEpisodes %d, downloaded %d; want 3 and 1 (%q)", sync.NewEpisodes, sync.Downloaded, r.stdout)
+	}
+	if r.code != 69 {
+		t.Errorf("exit %d, want 69: two of the downloads failed", r.code)
+	}
+	ids := episodeIDs(t, home, "Test Show")
+	if len(ids) != 3 {
+		t.Fatalf("episodes: %v", ids)
+	}
+	if r := runAudiobox(t, home, "podcast", "migrate", ids["Episode One"], "Music/Podcasts"); r.code != 0 {
+		t.Errorf("Episode One should have been auto-downloaded: migrate exit %d: %s", r.code, r.stderr)
+	}
 }

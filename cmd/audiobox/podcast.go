@@ -32,6 +32,7 @@ const (
  * Fields:
  *   FeedsChecked (int)           — subscriptions attempted.
  *   NewEpisodes  (int)           — episodes newly found across all feeds.
+ *   Downloaded   (int)           — episodes the sync then downloaded automatically.
  *   FeedErrors   ([]feedFailure) — feeds that failed, sorted by feed URL.
  *
  * Example:
@@ -41,6 +42,7 @@ type podcastSynced struct {
 	XMLName      xml.Name      `json:"-" yaml:"-" xml:"sync"`
 	FeedsChecked int           `json:"feedsChecked" yaml:"feedsChecked" xml:"feedsChecked"`
 	NewEpisodes  int           `json:"newEpisodes" yaml:"newEpisodes" xml:"newEpisodes"`
+	Downloaded   int           `json:"downloaded" yaml:"downloaded" xml:"downloaded"`
 	FeedErrors   []feedFailure `json:"feedErrors,omitempty" yaml:"feedErrors,omitempty" xml:"feedError"`
 }
 
@@ -268,8 +270,8 @@ func podcastSync(col *audiobox.Collection, format OutputFormat) error {
 		failed = append(failed, feedFailure{Feed: feed, Error: msg})
 	}
 	sort.Slice(failed, func(i, j int) bool { return failed[i].Feed < failed[j].Feed })
-	printResult(format, podcastSynced{FeedsChecked: res.FeedsChecked, NewEpisodes: res.NewEpisodes, FeedErrors: failed},
-		fmt.Sprintf("Checked %d feed(s): %d new episode(s).", res.FeedsChecked, res.NewEpisodes))
+	printResult(format, podcastSynced{FeedsChecked: res.FeedsChecked, NewEpisodes: res.NewEpisodes, Downloaded: res.Downloaded, FeedErrors: failed},
+		fmt.Sprintf("Checked %d feed(s): %d new episode(s), %d downloaded.", res.FeedsChecked, res.NewEpisodes, res.Downloaded))
 	if len(failed) == 0 {
 		return nil
 	}

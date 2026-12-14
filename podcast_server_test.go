@@ -20,6 +20,7 @@ import (
 type podcastTestStates struct {
 	sync  *asyncState
 	sweep *asyncState
+	fetch *asyncState
 }
 
 // newPodcastTestServer wires up just the podcast HTTP endpoints (the same
@@ -28,7 +29,7 @@ type podcastTestStates struct {
 func newPodcastTestServer(t *testing.T, col *Collection, client *http.Client) (*httptest.Server, podcastTestStates) {
 	t.Helper()
 	logger := log.New(io.Discard, "", 0)
-	states := podcastTestStates{sync: &asyncState{}, sweep: &asyncState{}}
+	states := podcastTestStates{sync: &asyncState{}, sweep: &asyncState{}, fetch: &asyncState{}}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/podcasts/subscriptions", col.handlePodcastSubscriptions(logger))
@@ -37,6 +38,8 @@ func newPodcastTestServer(t *testing.T, col *Collection, client *http.Client) (*
 	mux.HandleFunc("GET /api/podcasts/sync/status", col.handleAsyncStatus(states.sync))
 	mux.HandleFunc("GET /api/podcasts/shows", col.handlePodcastShows(logger))
 	mux.HandleFunc("GET /api/podcasts/shows/{label}/episodes", col.handlePodcastShowEpisodes(logger))
+	mux.HandleFunc("POST /api/podcasts/shows/{label}/download", col.handlePodcastShowDownload(states.fetch, client, logger))
+	mux.HandleFunc("GET /api/podcasts/download/status", col.handleAsyncStatus(states.fetch))
 	mux.HandleFunc("POST /api/podcasts/episodes/{id}/download", col.handlePodcastEpisodeDownload(client, logger))
 	mux.HandleFunc("GET /api/podcasts/episodes/{id}/audio", col.handlePodcastEpisodeAudio(logger))
 	mux.HandleFunc("POST /api/podcasts/episodes/{id}/listened", col.handlePodcastEpisodeListened(logger))
@@ -580,5 +583,125 @@ func TestHandlePodcastEpisodeAudioEndpointNeverDownloaded(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("expected 404 for an episode with no downloaded file, got %d", resp.StatusCode)
+	}
+}
+
+// waitAsync polls an async status endpoint until it leaves "running".
+func waitAsync(t *testing.T, url string) map[string]any {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		resp, err := http.Get(url)
+		if err != nil {
+			t.Fatalf("GET %s: %v", url, err)
+		}
+		body := decodeJSON[map[string]any](t, resp)
+		if body["status"] != "running" {
+			return body
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("%s still running at the deadline", url)
+	return nil
+}
+
+func TestHandlePodcastSyncReportsAutoDownloads(t *testing.T) {
+	col, cleanup := setupTestCollection(t)
+	defer cleanup()
+	col.cfg.PodcastAutoDownload = 0
+
+	audioSrv, _ := newAudioTestServer(t, []byte("fake mp3"), "audio/mpeg")
+	defer audioSrv.Close()
+	items := fiveItems()
+	feed := newMutableFeedServer(t, "Test Show", audioSrv.URL, &items)
+	subscribeTo(t, col, "Test Show", feed.URL)
+	apiSrv, _ := newPodcastTestServer(t, col, http.DefaultClient)
+
+	resp, err := http.Post(apiSrv.URL+"/api/podcasts/sync", "", nil)
+	if err != nil || resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("POST sync: %v, %v", resp, err)
+	}
+	resp.Body.Close()
+	final := waitAsync(t, apiSrv.URL+"/api/podcasts/sync/status")
+	if n, _ := final["downloaded"].(float64); n != 3 {
+		t.Errorf("downloaded = %v, want 3 (status %+v)", final["downloaded"], final)
+	}
+}
+
+func TestHandlePodcastShowDownload(t *testing.T) {
+	col, cleanup := setupTestCollection(t)
+	defer cleanup()
+
+	audioSrv, _ := newAudioTestServer(t, []byte("fake mp3"), "audio/mpeg")
+	defer audioSrv.Close()
+	items := fiveItems()
+	feed := newMutableFeedServer(t, "Test Show", audioSrv.URL, &items)
+	subscribeTo(t, col, "Test Show", feed.URL)
+	if _, err := col.SyncPodcasts(); err != nil {
+		t.Fatalf("SyncPodcasts: %v", err)
+	}
+	apiSrv, _ := newPodcastTestServer(t, col, http.DefaultClient)
+
+	resp, err := http.Post(apiSrv.URL+"/api/podcasts/shows/Test%20Show/download", "application/json",
+		strings.NewReader(`{"count": 4}`))
+	if err != nil {
+		t.Fatalf("POST download: %v", err)
+	}
+	if resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("status = %d, want 202", resp.StatusCode)
+	}
+	resp.Body.Close()
+
+	final := waitAsync(t, apiSrv.URL+"/api/podcasts/download/status")
+	if final["status"] != "completed" {
+		t.Fatalf("status = %+v, want completed", final)
+	}
+	for k, want := range map[string]float64{"requested": 4, "downloaded": 4, "failed": 0} {
+		if got, _ := final[k].(float64); got != want {
+			t.Errorf("%s = %v, want %v", k, final[k], want)
+		}
+	}
+	got := statusByGUID(t, col, feed.URL)
+	if got["ep-2"].Status != PodcastStatusDownloaded || got["ep-1"].Status != PodcastStatusNew {
+		t.Errorf("ep-2 %q (want downloaded), ep-1 %q (want new)", got["ep-2"].Status, got["ep-1"].Status)
+	}
+}
+
+func TestHandlePodcastShowDownloadRejectsBadRequests(t *testing.T) {
+	col, cleanup := setupTestCollection(t)
+	defer cleanup()
+
+	audioSrv, _ := newAudioTestServer(t, []byte("fake mp3"), "audio/mpeg")
+	defer audioSrv.Close()
+	items := fiveItems()
+	feed := newMutableFeedServer(t, "Test Show", audioSrv.URL, &items)
+	subscribeTo(t, col, "Test Show", feed.URL)
+	if _, err := col.SyncPodcasts(); err != nil {
+		t.Fatalf("SyncPodcasts: %v", err)
+	}
+	apiSrv, states := newPodcastTestServer(t, col, http.DefaultClient)
+
+	post := func(show, body string) int {
+		resp, err := http.Post(apiSrv.URL+"/api/podcasts/shows/"+show+"/download", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("POST: %v", err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	for _, body := range []string{``, `{}`, `{"count": 0}`, `{"count": -2}`, `{"count": 100000}`, `not json`} {
+		if code := post("Test%20Show", body); code != http.StatusBadRequest {
+			t.Errorf("body %q: status = %d, want 400", body, code)
+		}
+	}
+	if code := post("No%20Such%20Show", `{"count": 3}`); code != http.StatusNotFound {
+		t.Errorf("unknown show: status = %d, want 404", code)
+	}
+
+	states.fetch.mu.Lock()
+	states.fetch.running = true
+	states.fetch.mu.Unlock()
+	if code := post("Test%20Show", `{"count": 3}`); code != http.StatusConflict {
+		t.Errorf("while running: status = %d, want 409", code)
 	}
 }

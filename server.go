@@ -157,6 +157,7 @@ func (c *Collection) newHandler(logger *log.Logger, lm *listenerManager, ss *sha
 	scanSt := &asyncState{}
 	sweepSt := &asyncState{}
 	podcastSyncSt := &asyncState{}
+	podcastFetchSt := &asyncState{}
 	podcastSweepSt := &asyncState{}
 
 	mux := http.NewServeMux()
@@ -184,6 +185,8 @@ func (c *Collection) newHandler(logger *log.Logger, lm *listenerManager, ss *sha
 	mux.HandleFunc("POST /api/podcasts/subscriptions", c.handlePodcastAddSubscription(logger))
 	mux.HandleFunc("GET /api/podcasts/shows", c.handlePodcastShows(logger))
 	mux.HandleFunc("GET /api/podcasts/shows/{label}/episodes", c.handlePodcastShowEpisodes(logger))
+	mux.HandleFunc("POST /api/podcasts/shows/{label}/download", c.handlePodcastShowDownload(podcastFetchSt, http.DefaultClient, logger))
+	mux.HandleFunc("GET /api/podcasts/download/status", c.handleAsyncStatus(podcastFetchSt))
 	mux.HandleFunc("POST /api/podcasts/episodes/{id}/download", c.handlePodcastEpisodeDownload(http.DefaultClient, logger))
 	mux.HandleFunc("GET /api/podcasts/episodes/{id}/audio", c.handlePodcastEpisodeAudio(logger))
 	mux.HandleFunc("POST /api/podcasts/episodes/{id}/listened", c.handlePodcastEpisodeListened(logger))
@@ -1050,6 +1053,9 @@ func buildAsyncStatusResponse(state *asyncState) map[string]any {
 	case state.running:
 		resp["status"] = "running"
 		resp["started_at"] = state.startedAt
+		for k, v := range state.data { // progress, when the job reports any
+			resp[k] = v
+		}
 	case state.startedAt.IsZero():
 		resp["status"] = "idle"
 	case state.err != nil:
@@ -1096,6 +1102,7 @@ func (c *Collection) handlePodcastSync(state *asyncState, client *http.Client, l
 				data := map[string]any{
 					"feeds_checked": result.FeedsChecked,
 					"new_episodes":  result.NewEpisodes,
+					"downloaded":    result.Downloaded,
 				}
 				if len(result.Errors) > 0 {
 					data["feed_errors"] = result.Errors
@@ -1106,7 +1113,93 @@ func (c *Collection) handlePodcastSync(state *asyncState, client *http.Client, l
 			if err != nil {
 				logger.Printf("podcast sync error: %v", err)
 			} else {
-				logger.Printf("podcast sync completed: %d new episode(s) across %d feed(s)", result.NewEpisodes, result.FeedsChecked)
+				logger.Printf("podcast sync completed: %d new episode(s), %d downloaded, across %d feed(s)", result.NewEpisodes, result.Downloaded, result.FeedsChecked)
+			}
+		}()
+
+		w.WriteHeader(http.StatusAccepted)
+		writeJSON(w, map[string]any{
+			"status":     "started",
+			"started_at": started,
+		})
+	}
+}
+
+// maxPodcastBatch bounds one catch-up request so a typo cannot queue
+// thousands of downloads.
+const maxPodcastBatch = 500
+
+// handlePodcastShowDownload starts an async download of a show's newest N
+// episodes (body {"count": N}). Progress is visible on the status endpoint
+// while it runs: done and total episodes to fetch.
+func (c *Collection) handlePodcastShowDownload(state *asyncState, client *http.Client, logger *log.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		label := r.PathValue("label")
+		var body struct {
+			Count int `json:"count"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+		if body.Count < 1 || body.Count > maxPodcastBatch {
+			writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("count must be between 1 and %d", maxPodcastBatch))
+			return
+		}
+		eps, err := c.ListPodcastEpisodesByShow(label)
+		if err != nil {
+			logger.Printf("download podcast show %q: %v", label, err)
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if len(eps) == 0 {
+			writeJSONError(w, http.StatusNotFound, fmt.Sprintf("no episodes for show %q", label))
+			return
+		}
+
+		state.mu.Lock()
+		if state.running {
+			state.mu.Unlock()
+			writeJSONError(w, http.StatusConflict, "podcast download already in progress")
+			return
+		}
+		state.running = true
+		state.startedAt = time.Now()
+		state.completedAt = time.Time{}
+		state.count = 0
+		state.data = map[string]any{"show": label, "done": 0, "total": 0}
+		state.err = nil
+		started := state.startedAt
+		state.mu.Unlock()
+
+		go func() {
+			res, err := c.DownloadNewestPodcastEpisodesWithClient(client, label, body.Count, func(done, total int) {
+				state.mu.Lock()
+				state.data = map[string]any{"show": label, "done": done, "total": total}
+				state.mu.Unlock()
+			})
+			state.mu.Lock()
+			state.running = false
+			state.completedAt = time.Now()
+			state.err = err
+			state.data = nil
+			if err == nil {
+				state.count = res.Downloaded
+				state.data = map[string]any{
+					"show":       label,
+					"requested":  res.Requested,
+					"downloaded": res.Downloaded,
+					"failed":     res.Failed,
+				}
+				if len(res.Errors) > 0 {
+					state.data["errors"] = res.Errors
+				}
+			}
+			state.mu.Unlock()
+			if err != nil {
+				logger.Printf("podcast download %q error: %v", label, err)
+			} else {
+				logger.Printf("podcast download %q: %d fetched, %d failed", label, res.Downloaded, res.Failed)
 			}
 		}()
 
@@ -1527,6 +1620,8 @@ GET  /api/podcasts/sync/status                  — poll sync progress
 GET  /api/podcasts/shows                        — subscribed shows with episode counts and last sync outcome
 GET  /api/podcasts/shows/{label}/episodes       — episodes for one show
 GET  /api/podcasts/episodes/{id}/audio          — stream a downloaded episode's audio (supports Range)
+POST /api/podcasts/shows/{label}/download       — body {"count": N}; start async download of the show's newest N episodes (N in 1..500)
+GET  /api/podcasts/download/status               — poll that download's progress
 POST /api/podcasts/episodes/{id}/download       — fetch an episode's audio and mark it downloaded
 POST /api/podcasts/episodes/{id}/listened       — mark an episode listened (records listened_at)
 POST /api/podcasts/episodes/{id}/unlistened     — revert to downloaded (or new), clears listened_at
