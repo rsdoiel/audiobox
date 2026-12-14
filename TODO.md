@@ -3,7 +3,7 @@
 
 ## Bugs
 
-- [ ] In the list that displays Artists when I click on "T" I get list positioned at entries starting with "A". "U" shows listing starting with "V". The "S" and "R" jump points work fine.
+- [x] (fixed; confirmed by the author 2026-12-14) In the list that displays Artists when I click on "T" I get list positioned at entries starting with "A". "U" shows listing starting with "V". The "S" and "R" jump points work fine.
 
 - [x] Security (found 2026-12-11, fixed the same day, unreleased): every response carried `Access-Control-Allow-Origin: *`, a preflight for `DELETE` from any origin was approved, the `Host` header was not checked, and a cross-origin POST with a foreign `Origin` to `/api/shutdown` shut the server down. Fixed in three steps (kb plan audiobox/PL-0001, phases 1 to 3): cross-site writes refused by `Origin` and `Sec-Fetch-Site`; `Host` checked; no CORS header unless `corsOrigin` names one (a page on another site read the library on the old build and is blocked on the new, checked in Firefox). The default change belongs in the release notes: an application on another origin that uses the API must now set `corsOrigin`.
 

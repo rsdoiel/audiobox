@@ -51,7 +51,7 @@ ACTIONS
     Work with saved playlists, including OPML export and import; see
     "audiobox help playlist".
 
-  podcast list|add|sync|get|mark|delete|migrate|sweep
+  podcast list|add|remove|sync|get|get-since|get-range|mark|delete|migrate|sweep
     Subscribe to podcasts, sync feeds and manage episodes; see
     "audiobox help podcast".
 

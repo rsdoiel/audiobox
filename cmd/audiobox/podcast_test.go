@@ -419,3 +419,22 @@ func TestPodcastRemove(t *testing.T) {
 		}
 	}
 }
+
+// The general help line for podcast must name every subcommand the verb takes,
+// so a new verb cannot be added without the man page saying so.
+func TestGeneralHelpListsEveryPodcastSubcommand(t *testing.T) {
+	var line string
+	for _, l := range strings.Split(helpGeneral, "\n") {
+		if strings.Contains(l, "podcast list") {
+			line = l
+		}
+	}
+	if line == "" {
+		t.Fatal("general help has no podcast line")
+	}
+	for _, sub := range strings.Split(podcastSubcommands, ", ") {
+		if !strings.Contains(line, sub) {
+			t.Errorf("general help line %q does not name %q", strings.TrimSpace(line), sub)
+		}
+	}
+}

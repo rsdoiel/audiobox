@@ -10,7 +10,7 @@ This software is for Lourdes.
 
 - version: 0.0.6
 - status: active
-- released: 2026-12-13
+- released: 2026-12-14
 
 - Markdown Web service: the same server now answers Markdown clients (cmarkbrowser, BonBon, curl). `/` and `/search` return Markdown when the Accept header asks for it, and every page is always available at `/x.md`; browse pages for albums, artists and genres, `.m3u` playlists and Play all links, and OpenSearch discovery via the Link header
 - Discovery files: `/.well-known/toc.opml` (table of contents) and `/.well-known/bonbon.json` (`urlSearch`, absolute, no query); empty `count` and `startIndex` mean the default
