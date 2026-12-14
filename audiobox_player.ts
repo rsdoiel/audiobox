@@ -620,6 +620,32 @@ export function formatPodcastDate(iso: string, timeZone?: string): string {
   return local === utc ? utc : `${utc} (${local} local)`;
 }
 
+/** setStatusKind sets a status line's colour (ok, error, or neither) and
+ * leaves its other classes alone. Assigning className instead drops the class
+ * a line is looked up by (podcast-sync-status, say), so the next press of the
+ * button that owns it found nothing, left itself disabled, and stayed greyed.
+ *
+ * Parameters:
+ *   el   (element with classList) — the lib-status element
+ *   kind ("" | "ok" | "error")   — "" for plain text
+ *
+ * Example:
+ *   setStatusKind(status, "error");
+ */
+export function setStatusKind(
+  el: {
+    classList: {
+      add(c: string): void;
+      toggle(c: string, force?: boolean): unknown;
+    };
+  },
+  kind: "" | "ok" | "error",
+): void {
+  el.classList.add("lib-status");
+  el.classList.toggle("ok", kind === "ok");
+  el.classList.toggle("error", kind === "error");
+}
+
 /** PodcastRow is one entry in the Podcasts tab: a subscription joined with
  * what a sync has stored for it. */
 export interface PodcastRow {
@@ -2959,20 +2985,20 @@ export class AudioInfoPlayer extends _Base {
     const shareStatus = this.qs<HTMLElement>(".share-status");
     shareBtn.addEventListener("click", async () => {
       shareBtn.disabled = true;
-      shareStatus.className = "lib-status";
+      setStatusKind(shareStatus, "");
       shareStatus.textContent = "Loading…";
       let addresses: string[];
       try {
         addresses = await this.api.shareAddresses();
       } catch (e) {
         shareBtn.disabled = false;
-        shareStatus.className = "lib-status error";
+        setStatusKind(shareStatus, "error");
         shareStatus.textContent = String(e);
         return;
       }
       if (addresses.length === 0) {
         shareBtn.disabled = false;
-        shareStatus.className = "lib-status error";
+        setStatusKind(shareStatus, "error");
         shareStatus.textContent = "No network interfaces available";
         return;
       }
@@ -3034,7 +3060,7 @@ export class AudioInfoPlayer extends _Base {
     if (s.sharing) {
       shareBtn.disabled = true;
       shareBtn.textContent = "Sharing";
-      shareStatus.className = "lib-status ok";
+      setStatusKind(shareStatus, "ok");
       shareStatus.innerHTML =
         `<span class="share-url-text">${this._escHtml(s.share_url)}</span> ` +
         `<button class="share-copy-btn lib-btn">Copy</button> ` +
@@ -3053,7 +3079,7 @@ export class AudioInfoPlayer extends _Base {
             await this.api.shareOff();
             await this._pollShareStatus(shareBtn, shareStatus, false);
           } catch (e) {
-            shareStatus.className = "lib-status error";
+            setStatusKind(shareStatus, "error");
             shareStatus.textContent = String(e);
           }
         },
@@ -3061,7 +3087,7 @@ export class AudioInfoPlayer extends _Base {
     } else {
       shareBtn.disabled = false;
       shareBtn.textContent = "Share";
-      shareStatus.className = "lib-status";
+      setStatusKind(shareStatus, "");
       shareStatus.innerHTML = "";
     }
   }
@@ -3071,14 +3097,14 @@ export class AudioInfoPlayer extends _Base {
     shareStatus: HTMLElement,
     address: string,
   ): Promise<void> {
-    shareStatus.className = "lib-status";
+    setStatusKind(shareStatus, "");
     shareStatus.textContent = "Starting…";
     try {
       await this.api.shareOn(address);
       await this._pollShareStatus(shareBtn, shareStatus, true);
     } catch (e) {
       shareBtn.disabled = false;
-      shareStatus.className = "lib-status error";
+      setStatusKind(shareStatus, "error");
       shareStatus.textContent = String(e);
     }
   }
@@ -3093,7 +3119,7 @@ export class AudioInfoPlayer extends _Base {
         `<option value="${this._escAttr(a)}">${this._escHtml(a)}</option>`
       )
       .join("");
-    shareStatus.className = "lib-status";
+    setStatusKind(shareStatus, "");
     shareStatus.innerHTML =
       `<select class="share-addr-select">${opts}</select> ` +
       `<button class="share-confirm-btn lib-btn">Enable</button> ` +
@@ -3112,7 +3138,7 @@ export class AudioInfoPlayer extends _Base {
       "click",
       () => {
         shareBtn.disabled = false;
-        shareStatus.className = "lib-status";
+        setStatusKind(shareStatus, "");
         shareStatus.innerHTML = "";
       },
     );
@@ -3150,7 +3176,7 @@ export class AudioInfoPlayer extends _Base {
     const btn = this.qs<HTMLButtonElement>(".scan-btn");
     const status = this.qs<HTMLElement>(".scan-status");
     btn.disabled = true;
-    status.className = "lib-status";
+    setStatusKind(status, "");
     status.textContent = "Starting…";
     this.api.startScan()
       .then((s) => {
@@ -3158,7 +3184,7 @@ export class AudioInfoPlayer extends _Base {
       })
       .catch((e) => {
         btn.disabled = false;
-        status.className = "lib-status error";
+        setStatusKind(status, "error");
         status.textContent = String(e);
       });
   }
@@ -3175,7 +3201,7 @@ export class AudioInfoPlayer extends _Base {
         if (s.status === "completed") {
           clearInterval(this.scanPollTimer);
           btn.disabled = false;
-          status.className = "lib-status ok";
+          setStatusKind(status, "ok");
           status.textContent = "Scan complete";
           const activeTab = this.shadow.querySelector<HTMLButtonElement>(
             ".tab.active",
@@ -3184,12 +3210,12 @@ export class AudioInfoPlayer extends _Base {
         } else if (s.status === "error") {
           clearInterval(this.scanPollTimer);
           btn.disabled = false;
-          status.className = "lib-status error";
+          setStatusKind(status, "error");
           status.textContent = `Error: ${s.error ?? "unknown"}`;
         } else if (s.status === "idle") {
           clearInterval(this.scanPollTimer);
           btn.disabled = false;
-          status.className = "lib-status";
+          setStatusKind(status, "");
           status.textContent = "";
         } else {
           const elapsed = Math.floor((Date.now() - startedAt) / 1000);
@@ -3205,7 +3231,7 @@ export class AudioInfoPlayer extends _Base {
     const btn = this.qs<HTMLButtonElement>(".sweep-btn");
     const status = this.qs<HTMLElement>(".sweep-status");
     btn.disabled = true;
-    status.className = "lib-status";
+    setStatusKind(status, "");
     status.textContent = "Starting…";
     this.api.startSweep()
       .then((s) => {
@@ -3213,7 +3239,7 @@ export class AudioInfoPlayer extends _Base {
       })
       .catch((e) => {
         btn.disabled = false;
-        status.className = "lib-status error";
+        setStatusKind(status, "error");
         status.textContent = String(e);
       });
   }
@@ -3231,17 +3257,17 @@ export class AudioInfoPlayer extends _Base {
           clearInterval(this.sweepPollTimer);
           btn.disabled = false;
           const n = s.records_removed ?? 0;
-          status.className = "lib-status ok";
+          setStatusKind(status, "ok");
           status.textContent = `${n} stale record${n !== 1 ? "s" : ""} removed`;
         } else if (s.status === "error") {
           clearInterval(this.sweepPollTimer);
           btn.disabled = false;
-          status.className = "lib-status error";
+          setStatusKind(status, "error");
           status.textContent = `Error: ${s.error ?? "unknown"}`;
         } else if (s.status === "idle") {
           clearInterval(this.sweepPollTimer);
           btn.disabled = false;
-          status.className = "lib-status";
+          setStatusKind(status, "");
           status.textContent = "";
         } else {
           const elapsed = Math.floor((Date.now() - startedAt) / 1000);
@@ -3257,7 +3283,7 @@ export class AudioInfoPlayer extends _Base {
     const btn = this.qs<HTMLButtonElement>(".podcast-sync-btn");
     const status = this.qs<HTMLElement>(".podcast-sync-status");
     btn.disabled = true;
-    status.className = "lib-status";
+    setStatusKind(status, "");
     status.textContent = "Starting…";
     this.api.startPodcastSync()
       .then((s) => {
@@ -3265,7 +3291,7 @@ export class AudioInfoPlayer extends _Base {
       })
       .catch((e) => {
         btn.disabled = false;
-        status.className = "lib-status error";
+        setStatusKind(status, "error");
         status.textContent = String(e);
       });
   }
@@ -3284,13 +3310,13 @@ export class AudioInfoPlayer extends _Base {
           btn.disabled = false;
           const n = s.new_episodes ?? 0;
           const feeds = s.feeds_checked ?? 0;
-          status.className = "lib-status ok";
+          setStatusKind(status, "ok");
           const d = s.downloaded ?? 0;
           status.textContent = `${n} new episode${
             n !== 1 ? "s" : ""
           }, ${d} downloaded, across ${feeds} feed${feeds !== 1 ? "s" : ""}`;
           if (s.feed_errors && Object.keys(s.feed_errors).length > 0) {
-            status.className = "lib-status error";
+            setStatusKind(status, "error");
             status.textContent += ` — ${
               Object.keys(s.feed_errors).length
             } feed(s) had errors: ${Object.values(s.feed_errors)[0]}`;
@@ -3299,12 +3325,12 @@ export class AudioInfoPlayer extends _Base {
         } else if (s.status === "error") {
           clearInterval(this.podcastSyncPollTimer);
           btn.disabled = false;
-          status.className = "lib-status error";
+          setStatusKind(status, "error");
           status.textContent = `Error: ${s.error ?? "unknown"}`;
         } else if (s.status === "idle") {
           clearInterval(this.podcastSyncPollTimer);
           btn.disabled = false;
-          status.className = "lib-status";
+          setStatusKind(status, "");
           status.textContent = "";
         } else {
           const elapsed = Math.floor((Date.now() - startedAt) / 1000);
@@ -3320,7 +3346,7 @@ export class AudioInfoPlayer extends _Base {
     const btn = this.qs<HTMLButtonElement>(".podcast-sweep-btn");
     const status = this.qs<HTMLElement>(".podcast-sweep-status");
     btn.disabled = true;
-    status.className = "lib-status";
+    setStatusKind(status, "");
     status.textContent = "Starting…";
     this.api.startPodcastSweep()
       .then((s) => {
@@ -3328,7 +3354,7 @@ export class AudioInfoPlayer extends _Base {
       })
       .catch((e) => {
         btn.disabled = false;
-        status.className = "lib-status error";
+        setStatusKind(status, "error");
         status.textContent = String(e);
       });
   }
@@ -3346,19 +3372,19 @@ export class AudioInfoPlayer extends _Base {
           clearInterval(this.podcastSweepPollTimer);
           btn.disabled = false;
           const n = s.episodes_removed ?? 0;
-          status.className = "lib-status ok";
+          setStatusKind(status, "ok");
           status.textContent = `${n} stale episode${
             n !== 1 ? "s" : ""
           } removed`;
         } else if (s.status === "error") {
           clearInterval(this.podcastSweepPollTimer);
           btn.disabled = false;
-          status.className = "lib-status error";
+          setStatusKind(status, "error");
           status.textContent = `Error: ${s.error ?? "unknown"}`;
         } else if (s.status === "idle") {
           clearInterval(this.podcastSweepPollTimer);
           btn.disabled = false;
-          status.className = "lib-status";
+          setStatusKind(status, "");
           status.textContent = "";
         } else {
           const elapsed = Math.floor((Date.now() - startedAt) / 1000);
@@ -3503,11 +3529,11 @@ export class AudioInfoPlayer extends _Base {
     const file = input.files?.[0];
     input.value = ""; // allow re-selecting the same file later
     if (!file) return;
-    status.className = "lib-status";
+    setStatusKind(status, "");
     status.textContent = "Importing…";
     try {
       const result = await this.api.importPlaylistOPML(file);
-      status.className = "lib-status ok";
+      setStatusKind(status, "ok");
       status.textContent =
         `Imported "${result.name}": ${result.imported} track${
           result.imported !== 1 ? "s" : ""
@@ -3515,7 +3541,7 @@ export class AudioInfoPlayer extends _Base {
         (result.skipped > 0 ? `, ${result.skipped} not found` : "");
       if (this.currentBrowseTab === "playlists") this._loadTab("playlists");
     } catch (e) {
-      status.className = "lib-status error";
+      setStatusKind(status, "error");
       status.textContent = String(e);
     }
   }
@@ -3552,7 +3578,7 @@ export class AudioInfoPlayer extends _Base {
       !trimmedArtist && !yearFromStr.trim() && !yearToStr.trim() &&
       excludeFolders.length === 0
     ) {
-      status.className = "lib-status error";
+      setStatusKind(status, "error");
       status.textContent = "No criteria given — nothing added.";
       return;
     }
@@ -3569,12 +3595,12 @@ export class AudioInfoPlayer extends _Base {
       (yearFromStr.trim() && yearFrom === undefined) ||
       (yearToStr.trim() && yearTo === undefined)
     ) {
-      status.className = "lib-status error";
+      setStatusKind(status, "error");
       status.textContent = "Year must be a number.";
       return;
     }
 
-    status.className = "lib-status";
+    setStatusKind(status, "");
     status.textContent = "Building…";
     try {
       const tracks = await this.api.queryTracks({
@@ -3584,17 +3610,17 @@ export class AudioInfoPlayer extends _Base {
         excludeFolders,
       });
       if (tracks.length === 0) {
-        status.className = "lib-status";
+        setStatusKind(status, "");
         status.textContent = "No matching tracks found.";
         return;
       }
       this._addToQueue(tracks);
-      status.className = "lib-status ok";
+      setStatusKind(status, "ok");
       status.textContent = `Added ${tracks.length} track${
         tracks.length !== 1 ? "s" : ""
       } to the queue.`;
     } catch (e) {
-      status.className = "lib-status error";
+      setStatusKind(status, "error");
       status.textContent = String(e);
     }
   }

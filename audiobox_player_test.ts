@@ -32,6 +32,7 @@ import {
   renderPodcastCatchUp,
   scopedSearchQuery,
   searchResultNames,
+  setStatusKind,
   shuffleQueue,
   splitGenres,
 } from "./audiobox_player.ts";
@@ -981,4 +982,28 @@ Deno.test("mergePodcastShows - a row carries its subscription's label, so it can
   assertEquals(rows[0].label, "Old Name");
   assertEquals(rows[0].subLabel, "New Name");
   assertEquals(rows[1].subLabel, "");
+});
+
+Deno.test("setStatusKind - changes ok/error and keeps the class the line is found by", () => {
+  const doc = new DOMParser().parseFromString(
+    '<span class="lib-status podcast-sync-status error"></span>',
+    "text/html",
+  )!;
+  const el = doc.querySelector(".podcast-sync-status")!;
+  setStatusKind(el, "ok");
+  assertEquals(el.className, "lib-status podcast-sync-status ok");
+  setStatusKind(el, "error");
+  assertEquals(el.className, "lib-status podcast-sync-status error");
+  setStatusKind(el, "");
+  assertEquals(el.className, "lib-status podcast-sync-status");
+});
+
+Deno.test("player source never overwrites a status line's className (it drops the class the line is found by, which left Sync Podcasts greyed out)", async () => {
+  const src = await Deno.readTextFile(
+    new URL("./audiobox_player.ts", import.meta.url),
+  );
+  const offenders = src.split("\n").map((l, i) => [i + 1, l] as const)
+    .filter(([, l]) => /\.className\s*=\s*"lib-status/.test(l))
+    .map(([n, l]) => `${n}: ${l.trim()}`);
+  assertEquals(offenders, []);
 });
