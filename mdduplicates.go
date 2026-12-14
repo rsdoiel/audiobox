@@ -35,6 +35,8 @@ func (c *Collection) handleMDDuplicates(logger *log.Logger) http.HandlerFunc {
 					for _, why := range p.Reasons {
 						line += "\n   - " + mdEscape(why)
 					}
+					line += fmt.Sprintf("\n   - [Compare these two side by side](/duplicates/compare?a=%s&b=%s)",
+						url.QueryEscape(p.A.Dir), url.QueryEscape(p.B.Dir))
 					if p.Class == ClassDuplicate {
 						line += fmt.Sprintf("\n   - To merge, run audiobox merge with these two folders, the one to keep first: %s %s",
 							mdLabel(p.A.Dir), mdLabel(p.B.Dir))

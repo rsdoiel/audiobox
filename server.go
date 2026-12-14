@@ -172,6 +172,7 @@ func (c *Collection) newHandler(logger *log.Logger, lm *listenerManager, ss *sha
 	mux.HandleFunc("GET /api/list/folder-tracks", c.handleListFolderTracks(logger))
 	mux.HandleFunc("GET /api/list/album-tracks", c.handleListAlbumTracks(logger))
 	mux.HandleFunc("GET /api/duplicates", c.handleDuplicates(logger))
+	mux.HandleFunc("GET /api/duplicates/compare", c.handleCompare(logger))
 	mux.HandleFunc("GET /api/tracks", c.handleQueryTracks(logger))
 	mux.HandleFunc("GET /api/search", c.handleSearch(logger))
 	mux.HandleFunc("GET /api/show/{id}", c.handleShow(logger))
@@ -1619,6 +1620,7 @@ POST /api/init     — initialise or upgrade the ~/Audio collection
 
 ` + "```" + `
 GET /api/duplicates          — candidate duplicate albums (pairs: class duplicate or release) and repeats inside one album; read only
+GET /api/duplicates/compare  — two albums side by side, recordings matched by artist and title (a=FOLDER&b=FOLDER); read only
 GET /api/list/albums         — album entries derived from directory structure
 GET /api/list/artists        — distinct artist names
 GET /api/list/genres         — distinct genres (split on ";", case-insensitive)
@@ -1801,6 +1803,7 @@ ones the player shows for the same item.
 /artists          artists           /artist?name=NAME
 /genres           genres            /genre?name=NAME
 /duplicates       candidate duplicate albums and repeats inside one album, as /api/duplicates; read only
+/duplicates/compare?a=FOLDER&b=FOLDER  two albums side by side, as /api/duplicates/compare; read only
 /opensearch.xml   OpenSearch description of /search
 /api/help         this document
 ` + "```" + `

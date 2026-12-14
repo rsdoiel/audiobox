@@ -251,6 +251,7 @@ func (c *Collection) registerMarkdownRoutes(mux *http.ServeMux, logger *log.Logg
 		{"artists", c.handleMDArtists(logger), []string{"count", "startIndex"}},
 		{"genres", c.handleMDGenres(logger), []string{"count", "startIndex"}},
 		{"duplicates", c.handleMDDuplicates(logger), []string{"count", "startIndex"}},
+		{"duplicates/compare", c.handleMDCompare(logger), []string{"a", "b"}},
 		{"album", c.handleMDAlbum(logger), []string{"dir", "count", "startIndex"}},
 		{"artist", c.handleMDArtist(logger), []string{"name", "count", "startIndex"}},
 		{"genre", c.handleMDGenre(logger), []string{"name", "count", "startIndex"}},
