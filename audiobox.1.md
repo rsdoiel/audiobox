@@ -63,6 +63,10 @@ ACTIONS
   sweep
     Remove database records whose audio files are no longer present on disk.
 
+  duplicates
+    List albums that may be one album twice, and tracks an album holds twice.
+    It only reads; see "audiobox help duplicates".
+
   help [TOPIC]
     Display detailed help for a topic. "audiobox help index" lists the topics.
 

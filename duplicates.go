@@ -463,3 +463,34 @@ func (c *Collection) FindAlbumRepeats() ([]AlbumRepeat, error) {
 	}
 	return out, nil
 }
+
+/** DuplicatesReport is everything the duplicates verb and /api/duplicates
+ * answer: candidate album pairs, strongest first, and the repeats inside
+ * single albums. Both lists are empty, never nil.
+ */
+type DuplicatesReport struct {
+	Pairs   []DuplicatePair `json:"pairs" yaml:"pairs" xml:"pair"`
+	Repeats []AlbumRepeat   `json:"repeats" yaml:"repeats" xml:"repeat"`
+}
+
+/** FindDuplicates runs both finders. It reads the database and changes
+ * nothing.
+ *
+ * Returns:
+ *   DuplicatesReport — the pairs and the repeats
+ *   error            — non-nil on database failure
+ *
+ * Example:
+ *   rep, err := col.FindDuplicates()
+ */
+func (c *Collection) FindDuplicates() (DuplicatesReport, error) {
+	pairs, err := c.FindDuplicateAlbums()
+	if err != nil {
+		return DuplicatesReport{}, err
+	}
+	reps, err := c.FindAlbumRepeats()
+	if err != nil {
+		return DuplicatesReport{}, err
+	}
+	return DuplicatesReport{Pairs: pairs, Repeats: reps}, nil
+}

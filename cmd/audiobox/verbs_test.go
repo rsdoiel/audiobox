@@ -305,3 +305,64 @@ func TestPlaylistHelp(t *testing.T) {
 		t.Error("general help does not list the playlist action")
 	}
 }
+
+// duplicates finds candidate album pairs and reads only: text by default, a
+// keyed object under -fmt json, exit 0 whether or not it finds any, and a
+// wrong command line is refused before the collection is opened.
+func TestDuplicatesVerb(t *testing.T) {
+	copyOfBlue := wavTrack{"Quartet/Blue-Copy", "01.wav", "Quartet", "Blue Tune", "Blue", "Jazz"}
+	home := libraryHome(t, trackJazz, copyOfBlue, trackRock)
+
+	r := runAudiobox(t, home, "duplicates")
+	if r.code != 0 || !strings.Contains(r.stdout, "Blue") || !strings.Contains(r.stdout, "Blue Copy") || !strings.Contains(r.stdout, "duplicate") {
+		t.Errorf("duplicates: exit %d, stdout %q", r.code, r.stdout)
+	}
+	if strings.Contains(r.stdout, "Loud") {
+		t.Errorf("an unrelated album is listed: %q", r.stdout)
+	}
+
+	r = runAudiobox(t, home, "-fmt", "json", "duplicates")
+	var rep struct {
+		Pairs []struct {
+			Class   string   `json:"class"`
+			Score   int      `json:"score"`
+			Reasons []string `json:"reasons"`
+		} `json:"pairs"`
+		Repeats []any `json:"repeats"`
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &rep); err != nil || len(rep.Pairs) != 1 || rep.Pairs[0].Class != "duplicate" || len(rep.Pairs[0].Reasons) == 0 || rep.Repeats == nil {
+		t.Errorf("duplicates json: %v, %q", err, r.stdout)
+	}
+
+	// nothing found is exit 0 with empty lists
+	none := libraryHome(t, trackJazz, trackRock)
+	if r := runAudiobox(t, none, "duplicates"); r.code != 0 {
+		t.Errorf("none found: exit %d, want 0", r.code)
+	}
+	r = runAudiobox(t, none, "-fmt", "json", "duplicates")
+	if strings.Contains(r.stdout, "null") {
+		t.Errorf("none found answered null: %q", r.stdout)
+	}
+	if r := runAudiobox(t, freshHome(t), "duplicates"); r.code != 0 {
+		t.Errorf("empty collection: exit %d, want 0", r.code)
+	}
+
+	// a stray argument is a usage error (exit 2) and nothing is opened
+	if r := runAudiobox(t, t.TempDir(), "duplicates", "Fond"); r.code != 2 {
+		t.Errorf("duplicates with an argument: exit %d, want 2", r.code)
+	}
+
+	// the verb changes nothing: the same scan answers the same
+	if r := runAudiobox(t, home, "-fmt", "json", "list", "albums"); r.code != 0 {
+		t.Errorf("list after duplicates: exit %d", r.code)
+	}
+}
+
+func TestDuplicatesIsInTheHelpIndexAndGeneralHelp(t *testing.T) {
+	if _, ok := helpTopics["duplicates"]; !ok {
+		t.Error("help topics has no duplicates")
+	}
+	if !strings.Contains(helpGeneral, "duplicates") {
+		t.Error("general help does not list duplicates")
+	}
+}

@@ -102,6 +102,10 @@ ACTIONS
   sweep
     Remove database records whose audio files are no longer present on disk.
 
+  duplicates
+    List albums that may be one album twice, and tracks an album holds twice.
+    It only reads; see "{app_name} help duplicates".
+
   help [TOPIC]
     Display detailed help for a topic. "{app_name} help index" lists the topics.
 
@@ -523,16 +527,17 @@ EXAMPLES
 `
 
 var helpTopics = map[string]string{
-	"podcast":  helpPodcast,
-	"playlist": helpPlaylist,
-	"init":     helpInit,
-	"scan":     helpScan,
-	"sweep":    helpSweep,
-	"list":     helpList,
-	"search":   helpSearch,
-	"show":     helpShow,
-	"delete":   helpDelete,
-	"server":   helpServer,
+	"podcast":    helpPodcast,
+	"playlist":   helpPlaylist,
+	"init":       helpInit,
+	"scan":       helpScan,
+	"sweep":      helpSweep,
+	"duplicates": helpDuplicates,
+	"list":       helpList,
+	"search":     helpSearch,
+	"show":       helpShow,
+	"delete":     helpDelete,
+	"server":     helpServer,
 }
 
 // --------------------------------------------------------------------------
@@ -626,7 +631,7 @@ func dispatch(appName string, args []string, format OutputFormat) error {
 			return handleServerShare(col, args[1:])
 		}
 		return handleServer(col)
-	case "scan", "sweep", "list", "search", "show", "delete", "playlist", "podcast":
+	case "scan", "sweep", "list", "search", "show", "delete", "playlist", "podcast", "duplicates":
 		// A command line that is wrong is refused before the collection is
 		// opened: nothing is attempted (usage, exit 2).
 		if err := checkArgs(action, args, format); err != nil {
@@ -642,6 +647,8 @@ func dispatch(appName string, args []string, format OutputFormat) error {
 			return handleScan(col)
 		case "sweep":
 			return handleSweep(col)
+		case "duplicates":
+			return handleDuplicates(col, format)
 		case "list":
 			return handleList(col, args, format)
 		case "search":
@@ -670,6 +677,10 @@ func checkArgs(action string, args []string, format OutputFormat) error {
 			default:
 				return usagef("unknown list category %q: use albums, artists, titles, genres, or folders", args[0])
 			}
+		}
+	case "duplicates":
+		if len(args) > 0 {
+			return usagef("duplicates takes no arguments (got %q)", args[0])
 		}
 	case "podcast":
 		return checkPodcastArgs(args)
@@ -1148,6 +1159,7 @@ var topicList = []helpTopic{
 	{"init", "create the ~/Audio collection"},
 	{"scan", "ingest the audio files found under ~/Audio"},
 	{"sweep", "remove records whose files are gone"},
+	{"duplicates", "find albums that may be one album twice"},
 	{"list", "list albums, artists, titles, genres or folders"},
 	{"search", "search the collection"},
 	{"show", "show one record"},

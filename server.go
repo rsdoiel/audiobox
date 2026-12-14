@@ -171,6 +171,7 @@ func (c *Collection) newHandler(logger *log.Logger, lm *listenerManager, ss *sha
 	mux.HandleFunc("GET /api/list/folders", c.handleListFolders(logger))
 	mux.HandleFunc("GET /api/list/folder-tracks", c.handleListFolderTracks(logger))
 	mux.HandleFunc("GET /api/list/album-tracks", c.handleListAlbumTracks(logger))
+	mux.HandleFunc("GET /api/duplicates", c.handleDuplicates(logger))
 	mux.HandleFunc("GET /api/tracks", c.handleQueryTracks(logger))
 	mux.HandleFunc("GET /api/search", c.handleSearch(logger))
 	mux.HandleFunc("GET /api/show/{id}", c.handleShow(logger))
@@ -524,6 +525,20 @@ func (c *Collection) handleListAlbums(logger *log.Logger) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, items)
+	}
+}
+
+// handleDuplicates answers the candidate duplicate albums and the repeats
+// inside albums. It only reads (audiobox/DS-0004).
+func (c *Collection) handleDuplicates(logger *log.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		rep, err := c.FindDuplicates()
+		if err != nil {
+			logger.Printf("duplicates: %v", err)
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, rep)
 	}
 }
 
@@ -1603,6 +1618,7 @@ POST /api/init     — initialise or upgrade the ~/Audio collection
 ## List
 
 ` + "```" + `
+GET /api/duplicates          — candidate duplicate albums (pairs: class duplicate or release) and repeats inside one album; read only
 GET /api/list/albums         — album entries derived from directory structure
 GET /api/list/artists        — distinct artist names
 GET /api/list/genres         — distinct genres (split on ";", case-insensitive)

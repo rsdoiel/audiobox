@@ -1,10 +1,13 @@
 package audiobox
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -211,5 +214,39 @@ func TestAlbumRepeatsIgnoreSameTitleAtAnotherPosition(t *testing.T) {
 	})
 	if len(reps) != 1 || len(reps[0].Files) != 2 {
 		t.Fatalf("repeats = %+v; want only the two files with one checksum", reps)
+	}
+}
+
+// A DuplicatesReport is what the verb and the route both answer.
+func TestAPIDuplicatesAnswersLikeTheFinder(t *testing.T) {
+	s := newCrossSiteServer(t, "")
+	buildDuplicatesLibrary(t, s.col)
+	if err := s.col.ScanDirectories(); err != nil {
+		t.Fatal(err)
+	}
+	var got DuplicatesReport
+	apiJSON(t, s, "/api/duplicates", &got)
+	pairs, _ := s.col.FindDuplicateAlbums()
+	reps, _ := s.col.FindAlbumRepeats()
+	if len(got.Pairs) != len(pairs) || len(got.Pairs) != 4 || len(got.Repeats) != len(reps) || len(got.Repeats) != 1 {
+		t.Errorf("route: %d pairs, %d repeats; finder: %d, %d; want 4 and 1", len(got.Pairs), len(got.Repeats), len(pairs), len(reps))
+	}
+	if resp := s.do(t, "GET", "/api/duplicates", map[string]string{"Host": "evil.example:" + strconv.Itoa(s.port)}); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("a foreign Host = %d, want 403", resp.StatusCode)
+	}
+	if resp := s.do(t, "POST", "/api/duplicates", nil); resp.StatusCode == http.StatusOK {
+		t.Error("POST /api/duplicates answered 200; the route only reads")
+	}
+	_, help := getBody(t, s, "/api/help", nil)
+	if !strings.Contains(help, "/api/duplicates") {
+		t.Error("/api/help does not list /api/duplicates")
+	}
+}
+
+func TestAPIDuplicatesOnAnEmptyLibraryIsEmptyListsNotNull(t *testing.T) {
+	s := newCrossSiteServer(t, "")
+	_, body := getBody(t, s, "/api/duplicates", nil)
+	if strings.Contains(body, "null") {
+		t.Errorf("an empty library answered %s; want empty lists", body)
 	}
 }
