@@ -366,3 +366,56 @@ func TestDuplicatesIsInTheHelpIndexAndGeneralHelp(t *testing.T) {
 		t.Error("general help does not list duplicates")
 	}
 }
+
+// merge KEEP DROP prints what it would do and changes nothing.
+func TestMergeVerbPrintsAPlanAndChangesNothing(t *testing.T) {
+	copyOfBlue := wavTrack{"Quartet/Blue-Copy", "01.wav", "Quartet", "Blue Tune", "Blue", "Jazz"}
+	deluxe := wavTrack{"Quartet/Blue-Deluxe-Edition", "01.wav", "Quartet", "Blue Tune", "Blue", "Jazz"}
+	home := libraryHome(t, trackJazz, copyOfBlue, deluxe, trackRock)
+	file := filepath.Join(home, "Audio", "Music", "Quartet", "Blue-Copy", "01.wav")
+
+	r := runAudiobox(t, home, "merge", "Music/Quartet/Blue", "Music/Quartet/Blue-Copy")
+	if r.code != 0 || !strings.Contains(r.stdout, "Music/Quartet/Blue-Copy/01.wav") || !strings.Contains(r.stdout, "already in") || !strings.Contains(r.stdout, "Nothing was changed") {
+		t.Errorf("merge plan: exit %d, stdout %q, stderr %q", r.code, r.stdout, r.stderr)
+	}
+	if _, err := os.Stat(file); err != nil {
+		t.Errorf("the plan moved or removed %s: %v", file, err)
+	}
+
+	r = runAudiobox(t, home, "-fmt", "json", "merge", "Music/Quartet/Blue", "Music/Quartet/Blue-Copy")
+	var plan struct {
+		Class string `json:"class"`
+		Moves []any  `json:"moves"`
+		Skips []any  `json:"skips"`
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &plan); err != nil || plan.Class != "duplicate" || len(plan.Skips) != 1 || plan.Moves == nil {
+		t.Errorf("merge json: %v, %q", err, r.stdout)
+	}
+
+	// a release pair and an unrelated pair are the tool's "no": exit 1
+	for _, drop := range []string{"Music/Quartet/Blue-Deluxe-Edition", "Music/Band/Loud"} {
+		r = runAudiobox(t, home, "merge", "Music/Quartet/Blue", drop)
+		if r.code != 1 || r.stdout != "" || r.stderr == "" {
+			t.Errorf("merge into %s: exit %d, stdout %q, stderr %q; want 1, nothing on stdout, a reason on stderr", drop, r.code, r.stdout, r.stderr)
+		}
+	}
+	// an album that is not there is no input (66)
+	if r := runAudiobox(t, home, "merge", "Music/Quartet/Blue", "Music/Nope"); r.code != 66 {
+		t.Errorf("unknown album: exit %d, want 66", r.code)
+	}
+	// the wrong number of arguments is usage (2), and nothing is opened
+	for _, args := range [][]string{{"merge"}, {"merge", "A"}, {"merge", "A", "B", "C"}} {
+		if r := runAudiobox(t, t.TempDir(), args...); r.code != 2 {
+			t.Errorf("%v: exit %d, want 2", args, r.code)
+		}
+	}
+}
+
+func TestMergeIsInTheHelpIndexAndGeneralHelp(t *testing.T) {
+	if _, ok := helpTopics["merge"]; !ok {
+		t.Error("help topics has no merge")
+	}
+	if !strings.Contains(helpGeneral, "merge KEEP DROP") {
+		t.Error("general help does not list merge")
+	}
+}

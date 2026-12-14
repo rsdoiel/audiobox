@@ -106,6 +106,10 @@ ACTIONS
     List albums that may be one album twice, and tracks an album holds twice.
     It only reads; see "{app_name} help duplicates".
 
+  merge KEEP DROP
+    Show how album DROP would be merged into album KEEP. For now it only
+    prints the plan; see "{app_name} help merge".
+
   help [TOPIC]
     Display detailed help for a topic. "{app_name} help index" lists the topics.
 
@@ -533,6 +537,7 @@ var helpTopics = map[string]string{
 	"scan":       helpScan,
 	"sweep":      helpSweep,
 	"duplicates": helpDuplicates,
+	"merge":      helpMerge,
 	"list":       helpList,
 	"search":     helpSearch,
 	"show":       helpShow,
@@ -631,7 +636,7 @@ func dispatch(appName string, args []string, format OutputFormat) error {
 			return handleServerShare(col, args[1:])
 		}
 		return handleServer(col)
-	case "scan", "sweep", "list", "search", "show", "delete", "playlist", "podcast", "duplicates":
+	case "scan", "sweep", "list", "search", "show", "delete", "playlist", "podcast", "duplicates", "merge":
 		// A command line that is wrong is refused before the collection is
 		// opened: nothing is attempted (usage, exit 2).
 		if err := checkArgs(action, args, format); err != nil {
@@ -649,6 +654,8 @@ func dispatch(appName string, args []string, format OutputFormat) error {
 			return handleSweep(col)
 		case "duplicates":
 			return handleDuplicates(col, format)
+		case "merge":
+			return handleMerge(col, args, format)
 		case "list":
 			return handleList(col, args, format)
 		case "search":
@@ -677,6 +684,10 @@ func checkArgs(action string, args []string, format OutputFormat) error {
 			default:
 				return usagef("unknown list category %q: use albums, artists, titles, genres, or folders", args[0])
 			}
+		}
+	case "merge":
+		if len(args) != 2 {
+			return usagef("merge requires KEEP and DROP, two albums (got %d argument(s))", len(args))
 		}
 	case "duplicates":
 		if len(args) > 0 {
@@ -1160,6 +1171,7 @@ var topicList = []helpTopic{
 	{"scan", "ingest the audio files found under ~/Audio"},
 	{"sweep", "remove records whose files are gone"},
 	{"duplicates", "find albums that may be one album twice"},
+	{"merge", "show how one duplicate album would be merged into another"},
 	{"list", "list albums, artists, titles, genres or folders"},
 	{"search", "search the collection"},
 	{"show", "show one record"},

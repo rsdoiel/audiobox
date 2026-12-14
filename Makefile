@@ -21,7 +21,7 @@ MAN_PAGES_1 = $(shell ls -1 *.1.md | sed -E 's/.1.md/.1/g')
 # checks this). Each is written to audiobox-TOPIC.7.md by `make build`. The
 # list is named, not globbed, so a missing page fails `make man` instead of
 # dropping the page.
-TOPICS = init scan sweep duplicates list search show delete playlist podcast server
+TOPICS = init scan sweep duplicates merge list search show delete playlist podcast server
 
 MAN_PAGES_7 = $(foreach p,$(PROGRAMS),$(addprefix $(p)-,$(addsuffix .7,$(TOPICS))))
 

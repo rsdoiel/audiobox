@@ -67,6 +67,10 @@ ACTIONS
     List albums that may be one album twice, and tracks an album holds twice.
     It only reads; see "audiobox help duplicates".
 
+  merge KEEP DROP
+    Show how album DROP would be merged into album KEEP. For now it only
+    prints the plan; see "audiobox help merge".
+
   help [TOPIC]
     Display detailed help for a topic. "audiobox help index" lists the topics.
 
