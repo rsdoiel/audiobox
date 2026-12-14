@@ -173,6 +173,8 @@ func (c *Collection) newHandler(logger *log.Logger, lm *listenerManager, ss *sha
 	mux.HandleFunc("GET /api/list/album-tracks", c.handleListAlbumTracks(logger))
 	mux.HandleFunc("GET /api/duplicates", c.handleDuplicates(logger))
 	mux.HandleFunc("GET /api/duplicates/compare", c.handleCompare(logger))
+	mux.HandleFunc("POST /api/merge/plan", c.handleMergePlan(logger))
+	mux.HandleFunc("POST /api/merge", c.handleMerge(logger))
 	mux.HandleFunc("GET /api/tracks", c.handleQueryTracks(logger))
 	mux.HandleFunc("GET /api/search", c.handleSearch(logger))
 	mux.HandleFunc("GET /api/show/{id}", c.handleShow(logger))
@@ -1621,6 +1623,8 @@ POST /api/init     — initialise or upgrade the ~/Audio collection
 ` + "```" + `
 GET /api/duplicates          — candidate duplicate albums (pairs: class duplicate or release) and repeats inside one album; read only
 GET /api/duplicates/compare  — two albums side by side, recordings matched by artist and title (a=FOLDER&b=FOLDER); read only
+POST /api/merge/plan         — body {"keep": FOLDER, "drop": FOLDER}; what merging DROP into KEEP would do, as audiobox merge prints it; changes nothing
+POST /api/merge              — same body; does it, as audiobox merge --yes; answers moved, held, repointed, blocked and errors (a file that failed is put back); nothing is deleted
 GET /api/list/albums         — album entries derived from directory structure
 GET /api/list/artists        — distinct artist names
 GET /api/list/genres         — distinct genres (split on ";", case-insensitive)
