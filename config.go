@@ -70,6 +70,10 @@ type CollectionConfig struct {
 	// kept before the sweep deletes it. 0 (unset) means the default of 14;
 	// a negative value disables the age-based sweep. See PodcastRetentionDays().
 	PodcastRetentionDays int `yaml:"podcastRetentionDays,omitempty"`
+	// PodcastAutoDownload is how many of a subscription's newest episodes a
+	// sync downloads automatically. 0 (unset) means the default of 3; a
+	// negative value disables auto-download. See PodcastAutoDownload().
+	PodcastAutoDownload int `yaml:"podcastAutoDownload,omitempty"`
 }
 
 /** LoadConfig reads a CollectionConfig from a YAML file on disk.

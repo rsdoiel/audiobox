@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -244,6 +245,7 @@ type PodcastEpisode struct {
 type SyncResult struct {
 	FeedsChecked int
 	NewEpisodes  int
+	Downloaded   int // episodes auto-downloaded after cataloging
 	Errors       map[string]string
 }
 
@@ -298,27 +300,86 @@ func (c *Collection) SyncPodcastsWithClient(client *http.Client) (SyncResult, er
 	result := SyncResult{Errors: map[string]string{}}
 	for _, sub := range subs {
 		result.FeedsChecked++
-		n, err := c.syncFeed(client, sub)
+		n, fresh, err := c.syncFeed(client, sub)
 		if err != nil {
 			result.Errors[sub.FeedURL] = err.Error()
 			continue
 		}
 		result.NewEpisodes += n
+		downloaded, derr := c.autoDownload(client, fresh)
+		result.Downloaded += downloaded
+		if derr != nil {
+			result.Errors[sub.FeedURL] = derr.Error()
+		}
 	}
 	return result, nil
 }
 
-// syncFeed fetches and processes a single subscription, returning the number
-// of newly-inserted episodes.
-func (c *Collection) syncFeed(client *http.Client, sub Subscription) (int, error) {
+/** PodcastAutoDownload returns how many of a subscription's newest episodes
+ * a sync downloads automatically. The config field's zero value (unset)
+ * means "use the default of 3"; a negative value means "auto-download is
+ * disabled".
+ *
+ * Returns:
+ *   int — the per-subscription cap, or 0 if auto-download is disabled
+ *
+ * Example:
+ *   n := col.PodcastAutoDownload() // 3 unless configured otherwise
+ */
+func (c *Collection) PodcastAutoDownload() int {
+	switch {
+	case c.cfg.PodcastAutoDownload < 0:
+		return 0
+	case c.cfg.PodcastAutoDownload == 0:
+		return 3
+	default:
+		return c.cfg.PodcastAutoDownload
+	}
+}
+
+// autoDownload fetches the newest PodcastAutoDownload() of the episodes a
+// sync just cataloged (already ordered newest first). A failed fetch leaves
+// that episode "new" and is reported in the returned error, which joins every
+// failure; it never stops the remaining episodes.
+func (c *Collection) autoDownload(client *http.Client, fresh []PodcastEpisode) (int, error) {
+	limit := c.PodcastAutoDownload()
+	if limit == 0 || len(fresh) == 0 {
+		return 0, nil
+	}
+	if len(fresh) > limit {
+		fresh = fresh[:limit]
+	}
+	downloaded := 0
+	var errs []error
+	for _, ep := range fresh {
+		if _, err := c.DownloadPodcastEpisodeWithClient(client, ep.ID); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		downloaded++
+	}
+	return downloaded, errors.Join(errs...)
+}
+
+// syncFeed fetches and processes a single subscription. It returns the number
+// of newly-inserted episodes and those of them worth auto-downloading, newest
+// first: on a feed's first sync that is every new episode; afterwards only
+// those published since the previous sync. The sweep deletes listened
+// episodes, so an old episode the sweep removed is re-cataloged as new by a
+// later sync, and must not be fetched a second time.
+func (c *Collection) syncFeed(client *http.Client, sub Subscription) (int, []PodcastEpisode, error) {
 	etag, lastModified, err := c.feedState(sub.FeedURL)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
+	}
+	prevSync, err := c.feedLastSynced(sub.FeedURL)
+	if err != nil {
+		return 0, nil, err
 	}
 
 	req, err := http.NewRequest(http.MethodGet, sub.FeedURL, nil)
 	if err != nil {
-		return 0, fmt.Errorf("building request for %s: %w", sub.FeedURL, err)
+		return 0, nil, fmt.Errorf("building request for %s: %w", sub.FeedURL, err)
 	}
 	if etag != "" {
 		req.Header.Set("If-None-Match", etag)
@@ -330,45 +391,70 @@ func (c *Collection) syncFeed(client *http.Client, sub Subscription) (int, error
 	resp, err := client.Do(req)
 	if err != nil {
 		c.upsertFeed(sub.FeedURL, sub.Label, etag, lastModified, err.Error())
-		return 0, err
+		return 0, nil, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode == http.StatusNotModified {
 		if err := c.upsertFeed(sub.FeedURL, sub.Label, etag, lastModified, ""); err != nil {
-			return 0, err
+			return 0, nil, err
 		}
-		return 0, nil
+		return 0, nil, nil
 	}
 	if resp.StatusCode != http.StatusOK {
 		errMsg := fmt.Sprintf("unexpected status %s", resp.Status)
 		c.upsertFeed(sub.FeedURL, sub.Label, etag, lastModified, errMsg)
-		return 0, fmt.Errorf("%s: %s", sub.FeedURL, errMsg)
+		return 0, nil, fmt.Errorf("%s: %s", sub.FeedURL, errMsg)
 	}
 
 	parsed, err := gofeed.NewParser().Parse(resp.Body)
 	if err != nil {
 		c.upsertFeed(sub.FeedURL, sub.Label, etag, lastModified, err.Error())
-		return 0, fmt.Errorf("parsing feed %s: %w", sub.FeedURL, err)
+		return 0, nil, fmt.Errorf("parsing feed %s: %w", sub.FeedURL, err)
 	}
 
 	newETag := resp.Header.Get("ETag")
 	newLastModified := resp.Header.Get("Last-Modified")
 	if err := c.upsertFeed(sub.FeedURL, sub.Label, newETag, newLastModified, ""); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 
 	count := 0
+	var fresh []PodcastEpisode
 	for _, item := range parsed.Items {
-		inserted, err := c.insertEpisode(sub.FeedURL, sub.Label, item)
+		id, inserted, err := c.insertEpisode(sub.FeedURL, sub.Label, item)
 		if err != nil {
-			return count, err
+			return count, nil, err
 		}
-		if inserted {
-			count++
+		if !inserted {
+			continue
+		}
+		count++
+		ep, err := c.getPodcastEpisode(id)
+		if err != nil {
+			return count, nil, err
+		}
+		if prevSync == "" || (ep.Published != "" && ep.Published > prevSync) {
+			fresh = append(fresh, ep)
 		}
 	}
-	return count, nil
+	sort.SliceStable(fresh, func(i, j int) bool { return fresh[i].Published > fresh[j].Published })
+	return count, fresh, nil
+}
+
+// feedLastSynced returns when a feed was last synced as a UTC RFC 3339
+// string (the same form episodes' Published uses, so the two compare
+// directly), or "" if the feed has never been synced.
+func (c *Collection) feedLastSynced(feedURL string) (string, error) {
+	var ts sql.NullString
+	err := c.db.QueryRow(`SELECT strftime('%Y-%m-%dT%H:%M:%SZ', last_synced_at) FROM podcast_feeds WHERE feed_url = ?`, feedURL).Scan(&ts)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("reading last sync time %s: %w", feedURL, err)
+	}
+	return ts.String, nil
 }
 
 // feedState returns the stored etag/last_modified for a feed, or two empty
@@ -442,17 +528,17 @@ func episodeGUID(item *gofeed.Item) string {
 
 // insertEpisode inserts a new podcast_episodes row for item if it is not
 // already known and has a usable guid. Returns whether a row was inserted.
-func (c *Collection) insertEpisode(feedURL, showLabel string, item *gofeed.Item) (bool, error) {
+func (c *Collection) insertEpisode(feedURL, showLabel string, item *gofeed.Item) (string, bool, error) {
 	guid := episodeGUID(item)
 	if guid == "" {
-		return false, nil
+		return "", false, nil
 	}
 	exists, err := c.episodeExists(feedURL, guid)
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
 	if exists {
-		return false, nil
+		return "", false, nil
 	}
 
 	var enclosureURL string
@@ -475,9 +561,9 @@ func (c *Collection) insertEpisode(feedURL, showLabel string, item *gofeed.Item)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, id, feedURL, showLabel, guid, item.Title, published, enclosureURL, nullableString(duration), PodcastStatusNew)
 	if err != nil {
-		return false, fmt.Errorf("inserting episode %q: %w", guid, err)
+		return "", false, fmt.Errorf("inserting episode %q: %w", guid, err)
 	}
-	return true, nil
+	return id, true, nil
 }
 
 // itunesDurationToISO8601 converts an iTunes-style duration ("125",
@@ -888,6 +974,76 @@ func (c *Collection) DownloadPodcastEpisodeWithClient(client *http.Client, id st
 	ep.ContentURL = rel
 	ep.Status = PodcastStatusDownloaded
 	return ep, nil
+}
+
+/** PodcastBatchResult is what DownloadNewestPodcastEpisodesWithClient reports.
+ *
+ * Example:
+ *   res, _ := col.DownloadNewestPodcastEpisodesWithClient(client, "Radiolab", 10, nil)
+ *   fmt.Printf("%d of %d fetched, %d failed\n", res.Downloaded, res.Requested, res.Failed)
+ */
+type PodcastBatchResult struct {
+	Requested  int      // the count asked for
+	Downloaded int      // episodes fetched by this call
+	Failed     int      // episodes whose fetch failed
+	Errors     []string // one message per failure
+}
+
+/** DownloadNewestPodcastEpisodesWithClient makes sure the newest count
+ * episodes of a show are downloaded, fetching only those not already on disk.
+ * It is how a subscriber catches up: count is the total number of newest
+ * episodes wanted locally, not the number of additional ones. Episodes
+ * already downloaded or listened inside that window are left alone.
+ *
+ * A failed fetch is recorded in the result and does not stop the rest.
+ *
+ * Parameters:
+ *   client   (*http.Client)         — HTTP client used for every fetch
+ *   label    (string)               — the show label
+ *   count    (int)                  — how many of the newest episodes to have downloaded; must be positive
+ *   progress (func(done, total int)) — optional; called after each attempted fetch, total being how many this call must fetch
+ *
+ * Returns:
+ *   PodcastBatchResult — what was fetched and what failed
+ *   error              — *ArgError for a non-positive count; sql.ErrNoRows if the show has no episodes; otherwise a database failure
+ *
+ * Example:
+ *   res, err := col.DownloadNewestPodcastEpisodesWithClient(http.DefaultClient, "Radiolab", 10, nil)
+ */
+func (c *Collection) DownloadNewestPodcastEpisodesWithClient(client *http.Client, label string, count int, progress func(done, total int)) (PodcastBatchResult, error) {
+	if count < 1 {
+		return PodcastBatchResult{}, &ArgError{Err: fmt.Errorf("count must be at least 1, got %d", count)}
+	}
+	episodes, err := c.ListPodcastEpisodesByShow(label)
+	if err != nil {
+		return PodcastBatchResult{}, err
+	}
+	if len(episodes) == 0 {
+		return PodcastBatchResult{}, fmt.Errorf("show %q: %w", label, sql.ErrNoRows)
+	}
+	if len(episodes) > count {
+		episodes = episodes[:count]
+	}
+	var todo []PodcastEpisode
+	for _, ep := range episodes {
+		if ep.ContentURL == "" {
+			todo = append(todo, ep)
+		}
+	}
+
+	res := PodcastBatchResult{Requested: count}
+	for i, ep := range todo {
+		if _, err := c.DownloadPodcastEpisodeWithClient(client, ep.ID); err != nil {
+			res.Failed++
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", ep.Title, err))
+		} else {
+			res.Downloaded++
+		}
+		if progress != nil {
+			progress(i+1, len(todo))
+		}
+	}
+	return res, nil
 }
 
 /** PodcastRetentionDays returns how many days a listened episode is kept

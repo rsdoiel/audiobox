@@ -39,6 +39,9 @@ func setupTestCollection(t *testing.T) (*Collection, func()) {
 		os.Chdir(orig)
 		t.Fatalf("NewCollection: %v", err)
 	}
+	// Podcast sync auto-downloads by default; tests that are not about that
+	// must not fetch enclosures. Tests of auto-download set it back to 0.
+	col.cfg.PodcastAutoDownload = -1
 
 	cleanup := func() {
 		col.Close()
