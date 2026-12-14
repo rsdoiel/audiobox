@@ -3,7 +3,9 @@
 
 ## Bugs
 
-- [ ] Explore the Tiny Desk download errors (found 2026-12-14 on macmini-rd.local). The subscription `Tiny Desk Concerts` (`https://feeds.npr.org/1039/rss.xml`) is NPR's "NPR Topics: Music" feed: it lists 10 stories with no `<enclosure>`, so each episode has an empty enclosure URL and a length of 0, stays `new`, and every sync logs `podcast download "Tiny Desk Concerts": 0 fetched, 3 failed`. The feed for the audio is `https://feeds.npr.org/510306/podcast.xml` ("Tiny Desk Concerts - Audio", 300 enclosures); `510292` is the video feed and has none. Questions for audiobox: should a feed item with no enclosure be cataloged at all, or listed as "no audio in this feed"; should the sync report that rather than a failed download (it also makes `podcast sync` exit 69); should auto-download skip such items and not count them against the newest 3.
+- [x] Explore the Tiny Desk download errors (found 2026-12-14 on macmini-rd.local; explained and fixed the same day). The subscription `Tiny Desk Concerts` pointed at `https://feeds.npr.org/1039/rss.xml`, NPR's "NPR Topics: Music" feed: 10 stories with no `<enclosure>`, so each episode had an empty enclosure URL and a length of 0, and every sync logged `podcast download "Tiny Desk Concerts": 0 fetched, 3 failed`. The subscription now points at `https://feeds.npr.org/510306/podcast.xml` ("Tiny Desk Concerts - Audio", 300 episodes; its newest episode is dated 2022-04-14); sync and the 3 auto-downloads work. `510292` is the video feed and has no enclosures.
+
+- [ ] (v0.0.7) A feed item with no enclosure is cataloged as a `new` episode that can never download, and each sync reports it as a failed download (so `podcast sync` exits 69). Decide: catalog such an item at all, or list it as "no audio in this feed"; report that instead of a failed download; keep it out of the newest 3 that auto-download counts. Found with the Tiny Desk topics feed above.
 
 - [x] (fixed; confirmed by the author 2026-12-14) In the list that displays Artists when I click on "T" I get list positioned at entries starting with "A". "U" shows listing starting with "V". The "S" and "R" jump points work fine.
 
