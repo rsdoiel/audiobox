@@ -47,7 +47,7 @@ DESCRIPTION
   same merge gets, because DROP is gone; a wrong command line is exit 2.
 
   A repeat inside one album ("01 Fafa.mp3" beside "01 Fafa(1).mp3") is not
-  merged; delete the extra file yourself.
+  merged: use "{app_name} keep" to keep one file and set the other aside.
 
 EXAMPLES
 

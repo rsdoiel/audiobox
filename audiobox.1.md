@@ -71,6 +71,10 @@ ACTIONS
     Merge the duplicate album DROP into album KEEP. Without --yes it only prints
     the plan; no file is ever deleted. See "audiobox help merge".
 
+  keep KEEP_FILE DROP_FILE [--yes]
+    Keep one file of a track an album holds twice and set the other aside. Without
+    --yes it only prints the plan; no file is ever deleted. See "audiobox help keep".
+
   help [TOPIC]
     Display detailed help for a topic. "audiobox help index" lists the topics.
 

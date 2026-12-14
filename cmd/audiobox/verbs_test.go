@@ -509,3 +509,79 @@ func TestMergePlanTextNamesTheSurvivingNameAndWhatEachSideLacks(t *testing.T) {
 		t.Error("the names-differ line appears when they do not differ")
 	}
 }
+
+// keep KEEP_FILE DROP_FILE: a plan without --yes, the move with it, and the
+// refusals (audiobox/PL-0003 phase 4).
+func TestKeepVerbPlansThenMovesTheDropFileToTheHoldingFolder(t *testing.T) {
+	copyOfBlue := wavTrack{"Quartet/Blue", "01(1).wav", "Quartet", "Blue Tune", "Blue", "Jazz"}
+	other := wavTrack{"Quartet/Blue", "02.wav", "Quartet", "Other Tune", "Blue", "Jazz"}
+	home := libraryHome(t, trackJazz, copyOfBlue, other)
+	keep, drop := "Music/Quartet/Blue/01.wav", "Music/Quartet/Blue/01(1).wav"
+	dropPath := filepath.Join(home, "Audio", drop)
+	held := filepath.Join(home, "Audio-merged", drop)
+
+	r := runAudiobox(t, home, "keep", keep, drop)
+	if r.code != 0 || !strings.Contains(r.stdout, drop) || !strings.Contains(r.stdout, "byte-identical") || !strings.Contains(r.stdout, "Nothing was changed") {
+		t.Errorf("keep plan: exit %d, stdout %q, stderr %q", r.code, r.stdout, r.stderr)
+	}
+	if _, err := os.Stat(dropPath); err != nil {
+		t.Errorf("the plan moved %s: %v", dropPath, err)
+	}
+	r = runAudiobox(t, home, "-fmt", "json", "keep", keep, drop)
+	var plan struct {
+		Why  string `json:"why"`
+		Drop struct {
+			File string `json:"file"`
+		} `json:"drop"`
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &plan); err != nil || plan.Why != "byte-identical" || plan.Drop.File != drop {
+		t.Errorf("keep json: %v, %q", err, r.stdout)
+	}
+
+	// --yes may come first or last
+	r = runAudiobox(t, home, "keep", "--yes", keep, drop)
+	if r.code != 0 || !strings.Contains(r.stdout, "No file was deleted") {
+		t.Errorf("keep --yes: exit %d, stdout %q, stderr %q", r.code, r.stdout, r.stderr)
+	}
+	if _, err := os.Stat(dropPath); err == nil {
+		t.Error("the DROP file is still in the library")
+	}
+	if _, err := os.Stat(held); err != nil {
+		t.Errorf("the DROP file is not in the holding folder: %v", err)
+	}
+	// a second run: DROP is not there, which is no input (66)
+	if r := runAudiobox(t, home, "keep", keep, drop, "--yes"); r.code != 66 {
+		t.Errorf("second run: exit %d, want 66", r.code)
+	}
+
+	// refused: the tool's "no" (1), with a reason on stderr and nothing on stdout
+	for _, args := range [][]string{
+		{"keep", keep, "Music/Quartet/Blue/02.wav"}, // two recordings
+		{"keep", keep, keep},                        // the same file
+		{"keep", "Music/Quartet/Blue", keep},        // an album folder
+	} {
+		r := runAudiobox(t, home, args...)
+		if r.code != 1 || r.stdout != "" || r.stderr == "" {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q; want 1, nothing on stdout, a reason on stderr", args, r.code, r.stdout, r.stderr)
+		}
+	}
+	// merge refuses a file
+	if r := runAudiobox(t, home, "merge", keep, "Music/Quartet/Blue/02.wav"); r.code == 0 {
+		t.Error("merge accepted two files")
+	}
+	// the wrong command line is usage (2), and nothing is opened
+	for _, args := range [][]string{{"keep"}, {"keep", "A"}, {"keep", "A", "B", "C"}, {"keep", "A", "B", "--no"}, {"keep", "A", "B", "--yes", "--yes"}} {
+		if r := runAudiobox(t, t.TempDir(), args...); r.code != 2 {
+			t.Errorf("%v: exit %d, want 2", args, r.code)
+		}
+	}
+}
+
+func TestKeepIsInTheHelpIndexAndGeneralHelp(t *testing.T) {
+	if _, ok := helpTopics["keep"]; !ok {
+		t.Error("help topics has no keep")
+	}
+	if !strings.Contains(helpGeneral, "keep KEEP_FILE DROP_FILE") {
+		t.Error("general help does not list keep")
+	}
+}

@@ -110,6 +110,10 @@ ACTIONS
     Merge the duplicate album DROP into album KEEP. Without --yes it only prints
     the plan; no file is ever deleted. See "{app_name} help merge".
 
+  keep KEEP_FILE DROP_FILE [--yes]
+    Keep one file of a track an album holds twice and set the other aside. Without
+    --yes it only prints the plan; no file is ever deleted. See "{app_name} help keep".
+
   help [TOPIC]
     Display detailed help for a topic. "{app_name} help index" lists the topics.
 
@@ -538,6 +542,7 @@ var helpTopics = map[string]string{
 	"sweep":      helpSweep,
 	"duplicates": helpDuplicates,
 	"merge":      helpMerge,
+	"keep":       helpKeep,
 	"list":       helpList,
 	"search":     helpSearch,
 	"show":       helpShow,
@@ -636,7 +641,7 @@ func dispatch(appName string, args []string, format OutputFormat) error {
 			return handleServerShare(col, args[1:])
 		}
 		return handleServer(col)
-	case "scan", "sweep", "list", "search", "show", "delete", "playlist", "podcast", "duplicates", "merge":
+	case "scan", "sweep", "list", "search", "show", "delete", "playlist", "podcast", "duplicates", "merge", "keep":
 		// A command line that is wrong is refused before the collection is
 		// opened: nothing is attempted (usage, exit 2).
 		if err := checkArgs(action, args, format); err != nil {
@@ -656,6 +661,8 @@ func dispatch(appName string, args []string, format OutputFormat) error {
 			return handleDuplicates(col, format)
 		case "merge":
 			return handleMerge(col, args, format)
+		case "keep":
+			return handleKeep(col, args, format)
 		case "list":
 			return handleList(col, args, format)
 		case "search":
@@ -687,6 +694,10 @@ func checkArgs(action string, args []string, format OutputFormat) error {
 		}
 	case "merge":
 		if _, _, _, err := parseMergeArgs(args); err != nil {
+			return err
+		}
+	case "keep":
+		if _, _, _, err := parseKeepArgs(args); err != nil {
 			return err
 		}
 	case "duplicates":
@@ -1172,6 +1183,7 @@ var topicList = []helpTopic{
 	{"sweep", "remove records whose files are gone"},
 	{"duplicates", "find albums that may be one album twice"},
 	{"merge", "merge one duplicate album into another"},
+	{"keep", "keep one file of a repeated track"},
 	{"list", "list albums, artists, titles, genres or folders"},
 	{"search", "search the collection"},
 	{"show", "show one record"},

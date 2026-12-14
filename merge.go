@@ -227,31 +227,9 @@ func (c *Collection) PlanMerge(keepName, dropName string) (MergePlan, error) {
 		plan.Moves = append(plan.Moves, MergeMove{ID: t.ID, From: t.ContentURL, To: to})
 	}
 
-	if len(plan.Skips) > 0 {
-		counts := map[string]*MergePlaylist{}
-		var order []string
-		for _, s := range plan.Skips {
-			rows, err := c.db.Query(`SELECT p.id, p.name FROM playlist_tracks pt JOIN playlists p ON p.id = pt.playlist_id WHERE pt.audio_id = ?`, s.DropID)
-			if err != nil {
-				return MergePlan{}, err
-			}
-			for rows.Next() {
-				var id, name string
-				if err := rows.Scan(&id, &name); err != nil {
-					rows.Close()
-					return MergePlan{}, err
-				}
-				if counts[id] == nil {
-					counts[id] = &MergePlaylist{ID: id, Name: name}
-					order = append(order, id)
-				}
-				counts[id].Entries++
-			}
-			rows.Close()
-		}
-		for _, id := range order {
-			plan.Playlists = append(plan.Playlists, *counts[id])
-		}
+	plan.Playlists, err = c.playlistsFor(plan.Skips)
+	if err != nil {
+		return MergePlan{}, err
 	}
 	return plan, nil
 }
@@ -273,6 +251,37 @@ func appendOnce(list []string, s string) []string {
 		}
 	}
 	return append(list, s)
+}
+
+// playlistsFor lists the playlists that have entries naming a track a plan
+// would drop, with how many entries each has. Empty (not nil) when none.
+func (c *Collection) playlistsFor(skips []MergeSkip) ([]MergePlaylist, error) {
+	out := []MergePlaylist{}
+	counts := map[string]*MergePlaylist{}
+	var order []string
+	for _, s := range skips {
+		rows, err := c.db.Query(`SELECT p.id, p.name FROM playlist_tracks pt JOIN playlists p ON p.id = pt.playlist_id WHERE pt.audio_id = ?`, s.DropID)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id, name string
+			if err := rows.Scan(&id, &name); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if counts[id] == nil {
+				counts[id] = &MergePlaylist{ID: id, Name: name}
+				order = append(order, id)
+			}
+			counts[id].Entries++
+		}
+		rows.Close()
+	}
+	for _, id := range order {
+		out = append(out, *counts[id])
+	}
+	return out, nil
 }
 
 // recordingKey is the normalised artist and title of a track.

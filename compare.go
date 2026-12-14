@@ -54,12 +54,14 @@ type CompareSide struct {
  * changes nothing; a release pair can be compared too.
  *
  * Parameters:
+ *   Kind    (string)      — "albums", or "files" for two files of one repeat (one row)
  *   A, B    (CompareSide) — the two albums
  *   Class   (string)      — ClassDuplicate or ClassRelease, as the finder says
  *   Reasons ([]string)    — the finder's reasons
  *   Rows    ([]CompareRow) — one per recording, the first album's order, then what only the second has
  */
 type Comparison struct {
+	Kind    string       `json:"kind"`
 	A       CompareSide  `json:"a"`
 	B       CompareSide  `json:"b"`
 	Class   string       `json:"class"`
@@ -119,6 +121,7 @@ func (c *Collection) CompareAlbums(aName, bName string) (Comparison, error) {
 		return Comparison{}, &CompareRefusedError{Reasons: []string{"these albums are not a likely duplicate pair (audiobox duplicates does not list them)"}}
 	}
 	cmp := Comparison{
+		Kind:    "albums",
 		A:       CompareSide{Album: a, Tracks: len(aTracks), Markers: nonNil(af.markers)},
 		B:       CompareSide{Album: b, Tracks: len(bTracks), Markers: nonNil(bf.markers)},
 		Class:   pair.Class,
@@ -184,13 +187,46 @@ func (c *Collection) compareFile(t AudioInfo) CompareFile {
 	return f
 }
 
+/** Compare puts two albums, or two files of one repeat, side by side. If a
+ * or b is a file the pair is read as files (they must be two files of one
+ * recording in one album folder, as keep requires); otherwise as albums.
+ *
+ * Returns:
+ *   Comparison — Kind "albums" or "files"
+ *   error      — ErrNoSuchAlbum, ErrNoSuchFile, ErrAmbiguousAlbum, a refusal or a database error
+ */
+func (c *Collection) Compare(a, b string) (Comparison, error) {
+	_, errA := c.trackByPath(a)
+	_, errB := c.trackByPath(b)
+	if errA != nil && errB != nil {
+		return c.CompareAlbums(a, b)
+	}
+	fa, fb, why, err := c.pairOfFiles(a, b)
+	if err != nil {
+		return Comparison{}, err
+	}
+	side := func(t AudioInfo) CompareSide {
+		base := filepath.Base(t.ContentURL)
+		return CompareSide{Album: Album{Name: base, DisplayName: base, Dir: t.ContentURL}, Tracks: 1, Markers: []string{}}
+	}
+	artist := ""
+	if len(fa.ByArtist) > 0 {
+		artist = fa.ByArtist[0].Name
+	}
+	return Comparison{
+		Kind: "files", A: side(fa), B: side(fb), Class: ClassDuplicate, Reasons: []string{why},
+		Rows: []CompareRow{{Title: fa.Name, Artist: artist, A: []CompareFile{c.compareFile(fa)}, B: []CompareFile{c.compareFile(fb)}}},
+	}, nil
+}
+
 // compareStatus is the HTTP status for an error from CompareAlbums.
 func compareStatus(err error) int {
 	var refused *CompareRefusedError
+	var keepRefused *KeepRefusedError
 	switch {
-	case errors.Is(err, ErrNoSuchAlbum):
+	case errors.Is(err, ErrNoSuchAlbum), errors.Is(err, ErrNoSuchFile):
 		return http.StatusNotFound
-	case errors.Is(err, ErrAmbiguousAlbum), errors.As(err, &refused):
+	case errors.Is(err, ErrAmbiguousAlbum), errors.As(err, &refused), errors.As(err, &keepRefused):
 		return http.StatusBadRequest
 	}
 	return http.StatusInternalServerError
@@ -203,7 +239,7 @@ func (c *Collection) handleCompare(logger *log.Logger) http.HandlerFunc {
 			writeJSONError(w, http.StatusBadRequest, "give both albums: a=FOLDER and b=FOLDER")
 			return
 		}
-		cmp, err := c.CompareAlbums(a, b)
+		cmp, err := c.Compare(a, b)
 		if err != nil {
 			code := compareStatus(err)
 			if code == http.StatusInternalServerError {
@@ -226,7 +262,7 @@ func (c *Collection) handleMDCompare(logger *log.Logger) http.HandlerFunc {
 			mdBadRequest(w, "Give both albums: a=FOLDER and b=FOLDER.")
 			return
 		}
-		cmp, err := c.CompareAlbums(a, b)
+		cmp, err := c.Compare(a, b)
 		if err != nil {
 			switch compareStatus(err) {
 			case http.StatusNotFound:
@@ -247,8 +283,13 @@ func renderMDCompare(cmp Comparison) string {
 		return fmt.Sprintf("[%s](/album?dir=%s)", mdLabel(a.DisplayName), url.QueryEscape(a.Dir))
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s, %d tracks, against %s, %d tracks: %s.\n", albumLink(cmp.A.Album), cmp.A.Tracks,
-		albumLink(cmp.B.Album), cmp.B.Tracks, mdEscape(cmp.Class))
+	if cmp.Kind == "files" {
+		albumLink = func(a Album) string { return mdLabel(a.DisplayName) }
+		fmt.Fprintf(&b, "Two files of one recording: %s and %s.\n", albumLink(cmp.A.Album), albumLink(cmp.B.Album))
+	} else {
+		fmt.Fprintf(&b, "%s, %d tracks, against %s, %d tracks: %s.\n", albumLink(cmp.A.Album), cmp.A.Tracks,
+			albumLink(cmp.B.Album), cmp.B.Tracks, mdEscape(cmp.Class))
+	}
 	for _, why := range cmp.Reasons {
 		fmt.Fprintf(&b, "\n- %s", mdEscape(why))
 	}
