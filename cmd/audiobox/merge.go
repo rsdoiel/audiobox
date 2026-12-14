@@ -135,6 +135,21 @@ func mergeResultText(r audiobox.MergeResult) string {
 func mergePlanText(p audiobox.MergePlan) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Merge %s into %s\n  (%s into %s)\n", p.Drop.DisplayName, p.Keep.DisplayName, p.Drop.Dir, p.Keep.Dir)
+	if p.NamesDiffer {
+		fmt.Fprintf(&b, "\nThe folder names differ: the album will be called %s (the KEEP name). Check that is the right name.\n", p.Keep.DisplayName)
+	}
+	if len(p.OnlyInKeep) > 0 {
+		fmt.Fprintf(&b, "\nOnly in %s (%s lacks them):\n", p.Keep.DisplayName, p.Drop.DisplayName)
+		for _, n := range p.OnlyInKeep {
+			fmt.Fprintf(&b, "  %s\n", n)
+		}
+	}
+	if len(p.OnlyInDrop) > 0 {
+		fmt.Fprintf(&b, "\nOnly in %s (%s lacks them):\n", p.Drop.DisplayName, p.Keep.DisplayName)
+		for _, n := range p.OnlyInDrop {
+			fmt.Fprintf(&b, "  %s\n", n)
+		}
+	}
 	fmt.Fprintf(&b, "\nWould move %d file(s) into %s:\n", len(p.Moves), p.Keep.Dir)
 	for _, m := range p.Moves {
 		fmt.Fprintf(&b, "  %s\n    -> %s\n", m.From, m.To)

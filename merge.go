@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -96,14 +97,17 @@ type MergePlaylist struct {
  *   Holding    (string)          — the folder the skipped files are moved to
  */
 type MergePlan struct {
-	Keep      Album           `json:"keep"`
-	Drop      Album           `json:"drop"`
-	Class     string          `json:"class"`
-	Moves     []MergeMove     `json:"moves"`
-	Skips     []MergeSkip     `json:"skips"`
-	Blocked   []MergeBlocked  `json:"blocked"`
-	Playlists []MergePlaylist `json:"playlists"`
-	Holding   string          `json:"holding"`
+	Keep        Album           `json:"keep"`
+	Drop        Album           `json:"drop"`
+	Class       string          `json:"class"`
+	Moves       []MergeMove     `json:"moves"`
+	Skips       []MergeSkip     `json:"skips"`
+	Blocked     []MergeBlocked  `json:"blocked"`
+	Playlists   []MergePlaylist `json:"playlists"`
+	Holding     string          `json:"holding"`
+	NamesDiffer bool            `json:"namesDiffer"`
+	OnlyInKeep  []string        `json:"onlyInKeep"`
+	OnlyInDrop  []string        `json:"onlyInDrop"`
 }
 
 // resolveAlbum finds one album by folder path (exact) or, failing that, by
@@ -182,11 +186,23 @@ func (c *Collection) PlanMerge(keepName, dropName string) (MergePlan, error) {
 	bySum := map[string]AudioInfo{}
 	byKey := map[string]AudioInfo{}
 	for _, t := range keepTracks {
-		if _, seen := bySum[t.Checksum]; t.Checksum != "" && !seen {
+		if old, seen := bySum[t.Checksum]; t.Checksum != "" && (!seen || isCopyName(old.ContentURL) && !isCopyName(t.ContentURL)) {
 			bySum[t.Checksum] = t
 		}
-		if _, seen := byKey[recordingKey(t)]; !seen {
+		if old, seen := byKey[recordingKey(t)]; !seen || isCopyName(old.ContentURL) && !isCopyName(t.ContentURL) {
 			byKey[recordingKey(t)] = t
+		}
+	}
+	plan.NamesDiffer = keep.DisplayName != drop.DisplayName
+	plan.OnlyInKeep = []string{}
+	plan.OnlyInDrop = []string{}
+	dropKeys := map[string]bool{}
+	for _, t := range dropTracks {
+		dropKeys[recordingKey(t)] = true
+	}
+	for _, t := range keepTracks {
+		if !dropKeys[recordingKey(t)] {
+			plan.OnlyInKeep = appendOnce(plan.OnlyInKeep, t.Name)
 		}
 	}
 	for _, t := range dropTracks {
@@ -203,6 +219,7 @@ func (c *Collection) PlanMerge(keepName, dropName string) (MergePlan, error) {
 			return MergePlan{}, err
 		}
 		to := filepath.Join(keep.Dir, rel)
+		plan.OnlyInDrop = appendOnce(plan.OnlyInDrop, t.Name)
 		if why := c.targetTaken(to); why != "" {
 			plan.Blocked = append(plan.Blocked, MergeBlocked{ID: t.ID, From: t.ContentURL, To: to, Why: why})
 			continue
@@ -237,6 +254,25 @@ func (c *Collection) PlanMerge(keepName, dropName string) (MergePlan, error) {
 		}
 	}
 	return plan, nil
+}
+
+// isCopyName reports whether a file's name, without its extension, ends in a
+// copy suffix such as "(1)", the mark of a stray duplicate.
+func isCopyName(path string) bool {
+	base := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	return copySuffix.MatchString(base)
+}
+
+var copySuffix = regexp.MustCompile(`\s*\(\d+\)$`)
+
+// appendOnce appends s to list unless it is already there.
+func appendOnce(list []string, s string) []string {
+	for _, x := range list {
+		if x == s {
+			return list
+		}
+	}
+	return append(list, s)
 }
 
 // recordingKey is the normalised artist and title of a track.

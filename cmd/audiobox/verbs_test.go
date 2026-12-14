@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	audiobox "github.com/rsdoiel/audiobox"
 )
 
 // wavTrack describes one scratch track: where it lives under ~/Audio/Music and
@@ -482,5 +484,28 @@ func TestMergeVerbYesIsTheOnlyOption(t *testing.T) {
 		if r := runAudiobox(t, home, args...); r.code != 1 {
 			t.Errorf("%v: exit %d, want 1 (refused, not a usage error)", args, r.code)
 		}
+	}
+}
+
+// merge's plan says when the folder names differ and which recordings each
+// side lacks (audiobox/PL-0003 phase 1).
+func TestMergePlanTextNamesTheSurvivingNameAndWhatEachSideLacks(t *testing.T) {
+	p := audiobox.MergePlan{
+		Keep:        audiobox.Album{Name: "Fondo", DisplayName: "Fondo", Dir: "Albums/Fondo"},
+		Drop:        audiobox.Album{Name: "Fond", DisplayName: "Fond", Dir: "Albums/Fond"},
+		NamesDiffer: true,
+		OnlyInKeep:  []string{"Bonus Track"},
+		OnlyInDrop:  []string{"Hidden Track"},
+	}
+	out := mergePlanText(p)
+	for _, want := range []string{"folder names differ", "will be called Fondo", "Bonus Track", "Hidden Track"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("plan text lacks %q:\n%s", want, out)
+		}
+	}
+	same := p
+	same.NamesDiffer = false
+	if strings.Contains(mergePlanText(same), "folder names differ") {
+		t.Error("the names-differ line appears when they do not differ")
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -318,5 +319,73 @@ func TestMergeUndoesTheMoveWhenTheDatabaseRefuses(t *testing.T) {
 	}
 	if got := countFiles(t, col); got != files {
 		t.Errorf("%d files before, %d after", files, got)
+	}
+}
+
+// A recording that is in KEEP twice (Fond holds "01 Fafa.wav" and a stray
+// "01 Fafa(1).wav") matches to the file without the copy suffix
+// (audiobox/PL-0003 phase 1).
+func TestPlanMergePrefersTheFileWithoutACopySuffix(t *testing.T) {
+	col := mergeLibrary(t)
+	plan, err := col.PlanMerge("Albums/Fond", "Albums/Fondo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, s := range plan.Skips {
+		if filepath.Base(s.DropFile) != "01-01- Fafa.wav" {
+			continue
+		}
+		found = true
+		if s.KeepFile != "Albums/Fond/01 Fafa.wav" {
+			t.Errorf("Fondo's Fafa matched %q; want Albums/Fond/01 Fafa.wav, not the (1) copy", s.KeepFile)
+		}
+	}
+	if !found {
+		t.Fatalf("no skip for Fondo's Fafa in %+v", plan.Skips)
+	}
+}
+
+// The plan says whether the two folder names differ, so the name that
+// survives is on the screen before the confirm.
+func TestPlanMergeSaysWhenTheNamesDiffer(t *testing.T) {
+	col := mergeLibrary(t)
+	plan, err := col.PlanMerge("Albums/Fondo", "Albums/Fond")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !plan.NamesDiffer {
+		t.Errorf("Fondo and Fond differ in name; NamesDiffer = false, keep %q drop %q", plan.Keep.DisplayName, plan.Drop.DisplayName)
+	}
+}
+
+// The plan lists, for each side, the recordings the other side lacks. A
+// recording on both sides at once would make the pair a release pair, so each
+// side is tried alone.
+func TestPlanMergeListsTheRecordingsEachSideLacks(t *testing.T) {
+	for _, c := range []struct {
+		extraIn          string
+		onlyKeep, onlyDr []string
+	}{
+		{"Fondo", []string{"Bonus Track"}, []string{}},
+		{"Fond", []string{}, []string{"Bonus Track"}},
+	} {
+		col, cleanup := setupTestCollection(t)
+		buildDuplicatesLibrary(t, col)
+		data := tinyWAV("Vieux Farka Touré", c.extraIn, "Bonus Track", c.extraIn)
+		if err := os.WriteFile(filepath.Join(col.cfg.AudioDir, "Albums", c.extraIn, "12 Bonus Track.wav"), data, 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := col.ScanDirectories(); err != nil {
+			t.Fatal(err)
+		}
+		plan, err := col.PlanMerge("Albums/Fondo", "Albums/Fond")
+		if err != nil {
+			t.Fatalf("extra in %s: %v", c.extraIn, err)
+		}
+		if !reflect.DeepEqual(plan.OnlyInKeep, c.onlyKeep) || !reflect.DeepEqual(plan.OnlyInDrop, c.onlyDr) {
+			t.Errorf("extra in %s: OnlyInKeep %v, OnlyInDrop %v; want %v, %v", c.extraIn, plan.OnlyInKeep, plan.OnlyInDrop, c.onlyKeep, c.onlyDr)
+		}
+		cleanup()
 	}
 }
