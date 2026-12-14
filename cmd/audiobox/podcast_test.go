@@ -201,7 +201,7 @@ func TestPodcastHelp(t *testing.T) {
 	if !ok {
 		t.Fatal("no help topic for podcast")
 	}
-	for _, w := range []string{"list", "add", "sync", "get", "mark", "delete", "migrate", "sweep"} {
+	for _, w := range []string{"list", "add", "remove", "sync", "get", "mark", "delete", "migrate", "sweep"} {
 		if !strings.Contains(text, w) {
 			t.Errorf("help podcast does not mention %q", w)
 		}
@@ -378,5 +378,44 @@ func TestPodcastGetSinceAndRangeExitStatus(t *testing.T) {
 				t.Errorf("exit %d, want %d (stderr %q)", r.code, c.want, r.stderr)
 			}
 		})
+	}
+}
+
+func TestPodcastRemove(t *testing.T) {
+	srv := podcastServer(t)
+	home := podcastHome(t)
+	runAudiobox(t, home, "podcast", "add", "Test Show", srv.URL+"/feed.xml")
+	runAudiobox(t, home, "podcast", "add", "Broken", srv.URL+"/not-a-feed")
+
+	r := runAudiobox(t, home, "podcast", "remove", "Broken")
+	if r.code != 0 || !strings.Contains(r.stdout, "Broken") {
+		t.Fatalf("remove: exit %d, %q (%s)", r.code, r.stdout, r.stderr)
+	}
+	r = runAudiobox(t, home, "podcast", "list")
+	if strings.Contains(r.stdout, "Broken") || !strings.Contains(r.stdout, "Test Show") {
+		t.Errorf("list after remove: %q", r.stdout)
+	}
+
+	// A show with episodes keeps them, and the answer says so.
+	runAudiobox(t, home, "podcast", "sync")
+	r = runAudiobox(t, home, "podcast", "remove", "Test Show")
+	if r.code != 0 || !strings.Contains(r.stdout, "3 episodes") {
+		t.Errorf("remove a synced show: exit %d, %q", r.code, r.stdout)
+	}
+	if r := runAudiobox(t, home, "podcast", "list", "Test Show"); r.code != 0 || !strings.Contains(r.stdout, "Episode One") {
+		t.Errorf("episodes should survive: exit %d, %q", r.code, r.stdout)
+	}
+
+	for name, c := range map[string]struct {
+		args []string
+		want int
+	}{
+		"no label":       {[]string{"podcast", "remove"}, 2},
+		"extra argument": {[]string{"podcast", "remove", "a", "b"}, 2},
+		"unknown label":  {[]string{"podcast", "remove", "No Such Show"}, 1},
+	} {
+		if r := runAudiobox(t, home, c.args...); r.code != c.want {
+			t.Errorf("%s: exit %d, want %d (%s)", name, r.code, c.want, r.stderr)
+		}
 	}
 }

@@ -1,6 +1,7 @@
 package audiobox
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -994,5 +995,77 @@ func TestListPodcastShowsSyncedShowIsNotListedTwice(t *testing.T) {
 	}
 	if len(shows) != 2 {
 		t.Fatalf("expected 2 shows (one synced, one not), got %d: %+v", len(shows), shows)
+	}
+}
+
+func TestRemoveSubscriptionEditsOnlyThatLine(t *testing.T) {
+	col, cleanup := setupTestCollection(t)
+	defer cleanup()
+
+	dir := filepath.Join(col.cfg.AudioDir, "Podcasts")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	before := "# Podcast Subscriptions\n\n- [Keep One](https://example.invalid/1)\n- [Broken](https://example.invalid/page)\n\nA note I wrote.\n- [Keep Two](https://example.invalid/2)\n"
+	if err := os.WriteFile(col.SubscriptionsPath(), []byte(before), 0644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	if err := col.RemoveSubscription("Broken"); err != nil {
+		t.Fatalf("RemoveSubscription: %v", err)
+	}
+	got, _ := os.ReadFile(col.SubscriptionsPath())
+	want := "# Podcast Subscriptions\n\n- [Keep One](https://example.invalid/1)\n\nA note I wrote.\n- [Keep Two](https://example.invalid/2)\n"
+	if string(got) != want {
+		t.Errorf("file after remove:\n%q\nwant:\n%q", got, want)
+	}
+
+	err := col.RemoveSubscription("Broken")
+	if !errors.Is(err, ErrNoSuchSubscription) {
+		t.Errorf("removing it again: got %v, want ErrNoSuchSubscription", err)
+	}
+	if err := col.RemoveSubscription("  "); err == nil {
+		t.Errorf("a blank label should be refused")
+	}
+}
+
+func TestRemoveSubscriptionDropsAnEmptySyncedShowButKeepsEpisodes(t *testing.T) {
+	col, cleanup := setupTestCollection(t)
+	defer cleanup()
+
+	srv, _ := newTestFeedServer(t)
+	defer srv.Close()
+
+	dir := filepath.Join(col.cfg.AudioDir, "Podcasts")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	sub := fmt.Sprintf("- [Test Show](%s)\n- [Dead Show](http://127.0.0.1:1/none)\n", srv.URL)
+	if err := os.WriteFile(col.SubscriptionsPath(), []byte(sub), 0644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if _, err := col.SyncPodcasts(); err != nil {
+		t.Fatalf("SyncPodcasts: %v", err)
+	}
+
+	// The dead feed has a podcast_feeds row (with its error) and no episodes:
+	// removing it leaves nothing of it behind.
+	if err := col.RemoveSubscription("Dead Show"); err != nil {
+		t.Fatalf("remove Dead Show: %v", err)
+	}
+	// The live show has episodes: removing it stops syncing but keeps them.
+	if err := col.RemoveSubscription("Test Show"); err != nil {
+		t.Fatalf("remove Test Show: %v", err)
+	}
+	shows, err := col.ListPodcastShows()
+	if err != nil {
+		t.Fatalf("ListPodcastShows: %v", err)
+	}
+	if len(shows) != 1 || shows[0].Label != "Test Show" || shows[0].EpisodeCount != 2 {
+		t.Errorf("want only Test Show with its 2 episodes, got %+v", shows)
+	}
+	res, err := col.SyncPodcasts()
+	if err != nil || res.FeedsChecked != 0 {
+		t.Errorf("a removed subscription must not sync: %+v, %v", res, err)
 	}
 }

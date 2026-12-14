@@ -440,6 +440,7 @@ SYNOPSIS
 
   {app_name} podcast list [SHOW]
   {app_name} podcast add LABEL FEED_URL
+  {app_name} podcast remove LABEL
   {app_name} podcast sync
   {app_name} podcast get ID
   {app_name} podcast get-since SHOW DATE
@@ -461,6 +462,10 @@ DESCRIPTION
             declares, and a duration marked ~ is a guess from the size.
   add       subscribes to a feed under LABEL (it is added to Podcasts/
             subscriptions.md).
+  remove    unsubscribes: it takes the LABEL's line out of subscriptions.md
+            and nothing else in the file. Syncing stops at once. Episodes
+            already catalogued, and their files, are kept (the show stays
+            listed with them); sweep or delete them to clear them.
   sync      checks every feed for new episodes, downloads the newest 3 of each
             feed's fresh episodes (podcastAutoDownload in audio.yaml sets
             another number; a negative one turns it off), and prints the

@@ -869,6 +869,34 @@ export class AudioInfoAPI {
     return resp.json() as Promise<Subscription[]>;
   }
 
+  /** removePodcastSubscription takes one subscription out of
+   * Podcasts/subscriptions.md. Episodes already stored are kept.
+   *
+   * Parameters:
+   *   label (string) — the subscription's label, as listed
+   *
+   * Returns:
+   *   Promise<Subscription[]> — the subscriptions that remain
+   *
+   * Example:
+   *   await api.removePodcastSubscription("Tiny Desk Concerts");
+   */
+  async removePodcastSubscription(label: string): Promise<Subscription[]> {
+    const resp = await fetch(
+      this.baseUrl + `/api/podcasts/subscriptions/${encodeURIComponent(label)}`,
+      { method: "DELETE" },
+    );
+    if (!resp.ok) {
+      const body = await resp.json().catch(() => ({
+        error: resp.statusText,
+      })) as {
+        error?: string;
+      };
+      throw new Error(body.error ?? resp.statusText);
+    }
+    return resp.json() as Promise<Subscription[]>;
+  }
+
   /** startPodcastSync initiates an asynchronous check of every subscribed
    * feed for new episodes and downloads the newest few of each (3 by default;
    * podcastAutoDownload in audio.yaml).

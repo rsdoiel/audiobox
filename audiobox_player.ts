@@ -631,6 +631,9 @@ export interface PodcastRow {
   lastError: string;
   /** False for a subscription no sync has reached yet. */
   synced: boolean;
+  /** The label in subscriptions.md, which is what removes the subscription;
+   * empty for a stored show that has no subscription. */
+  subLabel: string;
 }
 
 /** mergePodcastShows joins subscriptions (what the person subscribed to) with
@@ -668,6 +671,7 @@ export function mergePodcastShows(
       lastSyncedAt: show?.lastSyncedAt ?? "",
       lastError: show?.lastError ?? "",
       synced: show !== undefined,
+      subLabel: sub.Label,
     });
   }
   for (const show of shows) {
@@ -679,6 +683,7 @@ export function mergePodcastShows(
       lastSyncedAt: show.lastSyncedAt ?? "",
       lastError: show.lastError ?? "",
       synced: true,
+      subLabel: "",
     });
   }
   return rows;
@@ -1188,6 +1193,7 @@ const STYLES = `
 .podcast-subscribe-status { display: block; padding: 0 10px 8px; }
 .podcast-row { cursor: pointer; }
 .podcast-row:hover { background: #f0f6ff; }
+.podcast-remove-btn { margin-left: auto; align-self: center; font-size: 12px; }
 .podcast-row-open { padding: 0 10px; font-size: 20px; color: #4a90d9; }
 .podcast-catchup {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px;
@@ -2037,6 +2043,11 @@ export class AudioInfoPlayer extends _Base {
         `<div class="list-item-sub">${detail}` +
         (r.lastError ? ` · error: ${this._escHtml(r.lastError)}` : "") +
         `</div></div>` +
+        (r.subLabel
+          ? `<button class="lib-btn podcast-remove-btn" data-podcast-remove="${
+            this._escAttr(r.subLabel)
+          }" title="Unsubscribe; downloaded episodes are kept">Remove</button>`
+          : "") +
         `<span class="podcast-row-open" aria-hidden="true">›</span>` +
         `</div>`;
     }).join("");
@@ -2255,6 +2266,26 @@ export class AudioInfoPlayer extends _Base {
       await this._loadPodcastsTab();
     } catch (e) {
       setStatus(String(e), true);
+    }
+  }
+
+  /** _handleRemovePodcastSubscription unsubscribes after a confirmation, then
+   * redraws the Podcasts tab. Stored episodes are kept, which the question says.
+   */
+  private async _handleRemovePodcastSubscription(label: string): Promise<void> {
+    if (!label) return;
+    if (
+      !confirm(
+        `Unsubscribe from "${label}"? Episodes already downloaded are kept.`,
+      )
+    ) return;
+    try {
+      await this.api.removePodcastSubscription(label);
+      await this._loadPodcastsTab();
+    } catch (e) {
+      const status = this.qs<HTMLElement>(".podcast-subscribe-status");
+      status.classList.add("error");
+      status.textContent = String(e);
     }
   }
 
@@ -2582,6 +2613,17 @@ export class AudioInfoPlayer extends _Base {
       // Back to the Podcasts tab's Subscriptions/Shows view.
       if ((e.target as Element).closest("[data-podcast-back]")) {
         this._loadTab("podcasts");
+        return;
+      }
+
+      // Remove button on a podcast row — checked before the row's own click.
+      const removeEl = (e.target as Element).closest<HTMLElement>(
+        "[data-podcast-remove]",
+      );
+      if (removeEl) {
+        this._handleRemovePodcastSubscription(
+          removeEl.dataset.podcastRemove ?? "",
+        );
         return;
       }
 

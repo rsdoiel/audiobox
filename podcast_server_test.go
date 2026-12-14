@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,6 +35,7 @@ func newPodcastTestServer(t *testing.T, col *Collection, client *http.Client) (*
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/podcasts/subscriptions", col.handlePodcastSubscriptions(logger))
 	mux.HandleFunc("POST /api/podcasts/subscriptions", col.handlePodcastAddSubscription(logger))
+	mux.HandleFunc("DELETE /api/podcasts/subscriptions/{label}", col.handlePodcastRemoveSubscription(logger))
 	mux.HandleFunc("POST /api/podcasts/sync", col.handlePodcastSync(states.sync, client, logger))
 	mux.HandleFunc("GET /api/podcasts/sync/status", col.handleAsyncStatus(states.sync))
 	mux.HandleFunc("GET /api/podcasts/shows", col.handlePodcastShows(logger))
@@ -769,5 +771,40 @@ func TestHandlePodcastShowsEmptyIsAnArrayNotNull(t *testing.T) {
 	body, _ := io.ReadAll(resp.Body)
 	if got := strings.TrimSpace(string(body)); got != "[]" {
 		t.Errorf("no subscriptions should answer [], got %q", got)
+	}
+}
+
+func TestHandlePodcastRemoveSubscription(t *testing.T) {
+	col, cleanup := setupTestCollection(t)
+	defer cleanup()
+	if err := os.MkdirAll(filepath.Dir(col.SubscriptionsPath()), 0755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	sub := "- [Stay](https://example.invalid/stay)\n- [Tiny Desk, Live](https://example.invalid/go)\n"
+	if err := os.WriteFile(col.SubscriptionsPath(), []byte(sub), 0644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	apiSrv, _ := newPodcastTestServer(t, col, http.DefaultClient)
+
+	del := func(label string) *http.Response {
+		req, _ := http.NewRequest(http.MethodDelete, apiSrv.URL+"/api/podcasts/subscriptions/"+url.PathEscape(label), nil)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("DELETE: %v", err)
+		}
+		return resp
+	}
+	resp := del("Tiny Desk, Live")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("remove: status %d", resp.StatusCode)
+	}
+	left := decodeJSON[[]Subscription](t, resp)
+	if len(left) != 1 || left[0].Label != "Stay" {
+		t.Errorf("the response should be the remaining subscriptions, got %+v", left)
+	}
+	resp = del("Tiny Desk, Live")
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("removing an unknown label: status %d, want 404", resp.StatusCode)
 	}
 }

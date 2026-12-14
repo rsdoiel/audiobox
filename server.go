@@ -183,6 +183,7 @@ func (c *Collection) newHandler(logger *log.Logger, lm *listenerManager, ss *sha
 	mux.HandleFunc("GET /api/podcasts/sync/status", c.handleAsyncStatus(podcastSyncSt))
 	mux.HandleFunc("GET /api/podcasts/subscriptions", c.handlePodcastSubscriptions(logger))
 	mux.HandleFunc("POST /api/podcasts/subscriptions", c.handlePodcastAddSubscription(logger))
+	mux.HandleFunc("DELETE /api/podcasts/subscriptions/{label}", c.handlePodcastRemoveSubscription(logger))
 	mux.HandleFunc("GET /api/podcasts/shows", c.handlePodcastShows(logger))
 	mux.HandleFunc("GET /api/podcasts/shows/{label}/episodes", c.handlePodcastShowEpisodes(logger))
 	mux.HandleFunc("POST /api/podcasts/shows/{label}/download", c.handlePodcastShowDownload(podcastFetchSt, http.DefaultClient, logger))
@@ -1254,6 +1255,38 @@ func (c *Collection) handlePodcastSubscriptions(logger *log.Logger) http.Handler
 			writeJSONError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		if subs == nil {
+			subs = []Subscription{}
+		}
+		writeJSON(w, subs)
+	}
+}
+
+func (c *Collection) handlePodcastRemoveSubscription(logger *log.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		label := r.PathValue("label")
+		if err := c.RemoveSubscription(label); err != nil {
+			code := http.StatusInternalServerError
+			switch {
+			case errors.Is(err, ErrNoSuchSubscription):
+				code = http.StatusNotFound
+			case errors.Is(err, errInvalidSubscription):
+				code = http.StatusBadRequest
+			default:
+				logger.Printf("remove podcast subscription %q: %v", label, err)
+			}
+			writeJSONError(w, code, err.Error())
+			return
+		}
+		subs, err := c.LoadSubscriptions()
+		if err != nil {
+			logger.Printf("load podcast subscriptions: %v", err)
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if subs == nil {
+			subs = []Subscription{}
+		}
 		writeJSON(w, subs)
 	}
 }
@@ -1650,6 +1683,7 @@ Completed sweep status includes ` + "`records_removed`" + ` count.
 ` + "```" + `
 GET  /api/podcasts/subscriptions                — subscriptions parsed from Podcasts/subscriptions.md
 POST /api/podcasts/subscriptions                — body {"label": "...", "feedURL": "..."}; appends one line
+DELETE /api/podcasts/subscriptions/{label}      — remove that label's line from subscriptions.md; keeps stored episodes; 404 when no such label; answers the remaining subscriptions
 POST /api/podcasts/sync                        — start async check of every feed in Podcasts/subscriptions.md
 GET  /api/podcasts/sync/status                  — poll sync progress
 GET  /api/podcasts/shows                        — subscribed shows with episode counts and last sync outcome

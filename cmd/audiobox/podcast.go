@@ -20,7 +20,7 @@ import (
 )
 
 // podcastSubcommands is the closed vocabulary of `audiobox podcast`.
-const podcastSubcommands = "list, add, sync, get, get-since, get-range, mark, delete, migrate, sweep"
+const podcastSubcommands = "list, add, remove, sync, get, get-since, get-range, mark, delete, migrate, sweep"
 
 // The command line states its own network limits, since the server's client
 // (http.DefaultClient) has none. A feed is small; an episode can be large.
@@ -126,6 +126,13 @@ func checkPodcastArgs(args []string) error {
 		if strings.TrimSpace(rest[0]) == "" || strings.TrimSpace(rest[1]) == "" {
 			return usagef("podcast add needs a LABEL and a FEED_URL that are not blank")
 		}
+	case "remove":
+		if err := exactArgs("podcast remove", rest, 1, 1, "a LABEL"); err != nil {
+			return err
+		}
+		if strings.TrimSpace(rest[0]) == "" {
+			return usagef("podcast remove needs a LABEL that is not blank")
+		}
 	case "sync", "sweep":
 		return exactArgs("podcast "+sub, rest, 0, 0, "no arguments")
 	case "get", "delete":
@@ -192,6 +199,8 @@ func handlePodcast(col *audiobox.Collection, args []string, format OutputFormat)
 		}
 		fmt.Printf("Subscribed to %q; run \"podcast sync\" to fetch its episodes.\n", rest[0])
 		return nil
+	case "remove":
+		return podcastRemove(col, rest[0])
 	case "sync":
 		return podcastSync(col, format)
 	case "get":
@@ -242,6 +251,31 @@ func episodeErr(what, id string, err error) error {
 		return negativef("no podcast episode with id %s", id)
 	}
 	return fmt.Errorf("%s: %w", what, err)
+}
+
+// podcastRemove drops one subscription. A show with episodes keeps them, and
+// the answer says how many; an unknown label is a negative answer (exit 1).
+func podcastRemove(col *audiobox.Collection, label string) error {
+	kept := 0
+	if shows, err := col.ListPodcastShows(); err == nil {
+		for _, s := range shows {
+			if s.Label == strings.TrimSpace(label) {
+				kept = s.EpisodeCount
+			}
+		}
+	}
+	if err := col.RemoveSubscription(label); err != nil {
+		if errors.Is(err, audiobox.ErrNoSuchSubscription) {
+			return negativef("no subscription named %q", label)
+		}
+		return fmt.Errorf("removing subscription: %w", err)
+	}
+	if kept > 0 {
+		fmt.Printf("Removed %q from the subscriptions. Its %d episodes are kept; sweep or delete them to clear them.\n", label, kept)
+	} else {
+		fmt.Printf("Removed %q from the subscriptions.\n", label)
+	}
+	return nil
 }
 
 func podcastListShows(col *audiobox.Collection, format OutputFormat) error {

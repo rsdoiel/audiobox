@@ -611,6 +611,30 @@ var AudioInfoAPI = class {
     }
     return resp.json();
   }
+  /** removePodcastSubscription takes one subscription out of
+   * Podcasts/subscriptions.md. Episodes already stored are kept.
+   *
+   * Parameters:
+   *   label (string) — the subscription's label, as listed
+   *
+   * Returns:
+   *   Promise<Subscription[]> — the subscriptions that remain
+   *
+   * Example:
+   *   await api.removePodcastSubscription("Tiny Desk Concerts");
+   */
+  async removePodcastSubscription(label) {
+    const resp = await fetch(this.baseUrl + `/api/podcasts/subscriptions/${encodeURIComponent(label)}`, {
+      method: "DELETE"
+    });
+    if (!resp.ok) {
+      const body = await resp.json().catch(() => ({
+        error: resp.statusText
+      }));
+      throw new Error(body.error ?? resp.statusText);
+    }
+    return resp.json();
+  }
   /** startPodcastSync initiates an asynchronous check of every subscribed
    * feed for new episodes and downloads the newest few of each (3 by default;
    * podcastAutoDownload in audio.yaml).
@@ -1152,7 +1176,8 @@ function mergePodcastShows(subs, shows) {
       episodeCount: show?.episodeCount ?? 0,
       lastSyncedAt: show?.lastSyncedAt ?? "",
       lastError: show?.lastError ?? "",
-      synced: show !== void 0
+      synced: show !== void 0,
+      subLabel: sub.Label
     });
   }
   for (const show of shows) {
@@ -1163,7 +1188,8 @@ function mergePodcastShows(subs, shows) {
       episodeCount: show.episodeCount,
       lastSyncedAt: show.lastSyncedAt ?? "",
       lastError: show.lastError ?? "",
-      synced: true
+      synced: true,
+      subLabel: ""
     });
   }
   return rows;
@@ -1516,6 +1542,7 @@ var STYLES = `
 .podcast-subscribe-status { display: block; padding: 0 10px 8px; }
 .podcast-row { cursor: pointer; }
 .podcast-row:hover { background: #f0f6ff; }
+.podcast-remove-btn { margin-left: auto; align-self: center; font-size: 12px; }
 .podcast-row-open { padding: 0 10px; font-size: 20px; color: #4a90d9; }
 .podcast-catchup {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px;
@@ -2112,7 +2139,7 @@ var AudioInfoPlayer = class extends _Base {
     }
     return rows.map((r) => {
       const detail = r.synced ? `${r.episodeCount} episode${r.episodeCount !== 1 ? "s" : ""}` + (r.lastSyncedAt ? ` \xB7 synced ${this._escHtml(formatPodcastDate(r.lastSyncedAt))}` : "") : "not synced yet \u2014 press Sync Podcasts";
-      return `<div class="list-item podcast-row" data-podcast-show="${this._escAttr(r.label)}" title="${this._escAttr(r.feedURL)}"><div class="list-item-main"><div class="list-item-title">${this._escHtml(r.label)}</div><div class="list-item-sub">${detail}` + (r.lastError ? ` \xB7 error: ${this._escHtml(r.lastError)}` : "") + `</div></div><span class="podcast-row-open" aria-hidden="true">\u203A</span></div>`;
+      return `<div class="list-item podcast-row" data-podcast-show="${this._escAttr(r.label)}" title="${this._escAttr(r.feedURL)}"><div class="list-item-main"><div class="list-item-title">${this._escHtml(r.label)}</div><div class="list-item-sub">${detail}` + (r.lastError ? ` \xB7 error: ${this._escHtml(r.lastError)}` : "") + `</div></div>` + (r.subLabel ? `<button class="lib-btn podcast-remove-btn" data-podcast-remove="${this._escAttr(r.subLabel)}" title="Unsubscribe; downloaded episodes are kept">Remove</button>` : "") + `<span class="podcast-row-open" aria-hidden="true">\u203A</span></div>`;
     }).join("");
   }
   /** _drillDownPodcastShow fetches a show's episodes and renders them
@@ -2291,6 +2318,21 @@ var AudioInfoPlayer = class extends _Base {
       await this._loadPodcastsTab();
     } catch (e) {
       setStatus(String(e), true);
+    }
+  }
+  /** _handleRemovePodcastSubscription unsubscribes after a confirmation, then
+   * redraws the Podcasts tab. Stored episodes are kept, which the question says.
+   */
+  async _handleRemovePodcastSubscription(label) {
+    if (!label) return;
+    if (!confirm(`Unsubscribe from "${label}"? Episodes already downloaded are kept.`)) return;
+    try {
+      await this.api.removePodcastSubscription(label);
+      await this._loadPodcastsTab();
+    } catch (e) {
+      const status = this.qs(".podcast-subscribe-status");
+      status.classList.add("error");
+      status.textContent = String(e);
     }
   }
   /** _showDrilldown renders a track list inside the list panel with a back bar.
@@ -2520,6 +2562,11 @@ var AudioInfoPlayer = class extends _Base {
       }
       if (e.target.closest("[data-podcast-back]")) {
         this._loadTab("podcasts");
+        return;
+      }
+      const removeEl = e.target.closest("[data-podcast-remove]");
+      if (removeEl) {
+        this._handleRemovePodcastSubscription(removeEl.dataset.podcastRemove ?? "");
         return;
       }
       const showEl = e.target.closest("[data-podcast-show]");

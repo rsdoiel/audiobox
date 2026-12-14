@@ -192,6 +192,91 @@ func (c *Collection) AppendSubscription(label, feedURL string) error {
 	return nil
 }
 
+// ErrNoSuchSubscription reports that no line of subscriptions.md carries the
+// label RemoveSubscription was given.
+var ErrNoSuchSubscription = errors.New("no such subscription")
+
+/** RemoveSubscription takes a subscription out of subscriptions.md: every list
+ * item whose label is label, and nothing else in the file (headings, prose
+ * and the other subscriptions are left exactly as they were). Syncing stops
+ * at once. The show's stored feed state goes too, unless the show still has
+ * episodes: those, and their downloaded files, are kept, and the show stays
+ * listed with them until its episodes are swept or deleted.
+ *
+ * Parameters:
+ *   label (string) — the subscription's label, as listed
+ *
+ * Returns:
+ *   error — errInvalidSubscription for a blank label; ErrNoSuchSubscription
+ *           (wrapped) when no line has that label; otherwise a file or database failure
+ *
+ * Example:
+ *   err := col.RemoveSubscription("Tiny Desk Concerts")
+ */
+func (c *Collection) RemoveSubscription(label string) error {
+	if !c.isOpen {
+		return fmt.Errorf("collection is not open")
+	}
+	label = strings.TrimSpace(label)
+	if label == "" {
+		return errInvalidSubscription
+	}
+	path := c.SubscriptionsPath()
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("no subscription named %q: %w", label, ErrNoSuchSubscription)
+	}
+	if err != nil {
+		return fmt.Errorf("reading subscriptions %s: %w", path, err)
+	}
+
+	var kept []string
+	var removedURLs []string
+	for _, line := range strings.SplitAfter(string(data), "\n") {
+		if m := subscriptionLineRE.FindStringSubmatch(strings.TrimRight(line, "\r\n")); m != nil &&
+			strings.TrimSpace(m[1]) == label {
+			removedURLs = append(removedURLs, strings.TrimSpace(m[2]))
+			continue
+		}
+		kept = append(kept, line)
+	}
+	if len(removedURLs) == 0 {
+		return fmt.Errorf("no subscription named %q: %w", label, ErrNoSuchSubscription)
+	}
+
+	// Write beside the file and rename, so a failure never leaves it half written.
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".subscriptions-*.md")
+	if err != nil {
+		return fmt.Errorf("writing %s: %w", path, err)
+	}
+	defer os.Remove(tmp.Name()) //nolint:errcheck
+	if _, err := tmp.WriteString(strings.Join(kept, "")); err != nil {
+		tmp.Close() //nolint:errcheck
+		return fmt.Errorf("writing %s: %w", path, err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("writing %s: %w", path, err)
+	}
+	if err := os.Chmod(tmp.Name(), 0644); err != nil {
+		return fmt.Errorf("writing %s: %w", path, err)
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return fmt.Errorf("replacing %s: %w", path, err)
+	}
+
+	for _, u := range removedURLs {
+		if _, err := c.db.Exec(`
+			DELETE FROM podcast_feeds
+			WHERE feed_url = ?
+			  AND NOT EXISTS (SELECT 1 FROM podcast_episodes e
+			                  WHERE e.feed_url = podcast_feeds.feed_url
+			                     OR e.show_label = podcast_feeds.show_label)`, u); err != nil {
+			return fmt.Errorf("forgetting feed %s: %w", u, err)
+		}
+	}
+	return nil
+}
+
 /** PodcastEpisode is one entry in the podcast_episodes table: an episode
  * discovered from a subscribed feed, or ingested from a file already on disk.
  *

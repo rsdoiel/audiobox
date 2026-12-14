@@ -844,3 +844,46 @@ Deno.test("downloadPodcastShowSince - posts since and until as JSON", async () =
     restoreFetch();
   }
 });
+
+Deno.test("removePodcastSubscription - sends DELETE for the encoded label and returns what is left", async () => {
+  let capturedUrl = "";
+  let capturedInit: RequestInit | undefined;
+  const restoreFetch = ((orig) => {
+    globalThis.fetch = (input: string | URL | Request, init?: RequestInit) => {
+      capturedUrl = String(input);
+      capturedInit = init;
+      return Promise.resolve(
+        new Response(JSON.stringify([{ Label: "Stay", FeedURL: "https://a/feed" }]), { status: 200 }),
+      );
+    };
+    return () => {
+      globalThis.fetch = orig;
+    };
+  })(globalThis.fetch);
+  try {
+    const api = new AudioInfoAPI("http://localhost:8010");
+    const left = await api.removePodcastSubscription("Tiny Desk, Live");
+    assertEquals(
+      capturedUrl,
+      "http://localhost:8010/api/podcasts/subscriptions/Tiny%20Desk%2C%20Live",
+    );
+    assertEquals(capturedInit?.method, "DELETE");
+    assertEquals(left[0].Label, "Stay");
+  } finally {
+    restoreFetch();
+  }
+});
+
+Deno.test("removePodcastSubscription - throws the server's message on 404", async () => {
+  mockFetch({ error: "no subscription named x" }, 404);
+  try {
+    const api = new AudioInfoAPI();
+    await assertRejects(
+      () => api.removePodcastSubscription("x"),
+      Error,
+      "no subscription named x",
+    );
+  } finally {
+    restoreFetch();
+  }
+});

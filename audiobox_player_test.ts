@@ -969,3 +969,16 @@ Deno.test("mergePodcastShows - null subscriptions and null shows give no rows", 
     [],
   );
 });
+
+Deno.test("mergePodcastShows - a row carries its subscription's label, so it can be removed, even after a rename; an orphan has none", () => {
+  const rows = mergePodcastShows(
+    [{ Label: "New Name", FeedURL: "https://a/feed" }],
+    [
+      { label: "Old Name", feedURL: "https://a/feed", episodeCount: 9 },
+      { label: "Orphan", feedURL: "https://gone/feed", episodeCount: 1 },
+    ],
+  );
+  assertEquals(rows[0].label, "Old Name");
+  assertEquals(rows[0].subLabel, "New Name");
+  assertEquals(rows[1].subLabel, "");
+});
