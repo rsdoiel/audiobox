@@ -357,3 +357,51 @@ Deno.test("the controller never touches the audio element", async () => {
     assertEquals(src.includes(word), false, `audiobox_curate.ts mentions ${word}`);
   }
 });
+
+// ---------------------------------------------------------------------------
+// Listening while comparing: every file in a comparison has a play button.
+// ---------------------------------------------------------------------------
+
+function viewWithPlay() {
+  const fake = fakeApi();
+  let html = "";
+  const played: string[] = [];
+  const c = new CurationController(fake.api, (h) => (html = h), () => {}, (id) => played.push(id));
+  return { c, played, doc: () => new DOMParser().parseFromString(`<html><body>${html}</body></html>`, "text/html")! };
+}
+
+Deno.test("a comparison of two files has a play button for each, naming the file's id", async () => {
+  const v = viewWithPlay();
+  await v.c.open();
+  await v.c.openRepeat(1);
+  const buttons = Array.from(v.doc().querySelectorAll('button[data-action="play"]'));
+  assertEquals(buttons.map((b) => b.getAttribute("data-id")), ["1", "2"]);
+  for (const b of buttons) assertEquals((b.getAttribute("title") ?? "").length > 0, true);
+});
+
+Deno.test("a comparison of two albums has a play button on every file, and they stay when a choice is made", async () => {
+  const v = viewWithPlay();
+  await v.c.open();
+  await v.c.openPair(0);
+  assertEquals(v.doc().querySelectorAll('button[data-action="play"]').length, 2); // one recording, a file on each side
+  await v.c.choose("a");
+  assertEquals(v.doc().querySelectorAll('button[data-action="play"]').length, 2);
+});
+
+Deno.test("play hands the file's id to the player and changes nothing else", async () => {
+  const v = viewWithPlay();
+  await v.c.open();
+  await v.c.openRepeat(1);
+  await v.c.act("play", { id: "2" });
+  assertEquals(v.played, ["2"]);
+  assertEquals(v.doc().querySelectorAll('input[type="radio"]:checked').length, 0); // playing is not choosing
+  await v.c.act("play", { id: "" }); // no id, nothing to play
+  assertEquals(v.played, ["2"]);
+});
+
+Deno.test("a release pair's comparison can be listened to as well", async () => {
+  const v = viewWithPlay();
+  await v.c.open();
+  await v.c.openPair(1);
+  assertEquals(v.doc().querySelectorAll('button[data-action="play"]').length > 0, true);
+});

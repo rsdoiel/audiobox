@@ -1044,6 +1044,7 @@ const STYLES = `
 .curate-table-wrap { overflow-x: auto; margin: 8px 0; }
 .curate-table { border-collapse: collapse; width: 100%; font-size: 13px; }
 .curate-table th, .curate-table td { border: 1px solid #ddd; padding: 4px 8px; vertical-align: top; text-align: left; }
+.curate-play { padding: 1px 6px; margin-right: 4px; }
 .curate-absent { color: #888; font-style: italic; }
 .curate-choices { display: flex; gap: 16px; flex-wrap: wrap; margin: 8px 0; }
 .curate-choice { cursor: pointer; }
@@ -1483,6 +1484,9 @@ export class AudioInfoPlayer extends _Base {
   private podcastDrilldownSubLabel = "";
   /** The open curation view's controller; undefined when the view is closed. */
   private curation?: CurationController;
+  /** Where the file last played from the curation view sits in the queue; -1 for none. */
+  private auditionIndex = -1;
+  private auditionId = "";
 
   constructor() {
     super();
@@ -3286,11 +3290,35 @@ export class AudioInfoPlayer extends _Base {
       this.api,
       (html) => this._renderCuration(html),
       () => this._closeCuration(),
+      (id) => this._auditionFile(id),
     );
     this.classList.add("curating");
     this.qs<HTMLElement>(".curation").hidden = false;
     this._syncCurationBar();
     this.curation.open();
+  }
+
+  /** _auditionFile plays one file of a comparison now. It goes in the queue
+   * right after the current track and plays; the next file played from the
+   * view takes its place, so comparing two files does not fill the queue.
+   */
+  private async _auditionFile(id: string): Promise<void> {
+    let info: AudioInfo;
+    try {
+      info = await this.api.show(id);
+    } catch (e) {
+      console.warn("audition:", e);
+      return;
+    }
+    const at = this.auditionIndex >= 0 && this.currentIndex === this.auditionIndex &&
+        this.queue[this.auditionIndex]?.ID === this.auditionId
+      ? this.auditionIndex
+      : this.currentIndex + 1;
+    if (at === this.auditionIndex) this.queue[at] = info;
+    else this.queue.splice(at, 0, info);
+    this.auditionIndex = at;
+    this.auditionId = info.ID;
+    this._playIndex(at);
   }
 
   private _closeCuration(): void {
@@ -3309,7 +3337,10 @@ export class AudioInfoPlayer extends _Base {
 
   /** _syncCurationBar copies the player's title and play state to the bar. */
   private _syncCurationBar(): void {
-    this.qs(".curation-title").textContent = this.qs(".track-title").textContent;
+    // A file played from a comparison often has the same title as its twin, so the bar adds its file name.
+    const cur = this.queue[this.currentIndex];
+    const file = cur && cur.ID === this.auditionId ? (cur.ContentURL ?? "").split("/").pop() : "";
+    this.qs(".curation-title").textContent = this.qs(".track-title").textContent + (file ? ` (${file})` : "");
     this.qs(".curation-play-btn").textContent = this.qs(".play-pause-btn").textContent;
     this.qs<HTMLButtonElement>(".curation-next-btn").disabled = this.qs<HTMLButtonElement>(".next-btn").disabled;
   }

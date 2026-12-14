@@ -1062,6 +1062,7 @@ var CurationController = class {
   api;
   render;
   onClose;
+  onPlay;
   report;
   items;
   mode;
@@ -1076,10 +1077,11 @@ var CurationController = class {
   messageKind;
   /** Counts choices, so a plan that arrives after the choice changed is dropped. */
   ticket;
-  constructor(api, render, onClose) {
+  constructor(api, render, onClose, onPlay) {
     this.api = api;
     this.render = render;
     this.onClose = onClose;
+    this.onPlay = onPlay;
     this.report = {
       pairs: [],
       repeats: []
@@ -1230,6 +1232,9 @@ var CurationController = class {
         return this.openRepeat(n(data.index) ?? -1);
       case "choose":
         return this.choose(data.side === "b" ? "b" : "a", n(data.item));
+      case "play":
+        if (data.id) this.onPlay?.(data.id);
+        return;
       case "confirm":
         return this.confirm();
       case "back":
@@ -1397,7 +1402,8 @@ var CurationController = class {
     return "<td>" + files.map((f) => {
       const pos = f.track > 0 ? `${Math.max(f.disc, 1)}-${f.track} ` : "";
       const dur = f.duration ? `, ${escapeHtml(f.duration)}` : "";
-      return `<div class="curate-file">${pos}${escapeHtml(f.file.split("/").pop() ?? f.file)}<span class="list-item-sub">${f.size} bytes${dur}, ${escapeHtml(f.checksum ? f.checksum.slice(0, 12) : "no checksum")}</span></div>`;
+      const play = f.id ? `<button class="lib-btn curate-play" data-action="play" data-id="${escapeHtml(f.id)}" title="Play this file">\u25B6</button> ` : "";
+      return `<div class="curate-file">${play}${pos}${escapeHtml(f.file.split("/").pop() ?? f.file)}<span class="list-item-sub">${f.size} bytes${dur}, ${escapeHtml(f.checksum ? f.checksum.slice(0, 12) : "no checksum")}</span></div>`;
     }).join("") + "</td>";
   }
   renderCompare(c) {
@@ -1841,6 +1847,7 @@ var STYLES = `
 .curate-table-wrap { overflow-x: auto; margin: 8px 0; }
 .curate-table { border-collapse: collapse; width: 100%; font-size: 13px; }
 .curate-table th, .curate-table td { border: 1px solid #ddd; padding: 4px 8px; vertical-align: top; text-align: left; }
+.curate-play { padding: 1px 6px; margin-right: 4px; }
 .curate-absent { color: #888; font-style: italic; }
 .curate-choices { display: flex; gap: 16px; flex-wrap: wrap; margin: 8px 0; }
 .curate-choice { cursor: pointer; }
@@ -2256,6 +2263,9 @@ var AudioInfoPlayer = class extends _Base {
   podcastDrilldownSubLabel = "";
   /** The open curation view's controller; undefined when the view is closed. */
   curation;
+  /** Where the file last played from the curation view sits in the queue; -1 for none. */
+  auditionIndex = -1;
+  auditionId = "";
   constructor() {
     super();
     const shadow = this.attachShadow({
@@ -3500,11 +3510,30 @@ var AudioInfoPlayer = class extends _Base {
     });
   }
   _openCuration() {
-    this.curation = new CurationController(this.api, (html) => this._renderCuration(html), () => this._closeCuration());
+    this.curation = new CurationController(this.api, (html) => this._renderCuration(html), () => this._closeCuration(), (id) => this._auditionFile(id));
     this.classList.add("curating");
     this.qs(".curation").hidden = false;
     this._syncCurationBar();
     this.curation.open();
+  }
+  /** _auditionFile plays one file of a comparison now. It goes in the queue
+   * right after the current track and plays; the next file played from the
+   * view takes its place, so comparing two files does not fill the queue.
+   */
+  async _auditionFile(id) {
+    let info;
+    try {
+      info = await this.api.show(id);
+    } catch (e) {
+      console.warn("audition:", e);
+      return;
+    }
+    const at = this.auditionIndex >= 0 && this.currentIndex === this.auditionIndex && this.queue[this.auditionIndex]?.ID === this.auditionId ? this.auditionIndex : this.currentIndex + 1;
+    if (at === this.auditionIndex) this.queue[at] = info;
+    else this.queue.splice(at, 0, info);
+    this.auditionIndex = at;
+    this.auditionId = info.ID;
+    this._playIndex(at);
   }
   _closeCuration() {
     this.curation = void 0;
@@ -3520,7 +3549,9 @@ var AudioInfoPlayer = class extends _Base {
   }
   /** _syncCurationBar copies the player's title and play state to the bar. */
   _syncCurationBar() {
-    this.qs(".curation-title").textContent = this.qs(".track-title").textContent;
+    const cur = this.queue[this.currentIndex];
+    const file = cur && cur.ID === this.auditionId ? (cur.ContentURL ?? "").split("/").pop() : "";
+    this.qs(".curation-title").textContent = this.qs(".track-title").textContent + (file ? ` (${file})` : "");
     this.qs(".curation-play-btn").textContent = this.qs(".play-pause-btn").textContent;
     this.qs(".curation-next-btn").disabled = this.qs(".next-btn").disabled;
   }

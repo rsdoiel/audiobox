@@ -78,6 +78,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
  *   api     (CurationApi)          — where the report, comparisons, plans and merges come from
  *   render  ((html: string) => void) — receives the whole view each time it changes
  *   onClose (() => void)           — called when the author leaves the view
+ *   onPlay  ((id: string) => void) — optional; called to play one file so the author can listen while comparing
  *
  * Example:
  *   const c = new CurationController(api, (h) => (body.innerHTML = h), () => hide());
@@ -103,6 +104,7 @@ export class CurationController {
     private api: CurationApi,
     private render: (html: string) => void,
     private onClose: () => void,
+    private onPlay?: (id: string) => void,
   ) {}
 
   // ---- actions -------------------------------------------------------------
@@ -225,6 +227,9 @@ export class CurationController {
         return this.openRepeat(n(data.index) ?? -1);
       case "choose":
         return this.choose(data.side === "b" ? "b" : "a", n(data.item));
+      case "play":
+        if (data.id) this.onPlay?.(data.id);
+        return;
       case "confirm":
         return this.confirm();
       case "back":
@@ -413,7 +418,10 @@ export class CurationController {
     return "<td>" + files.map((f) => {
       const pos = f.track > 0 ? `${Math.max(f.disc, 1)}-${f.track} ` : "";
       const dur = f.duration ? `, ${escapeHtml(f.duration)}` : "";
-      return `<div class="curate-file">${pos}${escapeHtml(f.file.split("/").pop() ?? f.file)}<span class="list-item-sub">${f.size} bytes${dur}, ${
+      const play = f.id
+        ? `<button class="lib-btn curate-play" data-action="play" data-id="${escapeHtml(f.id)}" title="Play this file">▶</button> `
+        : "";
+      return `<div class="curate-file">${play}${pos}${escapeHtml(f.file.split("/").pop() ?? f.file)}<span class="list-item-sub">${f.size} bytes${dur}, ${
         escapeHtml(f.checksum ? f.checksum.slice(0, 12) : "no checksum")
       }</span></div>`;
     }).join("") + "</td>";
