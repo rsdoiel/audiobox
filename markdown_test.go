@@ -288,3 +288,40 @@ func TestMarkdownRoutesInheritTheServerChecks(t *testing.T) {
 		t.Errorf("cross-site POST /index.md = %d, want 403", resp.StatusCode)
 	}
 }
+
+// The home page lists the browse pages, then a "Library" heading with the
+// curation pages under it, so the Markdown and the player clients agree
+// (audiobox/PL-0003 phase 6).
+func TestHomePutsDuplicatesLastUnderALibraryHeading(t *testing.T) {
+	s := newCrossSiteServer(t, "")
+	_, home := getBody(t, s, "/index.md", nil)
+	albums := strings.Index(home, "[Albums](/albums)")
+	genres := strings.Index(home, "[Genres](/genres)")
+	heading := strings.Index(home, "\n## Library")
+	dups := strings.Index(home, "[Duplicates](/duplicates)")
+	if albums < 0 || genres < 0 || heading < 0 || dups < 0 {
+		t.Fatalf("the home page lacks a link or the heading:\n%s", home)
+	}
+	if !(albums < genres && genres < heading && heading < dups) {
+		t.Errorf("order wrong: albums %d genres %d heading %d duplicates %d\n%s", albums, genres, heading, dups, home)
+	}
+	if strings.Count(home, "[Duplicates](/duplicates)") != 1 {
+		t.Errorf("Duplicates is listed more than once:\n%s", home)
+	}
+}
+
+func TestRenderMDHomeGroupsLinksUnderTheirHeading(t *testing.T) {
+	page := renderMDHome("Music", 3, []mdLink{
+		{Title: "Albums", Path: "/albums"},
+		{Title: "Duplicates", Path: "/duplicates", Group: "Library"},
+	})
+	if !strings.Contains(page, "- [Albums](/albums)\n") || !strings.Contains(page, "## Library\n\n- [Duplicates](/duplicates)\n") {
+		t.Errorf("page:\n%s", page)
+	}
+	if strings.Index(page, "## Library") < strings.Index(page, "[Albums]") {
+		t.Errorf("the group comes before the plain links:\n%s", page)
+	}
+	if strings.Contains(renderMDHome("Music", 3, []mdLink{{Title: "Albums", Path: "/albums"}}), "##") {
+		t.Error("a heading appears with no grouped link")
+	}
+}

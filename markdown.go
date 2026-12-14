@@ -171,6 +171,7 @@ func mdPage(title, description, body string) string {
 type mdLink struct {
 	Title string
 	Path  string
+	Group string // a heading the page is listed under; "" for the plain list
 }
 
 // mdBrowsePages are the pages the home page links to. Each phase that adds a
@@ -202,11 +203,26 @@ func mdTracks(n int) string {
 func renderMDHome(name string, tracks int, links []mdLink) string {
 	var b strings.Builder
 	b.WriteString(mdTracks(tracks) + " in this collection.\n")
-	if len(links) > 0 {
-		b.WriteString("\n")
-		for _, l := range links {
+	var groups []string
+	byGroup := map[string][]mdLink{}
+	for _, l := range links {
+		if _, seen := byGroup[l.Group]; !seen && l.Group != "" {
+			groups = append(groups, l.Group)
+		}
+		byGroup[l.Group] = append(byGroup[l.Group], l)
+	}
+	list := func(ls []mdLink) {
+		for _, l := range ls {
 			fmt.Fprintf(&b, "- [%s](%s)\n", mdEscape(l.Title), l.Path)
 		}
+	}
+	if len(byGroup[""]) > 0 {
+		b.WriteString("\n")
+		list(byGroup[""])
+	}
+	for _, g := range groups {
+		fmt.Fprintf(&b, "\n## %s\n\n", mdEscape(g))
+		list(byGroup[g])
 	}
 	return mdPage(name, mdTracks(tracks), b.String())
 }

@@ -11,7 +11,7 @@ import (
 // reads to find the service without being told. Both are read-only and sit
 // behind the same Host, cross-site and CORS rules as every other route.
 
-/** renderTOC returns the flat OPML outline of the service's pages.
+/** renderTOC returns the OPML outline of the service's pages: "Pages", then one outline for each group (such as "Library").
  *
  * Parameters:
  *   name  (string)   — the collection's name, untrusted
@@ -31,11 +31,29 @@ func renderTOC(name, host string, pages []mdLink) string {
 	}
 	var b strings.Builder
 	b.WriteString("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<opml version=\"2.0\">\n\t<head>\n")
-	fmt.Fprintf(&b, "\t\t<title>%s</title>\n\t</head>\n\t<body>\n\t\t<outline text=\"Pages\">\n", xmlText(truncRunes(title, 48)))
+	fmt.Fprintf(&b, "\t\t<title>%s</title>\n\t</head>\n\t<body>\n", xmlText(truncRunes(title, 48)))
+	// The pages with no group go under "Pages"; each group is an outline of
+	// its own after it, in the order the groups first appear.
+	var groups []string
+	byGroup := map[string][]mdLink{"": nil}
 	for _, p := range pages {
-		fmt.Fprintf(&b, "\t\t\t<outline text=\"%s\" url=\"%s\"></outline>\n", xmlText(p.Title), xmlText("http://"+host+p.Path))
+		if _, seen := byGroup[p.Group]; !seen {
+			groups = append(groups, p.Group)
+		}
+		byGroup[p.Group] = append(byGroup[p.Group], p)
 	}
-	b.WriteString("\t\t</outline>\n\t</body>\n</opml>\n")
+	for _, g := range append([]string{""}, groups...) {
+		name := g
+		if g == "" {
+			name = "Pages"
+		}
+		fmt.Fprintf(&b, "\t\t<outline text=\"%s\">\n", xmlText(name))
+		for _, p := range byGroup[g] {
+			fmt.Fprintf(&b, "\t\t\t<outline text=\"%s\" url=\"%s\"></outline>\n", xmlText(p.Title), xmlText("http://"+host+p.Path))
+		}
+		b.WriteString("\t\t</outline>\n")
+	}
+	b.WriteString("\t</body>\n</opml>\n")
 	return b.String()
 }
 
@@ -48,7 +66,7 @@ func (c *Collection) handleTOC() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		pages := []mdLink{{Title: "Home", Path: "/"}}
 		for _, l := range mdBrowsePages {
-			pages = append(pages, mdLink{Title: l.Title, Path: l.Path + ".md"})
+			pages = append(pages, mdLink{Title: l.Title, Path: l.Path + ".md", Group: l.Group})
 		}
 		w.Header().Set("Content-Type", "text/x-opml; charset=utf-8")
 		w.Header().Set("X-Content-Type-Options", "nosniff")

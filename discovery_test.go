@@ -181,3 +181,27 @@ func TestAPIHelpDescribesTheMarkdownService(t *testing.T) {
 		}
 	}
 }
+
+// The outline lists the curation pages under their own "Library" outline,
+// after the pages, as the home page does (audiobox/PL-0003 phase 6).
+func TestTOCListsDuplicatesUnderLibrary(t *testing.T) {
+	s := newCrossSiteServer(t, "")
+	host := "localhost:" + strconv.Itoa(s.port)
+	_, body := getBody(t, s, "/.well-known/toc.opml", map[string]string{"Host": host})
+	d, flat := parseTOC(t, body)
+	if len(d.Body.Outline) != 2 || d.Body.Outline[0].Text != "Pages" || d.Body.Outline[1].Text != "Library" {
+		t.Fatalf("top-level outlines = %+v; want Pages then Library\n%s", d.Body.Outline, body)
+	}
+	lib := d.Body.Outline[1].Outline
+	if len(lib) != 1 || lib[0].URL != "http://"+host+"/duplicates.md" {
+		t.Errorf("Library holds %+v; want only /duplicates.md", lib)
+	}
+	for _, o := range d.Body.Outline[0].Outline {
+		if strings.Contains(o.URL, "duplicates") {
+			t.Errorf("Pages still lists %s", o.URL)
+		}
+	}
+	if last := flat[len(flat)-1]; last.URL != "http://"+host+"/duplicates.md" {
+		t.Errorf("the last entry is %s, want duplicates", last.URL)
+	}
+}
