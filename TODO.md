@@ -55,10 +55,10 @@ To match the workspace standard (knowledge and opml are the models; Go 1.27.3 ac
 
 ## GitHub
 
-- [ ] issue #? Improved streaming support
+- [ ] issue #4 Improved streaming support
       When I use audiobox in sharing mode the web server needs to help with the streaming while the client
       pre-fetches songs to limit buffering issues on the remote client.
-- [ ] issue #? modernize cli DSL
+- [ ] issue #5 modernize cli DSL
       audiobox needs to be modernize to reflect my current practices around verb/sub-verb phrases.
       This would include configuration, setup and running audiobox in server mode so that audio can be enjoyed
       across my local network.
