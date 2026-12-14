@@ -29,6 +29,7 @@ import {
   podcastCatchUpMax,
   podcastEpisodeToTrack,
   renderJumpBar,
+  renderPodcastBackBar,
   renderPodcastCatchUp,
   scopedSearchQuery,
   searchResultNames,
@@ -1006,4 +1007,24 @@ Deno.test("player source never overwrites a status line's className (it drops th
     .filter(([, l]) => /\.className\s*=\s*"lib-status/.test(l))
     .map(([n, l]) => `${n}: ${l.trim()}`);
   assertEquals(offenders, []);
+});
+
+Deno.test("renderPodcastBackBar - a subscribed show gets an Unsubscribe button carrying its subscription label", () => {
+  const html = renderPodcastBackBar("Old <Name>", 'New "Name"');
+  assertEquals(html.includes("← Back"), true);
+  assertEquals(html.includes("Old &lt;Name&gt;"), true);
+  assertEquals(html.includes(">Unsubscribe</button>"), true);
+  assertEquals(html.includes('data-podcast-unsubscribe="New &quot;Name&quot;"'), true);
+});
+
+Deno.test("renderPodcastBackBar - a show with no subscription has no Unsubscribe button", () => {
+  const html = renderPodcastBackBar("Orphan", "");
+  assertEquals(html.includes("Unsubscribe"), false);
+  assertEquals(html.includes("← Back"), true);
+});
+
+Deno.test("podcast rows no longer carry a Remove button (it lives inside the show)", async () => {
+  const src = await Deno.readTextFile(new URL("./audiobox_player.ts", import.meta.url));
+  assertEquals(src.includes("podcast-remove-btn"), false);
+  assertEquals(src.includes("data-podcast-remove="), false);
 });

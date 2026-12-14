@@ -890,7 +890,7 @@ func (c *Collection) ListPodcastEpisodesByShow(label string) ([]PodcastEpisode, 
 	}
 	defer rows.Close()
 
-	var out []PodcastEpisode
+	out := []PodcastEpisode{}
 	for rows.Next() {
 		e, err := scanPodcastEpisode(rows)
 		if err != nil {

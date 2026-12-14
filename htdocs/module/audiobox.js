@@ -1163,6 +1163,9 @@ function setStatusKind(el, kind) {
   el.classList.toggle("ok", kind === "ok");
   el.classList.toggle("error", kind === "error");
 }
+function renderPodcastBackBar(label, subLabel) {
+  return `<div class="drill-back-bar"><button class="drill-back-btn" data-podcast-back>\u2190 Back</button><span class="drill-context-label">\u{1F399} ${escapeHtml(label)}</span>` + (subLabel ? `<button class="lib-btn podcast-unsubscribe-btn" data-podcast-unsubscribe="${escapeHtml(subLabel)}" title="Stop syncing this show; downloaded episodes are kept">Unsubscribe</button>` : "") + `</div>`;
+}
 function mergePodcastShows(subs, shows) {
   shows = shows ?? [];
   subs = subs ?? [];
@@ -1547,7 +1550,7 @@ var STYLES = `
 .podcast-subscribe-status { display: block; padding: 0 10px 8px; }
 .podcast-row { cursor: pointer; }
 .podcast-row:hover { background: #f0f6ff; }
-.podcast-remove-btn { margin-left: auto; align-self: center; font-size: 12px; }
+.podcast-unsubscribe-btn { margin-left: auto; font-size: 12px; }
 .podcast-row-open { padding: 0 10px; font-size: 20px; color: #4a90d9; }
 .podcast-catchup {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px;
@@ -1703,6 +1706,8 @@ var AudioInfoPlayer = class extends _Base {
   podcastDownloadPollTimer = 0;
   podcastEpisodesMap = /* @__PURE__ */ new Map();
   podcastDrilldownLabel = "";
+  /** The open show's label in subscriptions.md; empty when it has no subscription. */
+  podcastDrilldownSubLabel = "";
   constructor() {
     super();
     const shadow = this.attachShadow({
@@ -2144,17 +2149,18 @@ var AudioInfoPlayer = class extends _Base {
     }
     return rows.map((r) => {
       const detail = r.synced ? `${r.episodeCount} episode${r.episodeCount !== 1 ? "s" : ""}` + (r.lastSyncedAt ? ` \xB7 synced ${this._escHtml(formatPodcastDate(r.lastSyncedAt))}` : "") : "not synced yet \u2014 press Sync Podcasts";
-      return `<div class="list-item podcast-row" data-podcast-show="${this._escAttr(r.label)}" title="${this._escAttr(r.feedURL)}"><div class="list-item-main"><div class="list-item-title">${this._escHtml(r.label)}</div><div class="list-item-sub">${detail}` + (r.lastError ? ` \xB7 error: ${this._escHtml(r.lastError)}` : "") + `</div></div>` + (r.subLabel ? `<button class="lib-btn podcast-remove-btn" data-podcast-remove="${this._escAttr(r.subLabel)}" title="Unsubscribe; downloaded episodes are kept">Remove</button>` : "") + `<span class="podcast-row-open" aria-hidden="true">\u203A</span></div>`;
+      return `<div class="list-item podcast-row" data-podcast-show="${this._escAttr(r.label)}" data-podcast-sub="${this._escAttr(r.subLabel)}" title="${this._escAttr(r.feedURL)}"><div class="list-item-main"><div class="list-item-title">${this._escHtml(r.label)}</div><div class="list-item-sub">${detail}` + (r.lastError ? ` \xB7 error: ${this._escHtml(r.lastError)}` : "") + `</div></div><span class="podcast-row-open" aria-hidden="true">\u203A</span></div>`;
     }).join("");
   }
   /** _drillDownPodcastShow fetches a show's episodes and renders them
    * grouped by status (New / Downloaded / Listened) in the list panel.
    */
-  async _drillDownPodcastShow(label) {
+  async _drillDownPodcastShow(label, subLabel) {
+    if (subLabel !== void 0) this.podcastDrilldownSubLabel = subLabel;
     this._setListContent('<div class="list-empty">Loading\u2026</div>');
     try {
       const episodes = await this.api.listPodcastShowEpisodes(label);
-      this._showPodcastEpisodes(label, episodes);
+      this._showPodcastEpisodes(label, episodes ?? []);
     } catch (e) {
       this._setListContent(`<div class="list-empty">${this._escHtml(String(e))}</div>`);
     }
@@ -2163,7 +2169,7 @@ var AudioInfoPlayer = class extends _Base {
     this.podcastDrilldownLabel = label;
     this.podcastEpisodesMap.clear();
     for (const ep of episodes) this.podcastEpisodesMap.set(ep.ID, ep);
-    const backBar = `<div class="drill-back-bar"><button class="drill-back-btn" data-podcast-back>\u2190 Back</button><span class="drill-context-label">\u{1F399} ${this._escHtml(label)}</span></div>`;
+    const backBar = renderPodcastBackBar(label, this.podcastDrilldownSubLabel);
     const groups = groupPodcastEpisodes(episodes);
     if (groups.length === 0) {
       this._setPodcastListContent(backBar + '<div class="list-empty">No episodes yet \u2014 press Sync Podcasts (Library panel).</div>');
@@ -2335,9 +2341,7 @@ var AudioInfoPlayer = class extends _Base {
       await this.api.removePodcastSubscription(label);
       await this._loadPodcastsTab();
     } catch (e) {
-      const status = this.qs(".podcast-subscribe-status");
-      status.classList.add("error");
-      status.textContent = String(e);
+      alert(`Could not unsubscribe: ${e}`);
     }
   }
   /** _showDrilldown renders a track list inside the list panel with a back bar.
@@ -2569,14 +2573,14 @@ var AudioInfoPlayer = class extends _Base {
         this._loadTab("podcasts");
         return;
       }
-      const removeEl = e.target.closest("[data-podcast-remove]");
-      if (removeEl) {
-        this._handleRemovePodcastSubscription(removeEl.dataset.podcastRemove ?? "");
+      const unsubEl = e.target.closest("[data-podcast-unsubscribe]");
+      if (unsubEl) {
+        this._handleRemovePodcastSubscription(unsubEl.dataset.podcastUnsubscribe ?? "");
         return;
       }
       const showEl = e.target.closest("[data-podcast-show]");
       if (showEl) {
-        this._drillDownPodcastShow(showEl.dataset.podcastShow ?? "");
+        this._drillDownPodcastShow(showEl.dataset.podcastShow ?? "", showEl.dataset.podcastSub ?? "");
         return;
       }
       const jumpBtn = e.target.closest("[data-jump-to]");
@@ -3328,6 +3332,7 @@ export {
   podcastDurationText,
   podcastEpisodeToTrack,
   renderJumpBar,
+  renderPodcastBackBar,
   renderPodcastCatchUp,
   renderPodcastEpisodeRow,
   scopedSearchQuery,

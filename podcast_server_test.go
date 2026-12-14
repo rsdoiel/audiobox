@@ -808,3 +808,19 @@ func TestHandlePodcastRemoveSubscription(t *testing.T) {
 		t.Errorf("removing an unknown label: status %d, want 404", resp.StatusCode)
 	}
 }
+
+func TestHandlePodcastShowEpisodesEmptyIsAnArrayNotNull(t *testing.T) {
+	col, cleanup := setupTestCollection(t)
+	defer cleanup()
+	apiSrv, _ := newPodcastTestServer(t, col, http.DefaultClient)
+
+	resp, err := http.Get(apiSrv.URL + "/api/podcasts/shows/Never%20Synced/episodes")
+	if err != nil {
+		t.Fatalf("GET episodes: %v", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if got := strings.TrimSpace(string(body)); got != "[]" {
+		t.Errorf("a show with no episodes should answer [], got %q", got)
+	}
+}

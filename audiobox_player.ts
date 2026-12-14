@@ -646,6 +646,31 @@ export function setStatusKind(
   el.classList.toggle("error", kind === "error");
 }
 
+/** renderPodcastBackBar draws the bar above an open show: Back, the show's
+ * name, and, for a show that has a subscription, an Unsubscribe button.
+ *
+ * Parameters:
+ *   label    (string) — the show's name as listed
+ *   subLabel (string) — the label in subscriptions.md; "" when the show has no subscription
+ *
+ * Returns:
+ *   string — HTML
+ *
+ * Example:
+ *   const bar = renderPodcastBackBar("Marketplace", "Marketplace");
+ */
+export function renderPodcastBackBar(label: string, subLabel: string): string {
+  return `<div class="drill-back-bar">` +
+    `<button class="drill-back-btn" data-podcast-back>← Back</button>` +
+    `<span class="drill-context-label">🎙 ${escapeHtml(label)}</span>` +
+    (subLabel
+      ? `<button class="lib-btn podcast-unsubscribe-btn" data-podcast-unsubscribe="${
+        escapeHtml(subLabel)
+      }" title="Stop syncing this show; downloaded episodes are kept">Unsubscribe</button>`
+      : "") +
+    `</div>`;
+}
+
 /** PodcastRow is one entry in the Podcasts tab: a subscription joined with
  * what a sync has stored for it. */
 export interface PodcastRow {
@@ -1219,7 +1244,7 @@ const STYLES = `
 .podcast-subscribe-status { display: block; padding: 0 10px 8px; }
 .podcast-row { cursor: pointer; }
 .podcast-row:hover { background: #f0f6ff; }
-.podcast-remove-btn { margin-left: auto; align-self: center; font-size: 12px; }
+.podcast-unsubscribe-btn { margin-left: auto; font-size: 12px; }
 .podcast-row-open { padding: 0 10px; font-size: 20px; color: #4a90d9; }
 .podcast-catchup {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px;
@@ -1399,6 +1424,8 @@ export class AudioInfoPlayer extends _Base {
   private podcastDownloadPollTimer = 0;
   private podcastEpisodesMap = new Map<string, PodcastEpisode>();
   private podcastDrilldownLabel = "";
+  /** The open show's label in subscriptions.md; empty when it has no subscription. */
+  private podcastDrilldownSubLabel = "";
 
   constructor() {
     super();
@@ -2063,17 +2090,14 @@ export class AudioInfoPlayer extends _Base {
         : "not synced yet — press Sync Podcasts";
       return `<div class="list-item podcast-row" data-podcast-show="${
         this._escAttr(r.label)
+      }" data-podcast-sub="${
+        this._escAttr(r.subLabel)
       }" title="${this._escAttr(r.feedURL)}">` +
         `<div class="list-item-main">` +
         `<div class="list-item-title">${this._escHtml(r.label)}</div>` +
         `<div class="list-item-sub">${detail}` +
         (r.lastError ? ` · error: ${this._escHtml(r.lastError)}` : "") +
         `</div></div>` +
-        (r.subLabel
-          ? `<button class="lib-btn podcast-remove-btn" data-podcast-remove="${
-            this._escAttr(r.subLabel)
-          }" title="Unsubscribe; downloaded episodes are kept">Remove</button>`
-          : "") +
         `<span class="podcast-row-open" aria-hidden="true">›</span>` +
         `</div>`;
     }).join("");
@@ -2082,11 +2106,16 @@ export class AudioInfoPlayer extends _Base {
   /** _drillDownPodcastShow fetches a show's episodes and renders them
    * grouped by status (New / Downloaded / Listened) in the list panel.
    */
-  private async _drillDownPodcastShow(label: string): Promise<void> {
+  private async _drillDownPodcastShow(
+    label: string,
+    subLabel?: string,
+  ): Promise<void> {
+    // A redraw of the open show passes no subLabel and keeps the one it had.
+    if (subLabel !== undefined) this.podcastDrilldownSubLabel = subLabel;
     this._setListContent('<div class="list-empty">Loading…</div>');
     try {
       const episodes = await this.api.listPodcastShowEpisodes(label);
-      this._showPodcastEpisodes(label, episodes);
+      this._showPodcastEpisodes(label, episodes ?? []);
     } catch (e) {
       this._setListContent(
         `<div class="list-empty">${this._escHtml(String(e))}</div>`,
@@ -2102,10 +2131,7 @@ export class AudioInfoPlayer extends _Base {
     this.podcastEpisodesMap.clear();
     for (const ep of episodes) this.podcastEpisodesMap.set(ep.ID, ep);
 
-    const backBar = `<div class="drill-back-bar">` +
-      `<button class="drill-back-btn" data-podcast-back>← Back</button>` +
-      `<span class="drill-context-label">🎙 ${this._escHtml(label)}</span>` +
-      `</div>`;
+    const backBar = renderPodcastBackBar(label, this.podcastDrilldownSubLabel);
 
     const groups = groupPodcastEpisodes(episodes);
 
@@ -2309,9 +2335,7 @@ export class AudioInfoPlayer extends _Base {
       await this.api.removePodcastSubscription(label);
       await this._loadPodcastsTab();
     } catch (e) {
-      const status = this.qs<HTMLElement>(".podcast-subscribe-status");
-      status.classList.add("error");
-      status.textContent = String(e);
+      alert(`Could not unsubscribe: ${e}`);
     }
   }
 
@@ -2642,13 +2666,13 @@ export class AudioInfoPlayer extends _Base {
         return;
       }
 
-      // Remove button on a podcast row — checked before the row's own click.
-      const removeEl = (e.target as Element).closest<HTMLElement>(
-        "[data-podcast-remove]",
+      // Unsubscribe button in an open show's bar.
+      const unsubEl = (e.target as Element).closest<HTMLElement>(
+        "[data-podcast-unsubscribe]",
       );
-      if (removeEl) {
+      if (unsubEl) {
         this._handleRemovePodcastSubscription(
-          removeEl.dataset.podcastRemove ?? "",
+          unsubEl.dataset.podcastUnsubscribe ?? "",
         );
         return;
       }
@@ -2658,7 +2682,10 @@ export class AudioInfoPlayer extends _Base {
         "[data-podcast-show]",
       );
       if (showEl) {
-        this._drillDownPodcastShow(showEl.dataset.podcastShow ?? "");
+        this._drillDownPodcastShow(
+          showEl.dataset.podcastShow ?? "",
+          showEl.dataset.podcastSub ?? "",
+        );
         return;
       }
 
