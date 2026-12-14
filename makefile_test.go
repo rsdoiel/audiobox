@@ -122,3 +122,30 @@ func TestMakefileTopicsMatchHelpIndex(t *testing.T) {
 		}
 	}
 }
+
+// A Makefile that globs for pages the project does not have prints
+// "ls: cannot access" on every run; audiobox is a program and has no section 3.
+func TestMakefileDryRunIsQuiet(t *testing.T) {
+	if _, err := exec.LookPath("make"); err != nil {
+		t.Skip("make not available")
+	}
+	for _, target := range []string{"man", "install", "uninstall", "check-release"} {
+		c := exec.Command("make", "-n", target)
+		var stderr strings.Builder
+		c.Stderr = &stderr
+		_ = c.Run() // check-release may refuse (uncommitted work); only stderr matters here
+		if strings.Contains(stderr.String(), "cannot access") {
+			t.Errorf("make -n %s writes to stderr:\n%s", target, stderr.String())
+		}
+	}
+}
+
+func TestMakefileHasNoSectionThreePages(t *testing.T) {
+	b, err := os.ReadFile("Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := filepath.Glob("*.3.md"); len(m) == 0 && strings.Contains(string(b), "MAN_PAGES_3") {
+		t.Errorf("the Makefile still builds, installs and removes section 3 pages, and there are none")
+	}
+}
