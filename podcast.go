@@ -1024,14 +1024,22 @@ func (c *Collection) DownloadNewestPodcastEpisodesWithClient(client *http.Client
 	if len(episodes) > count {
 		episodes = episodes[:count]
 	}
+	res := c.downloadEpisodes(client, episodes, progress)
+	res.Requested = count
+	return res, nil
+}
+
+// downloadEpisodes fetches those of eps (already chosen by the caller) that
+// are not on disk, one at a time. A failed fetch is recorded and does not stop
+// the rest. Requested is left for the caller to set.
+func (c *Collection) downloadEpisodes(client *http.Client, eps []PodcastEpisode, progress func(done, total int)) PodcastBatchResult {
 	var todo []PodcastEpisode
-	for _, ep := range episodes {
+	for _, ep := range eps {
 		if ep.ContentURL == "" {
 			todo = append(todo, ep)
 		}
 	}
-
-	res := PodcastBatchResult{Requested: count}
+	var res PodcastBatchResult
 	for i, ep := range todo {
 		if _, err := c.DownloadPodcastEpisodeWithClient(client, ep.ID); err != nil {
 			res.Failed++
@@ -1043,6 +1051,90 @@ func (c *Collection) DownloadNewestPodcastEpisodesWithClient(client *http.Client
 			progress(i+1, len(todo))
 		}
 	}
+	return res
+}
+
+// maxPodcastBatch bounds one catch-up request so a typo cannot queue
+// thousands of downloads.
+const maxPodcastBatch = 500
+
+/** ParsePodcastDate reads the date a person or a slider gives for a catch-up:
+ * either YYYY-MM-DD, taken as a whole day in UTC, or a full RFC 3339
+ * timestamp, which is exact.
+ *
+ * Parameters:
+ *   s        (string) — the text to read
+ *   endOfDay (bool)   — for a plain date, return its last second (23:59:59Z)
+ *                       instead of its first; it makes an "until" include the whole day
+ *
+ * Returns:
+ *   time.Time — the instant, in UTC
+ *   error     — non-nil if s is neither form
+ *
+ * Example:
+ *   from, _ := ParsePodcastDate("2026-11-01", false) // 2026-11-01T00:00:00Z
+ *   to, _ := ParsePodcastDate("2026-11-30", true)    // 2026-11-30T23:59:59Z
+ */
+func ParsePodcastDate(s string, endOfDay bool) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t.UTC(), nil
+	}
+	d, err := time.Parse("2006-01-02", s)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%q is not a date: use YYYY-MM-DD or an RFC 3339 timestamp", s)
+	}
+	if endOfDay {
+		d = d.Add(24*time.Hour - time.Second)
+	}
+	return d.UTC(), nil
+}
+
+/** DownloadPodcastEpisodesBetweenWithClient makes sure every episode of a show
+ * published from `from` to `to` (both included) is downloaded, fetching only
+ * those not already on disk. A zero `to` means "up to the newest". Episodes
+ * with no publication date are never in a range.
+ *
+ * A range matching more than 500 episodes is refused, not truncated: narrow
+ * it. A range matching none is not an error (Requested is 0).
+ *
+ * Parameters:
+ *   client   (*http.Client)          — HTTP client used for every fetch
+ *   label    (string)                — the show label
+ *   from     (time.Time)             — earliest publication time wanted
+ *   to       (time.Time)             — latest publication time wanted; zero for no limit
+ *   progress (func(done, total int)) — optional; as for DownloadNewestPodcastEpisodesWithClient
+ *
+ * Returns:
+ *   PodcastBatchResult — Requested is how many episodes fall in the range
+ *   error              — *ArgError for a reversed or over-large range; sql.ErrNoRows if the show has no episodes
+ *
+ * Example:
+ *   res, err := col.DownloadPodcastEpisodesBetweenWithClient(http.DefaultClient, "Radiolab", from, time.Time{}, nil)
+ */
+func (c *Collection) DownloadPodcastEpisodesBetweenWithClient(client *http.Client, label string, from, to time.Time, progress func(done, total int)) (PodcastBatchResult, error) {
+	if !to.IsZero() && to.Before(from) {
+		return PodcastBatchResult{}, &ArgError{Err: fmt.Errorf("the range ends (%s) before it starts (%s)", to.Format(time.RFC3339), from.Format(time.RFC3339))}
+	}
+	episodes, err := c.ListPodcastEpisodesByShow(label)
+	if err != nil {
+		return PodcastBatchResult{}, err
+	}
+	if len(episodes) == 0 {
+		return PodcastBatchResult{}, fmt.Errorf("show %q: %w", label, sql.ErrNoRows)
+	}
+	var inRange []PodcastEpisode
+	for _, ep := range episodes {
+		pub, err := time.Parse(time.RFC3339, ep.Published)
+		if err != nil || pub.Before(from) || (!to.IsZero() && pub.After(to)) {
+			continue
+		}
+		inRange = append(inRange, ep)
+	}
+	if len(inRange) > maxPodcastBatch {
+		return PodcastBatchResult{}, &ArgError{Err: fmt.Errorf("%d episodes fall in that range; the most one request takes is %d, so narrow it", len(inRange), maxPodcastBatch)}
+	}
+	res := c.downloadEpisodes(client, inRange, progress)
+	res.Requested = len(inRange)
 	return res, nil
 }
 

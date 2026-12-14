@@ -1125,25 +1125,60 @@ func (c *Collection) handlePodcastSync(state *asyncState, client *http.Client, l
 	}
 }
 
-// maxPodcastBatch bounds one catch-up request so a typo cannot queue
-// thousands of downloads.
-const maxPodcastBatch = 500
-
 // handlePodcastShowDownload starts an async download of a show's newest N
-// episodes (body {"count": N}). Progress is visible on the status endpoint
+// episodes (body {"count": N}) or of those published in a date range (body
+// {"since": D} or {"since": D, "until": D}; D is YYYY-MM-DD in UTC, or an
+// RFC 3339 timestamp). Progress is visible on the status endpoint
 // while it runs: done and total episodes to fetch.
 func (c *Collection) handlePodcastShowDownload(state *asyncState, client *http.Client, logger *log.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		label := r.PathValue("label")
 		var body struct {
-			Count int `json:"count"`
+			Count *int   `json:"count"`
+			Since string `json:"since"`
+			Until string `json:"until"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			writeJSONError(w, http.StatusBadRequest, "invalid JSON body")
 			return
 		}
-		if body.Count < 1 || body.Count > maxPodcastBatch {
-			writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("count must be between 1 and %d", maxPodcastBatch))
+		// run is the job: either the newest count episodes or a date range.
+		var run func(progress func(done, total int)) (PodcastBatchResult, error)
+		switch {
+		case body.Count != nil && (body.Since != "" || body.Until != ""):
+			writeJSONError(w, http.StatusBadRequest, "give either count or since (with an optional until), not both")
+			return
+		case body.Count != nil:
+			if *body.Count < 1 || *body.Count > maxPodcastBatch {
+				writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("count must be between 1 and %d", maxPodcastBatch))
+				return
+			}
+			count := *body.Count
+			run = func(progress func(done, total int)) (PodcastBatchResult, error) {
+				return c.DownloadNewestPodcastEpisodesWithClient(client, label, count, progress)
+			}
+		case body.Since != "":
+			from, err := ParsePodcastDate(body.Since, false)
+			if err != nil {
+				writeJSONError(w, http.StatusBadRequest, "since: "+err.Error())
+				return
+			}
+			var to time.Time
+			if body.Until != "" {
+				if to, err = ParsePodcastDate(body.Until, true); err != nil {
+					writeJSONError(w, http.StatusBadRequest, "until: "+err.Error())
+					return
+				}
+				if to.Before(from) {
+					writeJSONError(w, http.StatusBadRequest, "until is before since")
+					return
+				}
+			}
+			run = func(progress func(done, total int)) (PodcastBatchResult, error) {
+				return c.DownloadPodcastEpisodesBetweenWithClient(client, label, from, to, progress)
+			}
+		default:
+			writeJSONError(w, http.StatusBadRequest, "give count, or since (with an optional until)")
 			return
 		}
 		eps, err := c.ListPodcastEpisodesByShow(label)
@@ -1173,7 +1208,7 @@ func (c *Collection) handlePodcastShowDownload(state *asyncState, client *http.C
 		state.mu.Unlock()
 
 		go func() {
-			res, err := c.DownloadNewestPodcastEpisodesWithClient(client, label, body.Count, func(done, total int) {
+			res, err := run(func(done, total int) {
 				state.mu.Lock()
 				state.data = map[string]any{"show": label, "done": done, "total": total}
 				state.mu.Unlock()
@@ -1620,7 +1655,7 @@ GET  /api/podcasts/sync/status                  — poll sync progress
 GET  /api/podcasts/shows                        — subscribed shows with episode counts and last sync outcome
 GET  /api/podcasts/shows/{label}/episodes       — episodes for one show
 GET  /api/podcasts/episodes/{id}/audio          — stream a downloaded episode's audio (supports Range)
-POST /api/podcasts/shows/{label}/download       — body {"count": N}; start async download of the show's newest N episodes (N in 1..500)
+POST /api/podcasts/shows/{label}/download       — body {"count": N} or {"since": D[, "until": D]}; start async download of the newest N episodes (1..500) or those in the date range
 GET  /api/podcasts/download/status               — poll that download's progress
 POST /api/podcasts/episodes/{id}/download       — fetch an episode's audio and mark it downloaded
 POST /api/podcasts/episodes/{id}/listened       — mark an episode listened (records listened_at)

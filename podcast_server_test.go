@@ -705,3 +705,53 @@ func TestHandlePodcastShowDownloadRejectsBadRequests(t *testing.T) {
 		t.Errorf("while running: status = %d, want 409", code)
 	}
 }
+
+func TestHandlePodcastShowDownloadByDate(t *testing.T) {
+	col, cleanup := setupTestCollection(t)
+	defer cleanup()
+	feedURL, _ := syncedFiveEpisodeShow(t, col)
+	apiSrv, _ := newPodcastTestServer(t, col, http.DefaultClient)
+
+	post := func(body string) int {
+		resp, err := http.Post(apiSrv.URL+"/api/podcasts/shows/Test%20Show/download", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("POST: %v", err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+
+	// since + until, both whole days: ep-2..ep-3.
+	if code := post(`{"since": "2026-08-02", "until": "2026-08-03"}`); code != http.StatusAccepted {
+		t.Fatalf("since+until: status %d, want 202", code)
+	}
+	final := waitAsync(t, apiSrv.URL+"/api/podcasts/download/status")
+	if r, _ := final["requested"].(float64); r != 2 {
+		t.Errorf("requested = %v, want 2 (%+v)", final["requested"], final)
+	}
+	if d, _ := final["downloaded"].(float64); d != 2 {
+		t.Errorf("downloaded = %v, want 2", final["downloaded"])
+	}
+
+	// since alone, as an exact timestamp (what the slider sends): ep-5 only.
+	if code := post(`{"since": "2026-08-05T12:00:00Z"}`); code != http.StatusAccepted {
+		t.Fatalf("since timestamp: status %d, want 202", code)
+	}
+	waitAsync(t, apiSrv.URL+"/api/podcasts/download/status")
+	got := statusByGUID(t, col, feedURL)
+	if got["ep-5"].Status != PodcastStatusDownloaded || got["ep-4"].Status != PodcastStatusNew {
+		t.Errorf("ep-5 %q (want downloaded), ep-4 %q (want new)", got["ep-5"].Status, got["ep-4"].Status)
+	}
+
+	for _, body := range []string{
+		`{"since": "yesterday"}`,
+		`{"since": "2026-08-04", "until": "2026-08-01"}`,
+		`{"until": "2026-08-04"}`,
+		`{"count": 3, "since": "2026-08-01"}`,
+		`{"since": ""}`,
+	} {
+		if code := post(body); code != http.StatusBadRequest {
+			t.Errorf("body %s: status %d, want 400", body, code)
+		}
+	}
+}

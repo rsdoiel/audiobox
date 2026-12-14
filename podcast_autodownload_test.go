@@ -335,3 +335,134 @@ func TestDownloadNewestPodcastEpisodesBadArguments(t *testing.T) {
 		t.Errorf("unknown show: err = %v, want one wrapping sql.ErrNoRows", err)
 	}
 }
+
+func TestParsePodcastDate(t *testing.T) {
+	cases := []struct {
+		in       string
+		endOfDay bool
+		want     string // RFC 3339 UTC; "" means an error
+	}{
+		{"2026-08-04", false, "2026-08-04T00:00:00Z"},
+		{"2026-08-04", true, "2026-08-04T23:59:59Z"},
+		{"2026-08-04T09:30:00Z", false, "2026-08-04T09:30:00Z"},
+		{"2026-08-04T09:30:00Z", true, "2026-08-04T09:30:00Z"}, // a full timestamp is exact
+		{"2026-08-04T09:30:00-07:00", false, "2026-08-04T16:30:00Z"},
+		{"", false, ""},
+		{"Aug 4", false, ""},
+		{"2026-13-40", false, ""},
+	}
+	for _, c := range cases {
+		got, err := ParsePodcastDate(c.in, c.endOfDay)
+		if c.want == "" {
+			if err == nil {
+				t.Errorf("ParsePodcastDate(%q): want an error, got %v", c.in, got)
+			}
+			continue
+		}
+		if err != nil || got.UTC().Format(time.RFC3339) != c.want {
+			t.Errorf("ParsePodcastDate(%q, %v) = %v, %v; want %s", c.in, c.endOfDay, got, err, c.want)
+		}
+	}
+}
+
+func syncedFiveEpisodeShow(t *testing.T, col *Collection) (feedURL string, hits *int) {
+	t.Helper()
+	col.cfg.PodcastAutoDownload = -1
+	audioSrv, h := newAudioTestServer(t, []byte("fake mp3"), "audio/mpeg")
+	t.Cleanup(audioSrv.Close)
+	items := fiveItems()
+	feed := newMutableFeedServer(t, "Test Show", audioSrv.URL, &items)
+	subscribeTo(t, col, "Test Show", feed.URL)
+	if _, err := col.SyncPodcasts(); err != nil {
+		t.Fatalf("SyncPodcasts: %v", err)
+	}
+	return feed.URL, h
+}
+
+func mustDate(t *testing.T, s string, endOfDay bool) time.Time {
+	t.Helper()
+	d, err := ParsePodcastDate(s, endOfDay)
+	if err != nil {
+		t.Fatalf("ParsePodcastDate(%q): %v", s, err)
+	}
+	return d
+}
+
+func TestDownloadPodcastEpisodesBetween(t *testing.T) {
+	col, cleanup := setupTestCollection(t)
+	defer cleanup()
+	feedURL, hits := syncedFiveEpisodeShow(t, col)
+
+	// Both ends are whole days: ep-2 (Aug 2 12:00) through ep-4 (Aug 4 12:00).
+	res, err := col.DownloadPodcastEpisodesBetweenWithClient(http.DefaultClient, "Test Show",
+		mustDate(t, "2026-08-02", false), mustDate(t, "2026-08-04", true), nil)
+	if err != nil {
+		t.Fatalf("Between: %v", err)
+	}
+	if res.Requested != 3 || res.Downloaded != 3 || *hits != 3 {
+		t.Errorf("result %+v, audio fetches %d; want Requested 3, Downloaded 3, 3 fetches", res, *hits)
+	}
+	got := statusByGUID(t, col, feedURL)
+	for g, want := range map[string]string{"ep-1": "new", "ep-2": "downloaded", "ep-3": "downloaded", "ep-4": "downloaded", "ep-5": "new"} {
+		if got[g].Status != want {
+			t.Errorf("%s status = %q, want %q", g, got[g].Status, want)
+		}
+	}
+
+	// An open end (zero time) runs to the newest; ep-2..4 are not fetched again.
+	res, err = col.DownloadPodcastEpisodesBetweenWithClient(http.DefaultClient, "Test Show",
+		mustDate(t, "2026-08-04", false), time.Time{}, nil)
+	if err != nil {
+		t.Fatalf("open-ended: %v", err)
+	}
+	if res.Requested != 2 || res.Downloaded != 1 || *hits != 4 {
+		t.Errorf("result %+v, audio fetches %d; want Requested 2, Downloaded 1, 4 fetches", res, *hits)
+	}
+
+	// A range with nothing in it is not an error.
+	res, err = col.DownloadPodcastEpisodesBetweenWithClient(http.DefaultClient, "Test Show",
+		mustDate(t, "2025-01-01", false), mustDate(t, "2025-01-31", true), nil)
+	if err != nil || res.Requested != 0 || res.Downloaded != 0 {
+		t.Errorf("empty range: %+v, %v", res, err)
+	}
+}
+
+func TestDownloadPodcastEpisodesBetweenBadArguments(t *testing.T) {
+	col, cleanup := setupTestCollection(t)
+	defer cleanup()
+	syncedFiveEpisodeShow(t, col)
+
+	var argErr *ArgError
+	_, err := col.DownloadPodcastEpisodesBetweenWithClient(http.DefaultClient, "Test Show",
+		mustDate(t, "2026-08-04", false), mustDate(t, "2026-08-02", true), nil)
+	if !errors.As(err, &argErr) {
+		t.Errorf("from after to: err = %v, want an ArgError", err)
+	}
+	_, err = col.DownloadPodcastEpisodesBetweenWithClient(http.DefaultClient, "No Such Show",
+		mustDate(t, "2026-08-02", false), time.Time{}, nil)
+	if !errors.Is(err, sql.ErrNoRows) {
+		t.Errorf("unknown show: err = %v, want one wrapping sql.ErrNoRows", err)
+	}
+}
+
+// A range that matches more than maxPodcastBatch episodes is refused, not
+// silently truncated: the caller should narrow it.
+func TestDownloadPodcastEpisodesBetweenRefusesHugeRange(t *testing.T) {
+	col, cleanup := setupTestCollection(t)
+	defer cleanup()
+	syncedFiveEpisodeShow(t, col)
+	for i := 0; i < maxPodcastBatch; i++ {
+		_, err := col.db.Exec(`INSERT INTO podcast_episodes (id, feed_url, show_label, guid, title, published, enclosure_url, status)
+			VALUES (?, NULL, 'Test Show', ?, 'bulk', ?, 'http://127.0.0.1:1/x.mp3', 'new')`,
+			fmt.Sprintf("bulk-%d", i), fmt.Sprintf("bulk-%d", i), "2026-07-01T00:00:00Z")
+		if err != nil {
+			t.Fatalf("insert: %v", err)
+		}
+	}
+	var argErr *ArgError
+	_, err := col.DownloadPodcastEpisodesBetweenWithClient(http.DefaultClient, "Test Show",
+		mustDate(t, "2026-01-01", false), time.Time{}, nil)
+	if !errors.As(err, &argErr) {
+		t.Errorf("err = %v, want an ArgError for a range over %d episodes", err, maxPodcastBatch)
+	}
+}
