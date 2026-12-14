@@ -191,3 +191,65 @@ func TestMakefileLinuxZipsCarryLauncher(t *testing.T) {
 		t.Error("the macOS zip should not carry the Linux launcher")
 	}
 }
+
+// stripLauncherBlock returns installer.sh as cmt writes it: without the
+// hand-added launcher block (and the blank line that follows it).
+func stripLauncherBlock(t *testing.T, inst string) string {
+	t.Helper()
+	b, e := strings.Index(inst, launcherBegin), strings.Index(inst, launcherEnd)
+	if b < 0 || e < b {
+		t.Fatalf("installer.sh lacks the launcher block; cannot build the cmt-only form")
+	}
+	return inst[:b] + inst[e+len(launcherEnd)+2:]
+}
+
+// `make generate` runs cmt over installer.sh, which writes it without the
+// launcher block. add_launcher_block.bash puts the block back from
+// installer_launcher.block, so a regeneration cannot drop the Linux menu entry.
+func TestAddLauncherBlockRestoresWhatCmtDrops(t *testing.T) {
+	needLinuxTools(t, "bash", "awk")
+	want := repoFile(t, "installer.sh")
+	script, _ := filepath.Abs("add_launcher_block.bash")
+	path := filepath.Join(t.TempDir(), "installer.sh")
+	writeFile(t, path, stripLauncherBlock(t, want))
+
+	run := func() {
+		t.Helper()
+		if out, err := exec.Command("bash", script, path).CombinedOutput(); err != nil {
+			t.Fatalf("add_launcher_block.bash: %v\n%s", err, out)
+		}
+	}
+	run()
+	if got := repoFile(t, path); got != want {
+		t.Errorf("installer.sh after the splice differs from the checked-in one:\n%s", got)
+	}
+	run() // a second run must change nothing
+	if got := repoFile(t, path); got != want {
+		t.Errorf("a second run changed installer.sh")
+	}
+}
+
+func TestAddLauncherBlockRefusesAnInstallerItCannotPlace(t *testing.T) {
+	needLinuxTools(t, "bash", "awk")
+	script, _ := filepath.Abs("add_launcher_block.bash")
+	path := filepath.Join(t.TempDir(), "installer.sh")
+	writeFile(t, path, "#!/bin/sh\necho no scratch-directory line here\n")
+	if out, err := exec.Command("bash", script, path).CombinedOutput(); err == nil {
+		t.Errorf("a file with no place for the block must fail, not pass silently: %s", out)
+	}
+}
+
+// The installer.sh rule must run the splice after cmt, or `make generate`
+// drops the block again.
+func TestMakefileInstallerRuleAddsLauncherBlock(t *testing.T) {
+	needLinuxTools(t, "make")
+	out, err := exec.Command("make", "-n", "installer.sh").CombinedOutput()
+	if err != nil {
+		t.Fatalf("make -n installer.sh: %v\n%s", err, out)
+	}
+	s := string(out)
+	c, a := strings.Index(s, "cmt codemeta.json installer.sh"), strings.Index(s, "add_launcher_block.bash installer.sh")
+	if c < 0 || a < c {
+		t.Errorf("the installer.sh rule must run cmt, then add_launcher_block.bash:\n%s", s)
+	}
+}

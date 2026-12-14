@@ -103,8 +103,11 @@ CITATION.cff: .FORCE
 about.md: codemeta.json $(PROGRAMS)
 	cmt codemeta.json about.md
 
+# cmt writes installer.sh without the hand-added Linux launcher step, so it is
+# put back from installer_launcher.block right after (launcher_test.go checks it).
 installer.sh: .FORCE
 	cmt codemeta.json installer.sh
+	bash add_launcher_block.bash installer.sh
 
 installer.ps1: .FORCE
 	cmt codemeta.json installer.ps1
