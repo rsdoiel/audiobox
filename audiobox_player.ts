@@ -3,7 +3,6 @@ import type {
   AlbumEntry,
   AudioInfo,
   CollectionStatus,
-  DuplicatesReport,
   FolderEntry,
   PlaylistInfo,
   PodcastEpisode,
@@ -12,6 +11,7 @@ import type {
   Subscription,
 } from "./audiobox_api.ts";
 import { AudioInfoAPI } from "./audiobox_api.ts";
+import { CurationController, escapeHtml } from "./audiobox_curate.ts";
 
 // ---------------------------------------------------------------------------
 // Pure utility functions — exported for testing without a DOM environment
@@ -782,78 +782,6 @@ export function podcastDurationText(ep: PodcastEpisode): string {
   return "~" + formatDuration(iso);
 }
 
-/** escapeHtml escapes text for use as HTML content or a double-quoted attribute. */
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-/** shellQuote quotes a string for a POSIX shell: single quotes, an embedded
- * single quote closed, escaped and reopened.
- *
- * Example:
- *   shellQuote("It's") // "'It'\\''s'"
- */
-export function shellQuote(s: string): string {
-  return "'" + s.replace(/'/g, "'\\''") + "'";
-}
-
-/** renderDuplicatesHtml renders the Duplicates tab: candidate album pairs
- * (strongest first) with their reasons, and the repeats inside single albums.
- * It is read only: a pair of class "duplicate" shows the audiobox merge
- * command to run in a terminal (the first folder is kept), a "release" pair
- * is shown and never offered for merging. Every name and reason comes from
- * tags, folders or the server and is escaped.
- *
- * Parameters:
- *   rep (DuplicatesReport) — the answer of /api/duplicates; null lists count as empty
- *
- * Returns:
- *   string — HTML for the list panel
- *
- * Example:
- *   panel.innerHTML = renderDuplicatesHtml(await api.listDuplicates());
- */
-export function renderDuplicatesHtml(rep: DuplicatesReport): string {
-  const pairs = rep?.pairs ?? [];
-  const repeats = rep?.repeats ?? [];
-  if (pairs.length === 0 && repeats.length === 0) {
-    return '<div class="list-empty">No duplicate albums found.</div>';
-  }
-  let html = "";
-  if (pairs.length > 0) {
-    html += `<div class="search-group"><div class="search-group-header"><span class="search-group-label">Album pairs (${pairs.length})</span></div>`;
-    for (const p of pairs) {
-      const reasons = (p.reasons ?? []).map((r) => `<div class="list-item-sub">${escapeHtml(r)}</div>`).join("");
-      const merge = p.class === "duplicate"
-        ? `<div class="list-item-sub">To merge, run in a terminal (the first is kept): <code>${
-          escapeHtml("audiobox merge " + shellQuote(p.a.dir) + " " + shellQuote(p.b.dir))
-        }</code></div>`
-        : `<div class="list-item-sub">Probably two releases you want both of; merge will not join them.</div>`;
-      html += `<div class="list-item duplicate-pair"><div class="list-item-main">` +
-        `<div class="list-item-title">${escapeHtml(p.a.displayName)} and ${escapeHtml(p.b.displayName)}</div>` +
-        `<div class="list-item-sub">${escapeHtml(p.class)}, score ${p.score}</div>` +
-        reasons + merge + `</div></div>`;
-    }
-    html += "</div>";
-  }
-  if (repeats.length > 0) {
-    html += `<div class="search-group"><div class="search-group-header"><span class="search-group-label">Repeated inside one album (${repeats.length})</span></div>`;
-    for (const r of repeats) {
-      html += `<div class="list-item duplicate-repeat"><div class="list-item-main">` +
-        `<div class="list-item-title">${escapeHtml(r.album.displayName)}: ${escapeHtml(r.title)}</div>` +
-        (r.files ?? []).map((f) => `<div class="list-item-sub">${escapeHtml(f)}</div>`).join("") +
-        (r.reasons ?? []).map((x) => `<div class="list-item-sub">${escapeHtml(x)}</div>`).join("") +
-        `</div></div>`;
-    }
-    html += "</div>";
-  }
-  return html;
-}
-
 /** renderPodcastEpisodeRow renders one episode of a show's episode view: its
  * title, a line of duration, date and size, and the buttons that fit its
  * state. A new episode offers a labeled Download; a downloaded or listened one
@@ -1098,6 +1026,34 @@ const STYLES = `
 .screen-btn:hover { background: #555; }
 .screen-btn + .screen-btn { margin-left: 8px; }
 
+/* ---- curation view (audiobox/DS-0005): takes the whole page ---- */
+:host(.curating) { max-width: none; }
+:host(.curating) .browse-panel,
+:host(.curating) .now-playing,
+:host(.curating) .queue-panel,
+:host(.curating) .library-panel { display: none; }
+.curation[hidden] { display: none; }
+.curation { display: flex; flex-direction: column; min-height: 70vh; max-height: 100vh; background: #fff; }
+.curation-header { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid #ddd; }
+.curation-heading { font-weight: 600; }
+.curation-body { flex: 1 1 auto; overflow: auto; padding: 10px; }
+.curation-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-top: 1px solid #ccc; background: #f0f0f0; }
+.curation-title { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.curate-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
+.curate-title { font-weight: 600; }
+.curate-table-wrap { overflow-x: auto; margin: 8px 0; }
+.curate-table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.curate-table th, .curate-table td { border: 1px solid #ddd; padding: 4px 8px; vertical-align: top; text-align: left; }
+.curate-absent { color: #888; font-style: italic; }
+.curate-choices { display: flex; gap: 16px; flex-wrap: wrap; margin: 8px 0; }
+.curate-choice { cursor: pointer; }
+.curate-plan { margin: 8px 0; padding: 8px; border: 1px solid #ddd; border-radius: 4px; background: #fafafa; }
+.curate-warn { margin: 4px 0; padding: 4px 8px; background: #fff3cd; border: 1px solid #e0c36a; border-radius: 4px; }
+.curate-message { margin: 4px 0 8px; padding: 4px 8px; border-radius: 4px; }
+.curate-message.ok { background: #e6f4ea; color: #1e6b36; }
+.curate-message.error { background: #fdecea; color: #c0392b; }
+@media (max-width: 520px) { .curate-table th, .curate-table td { padding: 3px 4px; } }
+
 /* ---- browse panel ---- */
 .browse-panel { padding: 10px; border-bottom: 1px solid #ddd; }
 .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
@@ -1331,6 +1287,19 @@ export const PLAYER_TEMPLATE = `
   <button class="shutdown-btn" title="Shut down the audiobox server">⏻ Power Off</button>
 </div>
 
+<div class="curation" hidden>
+  <div class="curation-header">
+    <span class="curation-heading">Duplicates</span>
+    <button class="lib-btn curation-back-btn">Back to browsing</button>
+  </div>
+  <div class="curation-body"></div>
+  <div class="curation-bar">
+    <span class="curation-title">(No track loaded)</span>
+    <button class="ctrl-btn curation-play-btn" title="Play or pause">▶</button>
+    <button class="ctrl-btn curation-next-btn" title="Next" disabled>⏭</button>
+  </div>
+</div>
+
 <div class="browse-panel">
   <div class="tabs">
     <button class="tab active" data-tab="albums">Albums</button>
@@ -1340,7 +1309,6 @@ export const PLAYER_TEMPLATE = `
     <button class="tab" data-tab="folders">Folders</button>
     <button class="tab" data-tab="playlists">Playlists</button>
     <button class="tab" data-tab="podcasts">Podcasts</button>
-    <button class="tab" data-tab="duplicates">Duplicates</button>
   </div>
   <div class="search-bar">
     <input type="search" placeholder="Search, or album:Name / artist:Name / title:Name / /regex/"
@@ -1423,6 +1391,10 @@ export const PLAYER_TEMPLATE = `
       <button class="lib-btn build-playlist-btn">Build Playlist…</button>
       <span class="lib-status build-playlist-status"></span>
     </div>
+    <div class="library-row">
+      <button class="lib-btn duplicates-btn">Duplicates</button>
+      <span class="lib-status duplicates-status"></span>
+    </div>
   </div>
 </div>
 `;
@@ -1491,6 +1463,8 @@ export class AudioInfoPlayer extends _Base {
   private podcastDrilldownLabel = "";
   /** The open show's label in subscriptions.md; empty when it has no subscription. */
   private podcastDrilldownSubLabel = "";
+  /** The open curation view's controller; undefined when the view is closed. */
+  private curation?: CurationController;
 
   constructor() {
     super();
@@ -1641,8 +1615,6 @@ export class AudioInfoPlayer extends _Base {
         this._renderPlaylistList(lists);
       } else if (tab === "podcasts") {
         await this._loadPodcastsTab();
-      } else if (tab === "duplicates") {
-        this._setListContent(renderDuplicatesHtml(await this.api.listDuplicates()));
       } else {
         const items = tab === "artists"
           ? await this.api.listArtists(excl)
@@ -2585,6 +2557,7 @@ export class AudioInfoPlayer extends _Base {
     const parts = (info.ContentURL ?? "").replace(/\\/g, "/").split("/");
     const folder = parts.length >= 2 ? parts[parts.length - 2] : "";
     this.qs(".context-info").textContent = folder ? `📁 ${folder}` : "";
+    this._syncCurationBar();
   }
 
   private _refreshPlayState(playing: boolean): void {
@@ -2592,6 +2565,7 @@ export class AudioInfoPlayer extends _Base {
     (this.qs<HTMLButtonElement>(".prev-btn")).disabled = this.currentIndex <= 0;
     (this.qs<HTMLButtonElement>(".next-btn")).disabled =
       this.currentIndex >= this.queue.length - 1;
+    this._syncCurationBar();
   }
 
   private _updateQueuePanel(): void {
@@ -3063,6 +3037,7 @@ export class AudioInfoPlayer extends _Base {
     );
 
     // Scan / Sweep — capture elements here for the same reason as share.
+    this._bindCuration();
     this.qs(".scan-btn").addEventListener("click", () => this._startScan());
     this.qs(".sweep-btn").addEventListener("click", () => this._startSweep());
     this.qs(".podcast-sync-btn").addEventListener(
@@ -3265,6 +3240,61 @@ export class AudioInfoPlayer extends _Base {
   }
 
   // ---- library actions ----------------------------------------------------
+
+  // ---- curation view (audiobox/DS-0005) -------------------------------------
+  // A page of its own over the browse, now-playing, queue and library panels,
+  // which are hidden, not removed: the audio element is never touched, so what
+  // is playing keeps playing. The bar at its foot drives the same player.
+
+  private _bindCuration(): void {
+    this.qs(".duplicates-btn").addEventListener("click", () => this._openCuration());
+    this.qs(".curation-back-btn").addEventListener("click", () => this._closeCuration());
+    this.qs(".curation-play-btn").addEventListener("click", () => this.qs<HTMLButtonElement>(".play-pause-btn").click());
+    this.qs(".curation-next-btn").addEventListener("click", () => this.qs<HTMLButtonElement>(".next-btn").click());
+    const body = this.qs<HTMLElement>(".curation-body");
+    body.addEventListener("click", (e: Event) => {
+      const el = (e.target as Element).closest<HTMLElement>("[data-action]");
+      if (!el || (el as HTMLInputElement).type === "radio" || (el as HTMLButtonElement).disabled) return;
+      this.curation?.act(el.dataset.action!, { ...el.dataset });
+    });
+    body.addEventListener("change", (e: Event) => {
+      const el = e.target as HTMLInputElement;
+      if (el.type === "radio" && el.dataset.action) this.curation?.act(el.dataset.action, { ...el.dataset });
+    });
+  }
+
+  private _openCuration(): void {
+    this.curation = new CurationController(
+      this.api,
+      (html) => this._renderCuration(html),
+      () => this._closeCuration(),
+    );
+    this.classList.add("curating");
+    this.qs<HTMLElement>(".curation").hidden = false;
+    this._syncCurationBar();
+    this.curation.open();
+  }
+
+  private _closeCuration(): void {
+    this.curation = undefined;
+    this.classList.remove("curating");
+    this.qs<HTMLElement>(".curation").hidden = true;
+  }
+
+  /** _renderCuration redraws the view in place, keeping the scroll position. */
+  private _renderCuration(html: string): void {
+    const body = this.qs<HTMLElement>(".curation-body");
+    const top = body.scrollTop;
+    body.innerHTML = html;
+    body.scrollTop = top;
+  }
+
+  /** _syncCurationBar copies the player's title and play state to the bar. */
+  private _syncCurationBar(): void {
+    this.qs(".curation-title").textContent = this.qs(".track-title").textContent;
+    this.qs(".curation-play-btn").textContent = this.qs(".play-pause-btn").textContent;
+    this.qs<HTMLButtonElement>(".curation-next-btn").disabled = this.qs<HTMLButtonElement>(".next-btn").disabled;
+  }
 
   private _startScan(): void {
     const btn = this.qs<HTMLButtonElement>(".scan-btn");

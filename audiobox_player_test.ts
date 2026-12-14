@@ -28,14 +28,12 @@ import {
   podcastDurationText,
   podcastCatchUpMax,
   podcastEpisodeToTrack,
-  renderDuplicatesHtml,
   renderJumpBar,
   renderPodcastBackBar,
   renderPodcastCatchUp,
   scopedSearchQuery,
   searchResultNames,
   setStatusKind,
-  shellQuote,
   shuffleQueue,
   splitGenres,
 } from "./audiobox_player.ts";
@@ -430,10 +428,10 @@ Deno.test("PLAYER_TEMPLATE - has eight tab buttons", () => {
     "text/html",
   )!;
   const tabs = doc.querySelectorAll(".tab");
-  assertEquals(tabs.length, 8);
+  assertEquals(tabs.length, 7);
 });
 
-Deno.test("PLAYER_TEMPLATE - tab labels are Albums, Artists, Genres, Titles, Folders, Playlists, Podcasts, Duplicates", () => {
+Deno.test("PLAYER_TEMPLATE - tab labels are Albums, Artists, Genres, Titles, Folders, Playlists, Podcasts", () => {
   const doc = new DOMParser().parseFromString(
     `<html><body>${PLAYER_TEMPLATE}</body></html>`,
     "text/html",
@@ -449,7 +447,6 @@ Deno.test("PLAYER_TEMPLATE - tab labels are Albums, Artists, Genres, Titles, Fol
     "Folders",
     "Playlists",
     "Podcasts",
-    "Duplicates",
   ]);
 });
 
@@ -1033,77 +1030,31 @@ Deno.test("podcast rows no longer carry a Remove button (it lives inside the sho
 });
 
 // ---------------------------------------------------------------------------
-// Duplicates tab (audiobox/DS-0004): read only, shows the command to run
+// Curation view (audiobox/DS-0005): a Duplicates button in the Library panel
+// opens a whole-page view; the tab strip is for listening only.
 // ---------------------------------------------------------------------------
 
-const dupAlbum = (dir: string, displayName: string) => ({ name: displayName, displayName, dir });
+function templateDoc() {
+  return new DOMParser().parseFromString(`<html><body>${PLAYER_TEMPLATE}</body></html>`, "text/html")!;
+}
 
-Deno.test("shellQuote - single quotes, with an embedded quote closed and reopened", () => {
-  assertEquals(shellQuote("Music/Fond"), "'Music/Fond'");
-  assertEquals(shellQuote("It's"), "'It'\\''s'");
-  assertEquals(shellQuote("a b & c"), "'a b & c'");
+Deno.test("PLAYER_TEMPLATE - the Library panel has a Duplicates button and the tab strip has no Duplicates tab", () => {
+  const doc = templateDoc();
+  assertEquals(doc.querySelector(".library-panel .duplicates-btn")?.textContent?.trim(), "Duplicates");
+  assertEquals(doc.querySelector('.tab[data-tab="duplicates"]'), null);
 });
 
-Deno.test("renderDuplicatesHtml - a duplicate pair shows both albums, the reasons and the merge command", () => {
-  const html = renderDuplicatesHtml({
-    pairs: [{
-      a: dupAlbum("Albums/Fond", "Fond"),
-      b: dupAlbum("Albums/Fondo", "Fondo"),
-      class: "duplicate",
-      score: 95,
-      reasons: ["11 of 11 recordings are in both"],
-    }],
-    repeats: [],
-  });
-  for (const want of ["Fond", "Fondo", "duplicate", "95", "11 of 11 recordings are in both", "audiobox merge 'Albums/Fond' 'Albums/Fondo'"]) {
-    assertEquals(html.includes(want), true, `missing ${want}:\n${html}`);
-  }
-});
-
-Deno.test("renderDuplicatesHtml - a release pair is shown and never offered for merging", () => {
-  const html = renderDuplicatesHtml({
-    pairs: [{
-      a: dupAlbum("Albums/801-Live", "801 Live"),
-      b: dupAlbum("Albums/801-Live-(American-Release)", "801 Live (American Release)"),
-      class: "release",
-      score: 70,
-      reasons: ["the track lists differ"],
-    }],
-    repeats: [],
-  });
-  assertEquals(html.includes("release"), true);
-  assertEquals(html.includes("audiobox merge"), false);
-});
-
-Deno.test("renderDuplicatesHtml - repeats inside one album are listed with their files", () => {
-  const html = renderDuplicatesHtml({
-    pairs: [],
-    repeats: [{
-      album: dupAlbum("Albums/Fond", "Fond"),
-      title: "Fafa",
-      files: ["Albums/Fond/01 Fafa.wav", "Albums/Fond/01 Fafa(1).wav"],
-      reasons: ["same title at the same disc and track number"],
-    }],
-  });
-  assertEquals(html.includes("01 Fafa(1).wav"), true);
-  assertEquals(html.includes("audiobox merge"), false);
-});
-
-Deno.test("renderDuplicatesHtml - nothing found, and null lists, say so", () => {
-  const empty = renderDuplicatesHtml({ pairs: [], repeats: [] });
-  assertEquals(empty.includes("No duplicate albums found."), true);
-  // deno-lint-ignore no-explicit-any
-  const nulls = renderDuplicatesHtml({ pairs: null, repeats: null } as any);
-  assertEquals(nulls.includes("No duplicate albums found."), true);
-});
-
-Deno.test("renderDuplicatesHtml - text from tags and folders is escaped, and the view has no controls that change anything", () => {
-  const evil = `<img src=x onerror=alert(1)> "q" 'q'`;
-  const html = renderDuplicatesHtml({
-    pairs: [{ a: dupAlbum(evil, evil), b: dupAlbum("B", "B"), class: "duplicate", score: 1, reasons: [evil] }],
-    repeats: [{ album: dupAlbum(evil, evil), title: evil, files: [evil], reasons: [evil] }],
-  });
-  assertEquals(html.includes("<img"), false);
-  assertEquals(html.includes("<button"), false);
-  assertEquals(html.includes("<input"), false);
+Deno.test("PLAYER_TEMPLATE - the curation view is hidden at first and has a fixed playback bar with title, play/pause and next only", () => {
+  const doc = templateDoc();
+  const view = doc.querySelector(".curation");
+  assertEquals(view?.hasAttribute("hidden"), true);
+  const bar = view!.querySelector(".curation-bar")!;
+  assertEquals(bar.querySelector(".curation-title") !== null, true);
+  assertEquals(bar.querySelector(".curation-play-btn") !== null, true);
+  assertEquals(bar.querySelector(".curation-next-btn") !== null, true);
+  assertEquals(bar.querySelector('input[type="range"]'), null); // no seek or volume
+  assertEquals(bar.querySelector("audio"), null); // one audio element, in the player
+  assertEquals(doc.querySelectorAll("audio").length, 1);
+  assertEquals(view!.querySelector(".curation-body") !== null, true);
+  assertEquals(view!.querySelector(".curation-back-btn") !== null, true);
 });

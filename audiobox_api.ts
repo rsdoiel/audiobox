@@ -203,6 +203,87 @@ export interface DuplicatesReport {
   repeats: AlbumRepeat[];
 }
 
+/** CompareFile is one file of a recording in a comparison. size is bytes on
+ * disk (0 when unreadable); duration is empty until a play has set it. There
+ * is no bit rate: audiobox does not store one.
+ */
+export interface CompareFile {
+  id: string;
+  file: string;
+  size: number;
+  disc: number;
+  track: number;
+  title: string;
+  artist: string;
+  checksum: string;
+  duration: string;
+}
+
+/** CompareRow is one recording, matched by artist and title; a or b is empty
+ * when only the other album has it.
+ */
+export interface CompareRow {
+  title: string;
+  artist: string;
+  a: CompareFile[];
+  b: CompareFile[];
+}
+
+/** CompareSide describes one album (or, for kind "files", one file) of a comparison. */
+export interface CompareSide {
+  album: AlbumEntry;
+  tracks: number;
+  markers: string[];
+}
+
+/** Comparison is the answer of GET /api/duplicates/compare. */
+export interface Comparison {
+  kind: "albums" | "files";
+  a: CompareSide;
+  b: CompareSide;
+  class: "duplicate" | "release";
+  reasons: string[];
+  rows: CompareRow[];
+}
+
+/** MergePlan is the answer of POST /api/merge/plan: what merging DROP into KEEP would do. */
+export interface MergePlan {
+  keep: AlbumEntry;
+  drop: AlbumEntry;
+  class: string;
+  moves: unknown[];
+  skips: unknown[];
+  blocked: unknown[];
+  playlists: { id: string; name: string; entries: number }[];
+  holding: string;
+  namesDiffer: boolean;
+  onlyInKeep: string[];
+  onlyInDrop: string[];
+}
+
+/** KeepPlan is the answer of POST /api/merge/track/plan. */
+export interface KeepPlan {
+  keep: { id: string; file: string };
+  drop: { id: string; file: string };
+  why: string;
+  heldAt: string;
+  holding: string;
+  playlists: { id: string; name: string; entries: number }[];
+}
+
+/** MergeResult is the answer of POST /api/merge and /api/merge/track. A file
+ * that could not be done is put back and named in errors; the status is
+ * still 200, so the caller must read errors.
+ */
+export interface MergeResult {
+  moved: number;
+  held: number;
+  repointed: number;
+  blocked: number;
+  errors: string[];
+  holding: string;
+}
+
 /** AudioInfoAPI is a typed fetch wrapper for all audiobox HTTP JSON endpoints.
  *
  * Parameters:
@@ -241,6 +322,19 @@ export class AudioInfoAPI {
         error?: string;
       };
       throw new Error(body.error ?? resp.statusText);
+    }
+    return resp.json() as Promise<T>;
+  }
+
+  private async postBody<T>(path: string, body: unknown): Promise<T> {
+    const resp = await fetch(this.baseUrl + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!resp.ok) {
+      const err = await resp.json().catch(() => ({ error: resp.statusText })) as { error?: string };
+      throw new Error(err.error ?? resp.statusText);
     }
     return resp.json() as Promise<T>;
   }
@@ -1047,6 +1141,64 @@ export class AudioInfoAPI {
   async listDuplicates(): Promise<DuplicatesReport> {
     const rep = await this.getJSON<DuplicatesReport>("/api/duplicates");
     return { pairs: rep?.pairs ?? [], repeats: rep?.repeats ?? [] };
+  }
+
+  /** compare puts two albums, or two files of one repeat, side by side. It
+   * only reads.
+   *
+   * Parameters:
+   *   a, b (string) — album folders (or two file paths) as /api/duplicates prints them
+   *
+   * Returns:
+   *   Promise<Comparison> — one row per recording
+   *
+   * Example:
+   *   const cmp = await api.compare("Albums/Fond", "Albums/Fondo");
+   */
+  async compare(a: string, b: string): Promise<Comparison> {
+    return this.getJSON<Comparison>(
+      `/api/duplicates/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`,
+    );
+  }
+
+  /** planMerge asks what merging the album drop into the album keep would do.
+   * It changes nothing.
+   *
+   * Example:
+   *   const plan = await api.planMerge("Albums/Fondo", "Albums/Fond");
+   */
+  async planMerge(keep: string, drop: string): Promise<MergePlan> {
+    return this.postBody<MergePlan>("/api/merge/plan", { keep, drop });
+  }
+
+  /** merge merges the album drop into the album keep (audiobox merge --yes).
+   * Read the result's errors: a file that failed is put back and listed there.
+   *
+   * Example:
+   *   const res = await api.merge("Albums/Fondo", "Albums/Fond");
+   */
+  async merge(keep: string, drop: string): Promise<MergeResult> {
+    return this.postBody<MergeResult>("/api/merge", { keep, drop });
+  }
+
+  /** planKeep asks what keeping one file of a repeat and setting the other
+   * aside would do. It changes nothing.
+   *
+   * Example:
+   *   const plan = await api.planKeep("Albums/Fond/01 Fafa.wav", "Albums/Fond/01 Fafa(1).wav");
+   */
+  async planKeep(keep: string, drop: string): Promise<KeepPlan> {
+    return this.postBody<KeepPlan>("/api/merge/track/plan", { keep, drop });
+  }
+
+  /** keep keeps one file of a repeat and moves the other to the holding
+   * folder (audiobox keep --yes).
+   *
+   * Example:
+   *   const res = await api.keep("Albums/Fond/01 Fafa.wav", "Albums/Fond/01 Fafa(1).wav");
+   */
+  async keep(keep: string, drop: string): Promise<MergeResult> {
+    return this.postBody<MergeResult>("/api/merge/track", { keep, drop });
   }
 
   /** listPodcastShows returns every subscribed show with its episode count

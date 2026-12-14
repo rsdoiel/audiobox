@@ -26,6 +26,22 @@ var AudioInfoAPI = class {
     }
     return resp.json();
   }
+  async postBody(path, body) {
+    const resp = await fetch(this.baseUrl + path, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(body)
+    });
+    if (!resp.ok) {
+      const err = await resp.json().catch(() => ({
+        error: resp.statusText
+      }));
+      throw new Error(err.error ?? resp.statusText);
+    }
+    return resp.json();
+  }
   /** status returns the current collection status including whether it is initialized.
    *
    * Returns:
@@ -754,6 +770,69 @@ var AudioInfoAPI = class {
       repeats: rep?.repeats ?? []
     };
   }
+  /** compare puts two albums, or two files of one repeat, side by side. It
+   * only reads.
+   *
+   * Parameters:
+   *   a, b (string) — album folders (or two file paths) as /api/duplicates prints them
+   *
+   * Returns:
+   *   Promise<Comparison> — one row per recording
+   *
+   * Example:
+   *   const cmp = await api.compare("Albums/Fond", "Albums/Fondo");
+   */
+  async compare(a, b) {
+    return this.getJSON(`/api/duplicates/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`);
+  }
+  /** planMerge asks what merging the album drop into the album keep would do.
+   * It changes nothing.
+   *
+   * Example:
+   *   const plan = await api.planMerge("Albums/Fondo", "Albums/Fond");
+   */
+  async planMerge(keep, drop) {
+    return this.postBody("/api/merge/plan", {
+      keep,
+      drop
+    });
+  }
+  /** merge merges the album drop into the album keep (audiobox merge --yes).
+   * Read the result's errors: a file that failed is put back and listed there.
+   *
+   * Example:
+   *   const res = await api.merge("Albums/Fondo", "Albums/Fond");
+   */
+  async merge(keep, drop) {
+    return this.postBody("/api/merge", {
+      keep,
+      drop
+    });
+  }
+  /** planKeep asks what keeping one file of a repeat and setting the other
+   * aside would do. It changes nothing.
+   *
+   * Example:
+   *   const plan = await api.planKeep("Albums/Fond/01 Fafa.wav", "Albums/Fond/01 Fafa(1).wav");
+   */
+  async planKeep(keep, drop) {
+    return this.postBody("/api/merge/track/plan", {
+      keep,
+      drop
+    });
+  }
+  /** keep keeps one file of a repeat and moves the other to the holding
+   * folder (audiobox keep --yes).
+   *
+   * Example:
+   *   const res = await api.keep("Albums/Fond/01 Fafa.wav", "Albums/Fond/01 Fafa(1).wav");
+   */
+  async keep(keep, drop) {
+    return this.postBody("/api/merge/track", {
+      keep,
+      drop
+    });
+  }
   /** listPodcastShows returns every subscribed show with its episode count
    * and last sync outcome.
    *
@@ -956,6 +1035,396 @@ var AudioInfoAPI = class {
     return `${this.baseUrl}/api/podcasts/episodes/${encodeURIComponent(id)}/audio`;
   }
 };
+
+// audiobox_curate.ts
+function escapeHtml(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+function repeatItems(rep) {
+  const out = [];
+  for (const r of rep.repeats ?? []) {
+    const files = r.files ?? [];
+    for (let i = 1; i < files.length; i++) {
+      out.push({
+        album: r.album,
+        title: r.title,
+        a: files[0],
+        b: files[i],
+        reasons: r.reasons ?? [],
+        byteIdentical: (r.reasons ?? []).some((x) => x.includes("byte-identical"))
+      });
+    }
+  }
+  return out;
+}
+var plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+var CurationController = class {
+  api;
+  render;
+  onClose;
+  report;
+  items;
+  mode;
+  subject;
+  comparison;
+  selected;
+  plan;
+  planning;
+  busy;
+  loading;
+  message;
+  messageKind;
+  /** Counts choices, so a plan that arrives after the choice changed is dropped. */
+  ticket;
+  constructor(api, render, onClose) {
+    this.api = api;
+    this.render = render;
+    this.onClose = onClose;
+    this.report = {
+      pairs: [],
+      repeats: []
+    };
+    this.items = [];
+    this.mode = "list";
+    this.subject = null;
+    this.comparison = null;
+    this.selected = null;
+    this.plan = null;
+    this.planning = false;
+    this.busy = false;
+    this.loading = false;
+    this.message = "";
+    this.messageKind = "";
+    this.ticket = 0;
+  }
+  // ---- actions -------------------------------------------------------------
+  /** open loads the report and shows the list. */
+  async open() {
+    this.resetChoice();
+    this.mode = "list";
+    this.message = "";
+    this.messageKind = "";
+    await this.fetchReport();
+  }
+  /** openPair opens pair i of the report as a side-by-side comparison. */
+  async openPair(i) {
+    const p = this.report.pairs[i];
+    if (!p) return;
+    await this.openComparison({
+      kind: "pair",
+      index: i
+    }, p.a.dir, p.b.dir);
+  }
+  /** openRepeat opens repeat item i (a repeated track that differs) as a comparison of two files. */
+  async openRepeat(i) {
+    const it = this.items[i];
+    if (!it) return;
+    await this.openComparison({
+      kind: "repeat",
+      index: i
+    }, it.a, it.b);
+  }
+  /** choose picks which side to keep and asks for the plan; nothing is chosen
+   * until it is called. item names a quick row (a byte-identical repeat) to
+   * choose in; without it the choice is in the open comparison.
+   */
+  async choose(side, item) {
+    if (item !== void 0) {
+      if (!this.items[item]) return;
+      this.subject = {
+        kind: "repeat",
+        index: item
+      };
+      this.mode = "list";
+    }
+    const pair = this.targets();
+    if (!pair || this.busy) return;
+    if (this.subject?.kind === "pair" && this.report.pairs[this.subject.index].class !== "duplicate") return;
+    const ticket = ++this.ticket;
+    this.selected = side;
+    this.plan = null;
+    this.planning = true;
+    this.message = "";
+    this.messageKind = "";
+    this.draw();
+    const [keep, drop] = side === "a" ? [
+      pair.a,
+      pair.b
+    ] : [
+      pair.b,
+      pair.a
+    ];
+    try {
+      const plan = this.subject.kind === "pair" ? await this.api.planMerge(keep, drop) : await this.api.planKeep(keep, drop);
+      if (ticket !== this.ticket) return;
+      this.plan = plan;
+    } catch (e) {
+      if (ticket !== this.ticket) return;
+      this.message = errorText(e);
+      this.messageKind = "error";
+    }
+    this.planning = false;
+    this.draw();
+  }
+  /** confirm does what the shown plan says. It does nothing without a plan. */
+  async confirm() {
+    const pair = this.targets();
+    if (!pair || !this.plan || !this.selected || this.busy) return;
+    const [keep, drop] = this.selected === "a" ? [
+      pair.a,
+      pair.b
+    ] : [
+      pair.b,
+      pair.a
+    ];
+    const isPair = this.subject.kind === "pair";
+    const keepName = isPair ? this.plan.keep.displayName : keep;
+    this.busy = true;
+    this.draw();
+    let res = null;
+    let failure = "";
+    try {
+      res = isPair ? await this.api.merge(keep, drop) : await this.api.keep(keep, drop);
+    } catch (e) {
+      failure = errorText(e);
+    }
+    this.busy = false;
+    if (res === null) {
+      this.message = failure;
+      this.messageKind = "error";
+      this.draw();
+      return;
+    }
+    const parts = [];
+    if (res.moved > 0) parts.push(`Moved ${plural(res.moved, "file", "files")} into ${keepName}.`);
+    parts.push(`Moved ${plural(res.held, "file", "files")} to the holding folder.`);
+    if (res.blocked > 0) parts.push(`${plural(res.blocked, "file was", "files were")} left where ${plural(res.blocked, "it is", "they are")}: a file by that name was already there.`);
+    if ((res.errors ?? []).length > 0) parts.push(`Not done: ${res.errors.join("; ")}.`);
+    this.resetChoice();
+    this.mode = "list";
+    this.message = parts.join(" ");
+    this.messageKind = (res.errors ?? []).length > 0 ? "error" : "ok";
+    await this.fetchReport();
+  }
+  /** back returns from a comparison to the list and forgets the choice. */
+  back() {
+    this.resetChoice();
+    this.mode = "list";
+    this.draw();
+  }
+  /** close leaves the view; the player hides it and shows the page again. */
+  close() {
+    this.resetChoice();
+    this.mode = "list";
+    this.onClose();
+  }
+  /** act is the entry point for the player's delegated click and change
+   * handler: action is a data-action value, data the element's data attributes.
+   */
+  async act(action, data) {
+    const n = (v) => v === void 0 || v === "" ? void 0 : parseInt(v, 10);
+    switch (action) {
+      case "compare-pair":
+        return this.openPair(n(data.index) ?? -1);
+      case "compare-repeat":
+        return this.openRepeat(n(data.index) ?? -1);
+      case "choose":
+        return this.choose(data.side === "b" ? "b" : "a", n(data.item));
+      case "confirm":
+        return this.confirm();
+      case "back":
+        return this.back();
+      case "close":
+        return this.close();
+    }
+  }
+  // ---- internals -----------------------------------------------------------
+  resetChoice() {
+    this.ticket++;
+    this.subject = null;
+    this.comparison = null;
+    this.selected = null;
+    this.plan = null;
+    this.planning = false;
+  }
+  async fetchReport() {
+    this.loading = true;
+    this.draw();
+    try {
+      this.report = await this.api.listDuplicates();
+      this.report = {
+        pairs: this.report.pairs ?? [],
+        repeats: this.report.repeats ?? []
+      };
+      this.items = repeatItems(this.report);
+    } catch (e) {
+      this.message = errorText(e);
+      this.messageKind = "error";
+    }
+    this.loading = false;
+    this.draw();
+  }
+  async openComparison(subject, a, b) {
+    this.resetChoice();
+    this.subject = subject;
+    this.mode = "compare";
+    this.message = "";
+    this.messageKind = "";
+    this.loading = true;
+    this.draw();
+    try {
+      this.comparison = await this.api.compare(a, b);
+    } catch (e) {
+      this.message = errorText(e);
+      this.messageKind = "error";
+      this.mode = "list";
+      this.subject = null;
+    }
+    this.loading = false;
+    this.draw();
+  }
+  /** targets are the two things a choice is between: album folders or files. */
+  targets() {
+    if (!this.subject) return null;
+    if (this.subject.kind === "pair") {
+      const p = this.report.pairs[this.subject.index];
+      return p ? {
+        a: p.a.dir,
+        b: p.b.dir
+      } : null;
+    }
+    const it = this.items[this.subject.index];
+    return it ? {
+      a: it.a,
+      b: it.b
+    } : null;
+  }
+  draw() {
+    this.render(this.mode === "compare" && this.comparison ? this.renderCompare(this.comparison) : this.renderList());
+  }
+  // ---- HTML ----------------------------------------------------------------
+  messageHtml() {
+    if (!this.message) return "";
+    return `<div class="curate-message ${this.messageKind}">${escapeHtml(this.message)}</div>`;
+  }
+  renderList() {
+    let html = this.messageHtml();
+    if (this.loading && this.report.pairs.length === 0 && this.items.length === 0) {
+      return html + '<div class="list-empty">Loading\u2026</div>';
+    }
+    const pairs = this.report.pairs;
+    if (pairs.length === 0 && this.items.length === 0) {
+      return html + '<div class="list-empty">No duplicate albums found.</div>';
+    }
+    if (pairs.length > 0) {
+      html += `<div class="search-group"><div class="search-group-header"><span class="search-group-label">Album pairs (${pairs.length})</span></div>`;
+      pairs.forEach((p, i) => html += this.renderPair(p, i));
+      html += "</div>";
+    }
+    if (this.items.length > 0) {
+      html += `<div class="search-group"><div class="search-group-header"><span class="search-group-label">Repeated inside one album (${this.items.length})</span></div>`;
+      this.items.forEach((it, i) => html += this.renderRepeat(it, i));
+      html += "</div>";
+    }
+    return html;
+  }
+  renderPair(p, i) {
+    const reasons = (p.reasons ?? []).map((r) => `<div class="list-item-sub">${escapeHtml(r)}</div>`).join("");
+    const note = p.class === "duplicate" ? "" : `<div class="list-item-sub">Probably two releases you want both of; merge will not join them.</div>`;
+    return `<div class="list-item duplicate-pair"><div class="list-item-main"><div class="list-item-title">${escapeHtml(p.a.displayName)} and ${escapeHtml(p.b.displayName)}</div><div class="list-item-sub">${escapeHtml(p.class)}, score ${p.score}</div>` + reasons + note + `</div><button class="lib-btn" data-action="compare-pair" data-index="${i}">Compare</button></div>`;
+  }
+  renderRepeat(it, i) {
+    const reasons = it.reasons.map((x) => `<div class="list-item-sub">${escapeHtml(x)}</div>`).join("");
+    let html = `<div class="list-item duplicate-repeat"><div class="list-item-main"><div class="list-item-title">${escapeHtml(it.album.displayName)}: ${escapeHtml(it.title)}</div>`;
+    if (it.byteIdentical) {
+      const mine = this.subject?.kind === "repeat" && this.subject.index === i;
+      html += reasons + this.radios(it.a, it.b, mine ? this.selected : null, i);
+      if (mine) html += this.planBlock();
+      html += "</div></div>";
+    } else {
+      html += `<div class="list-item-sub">${escapeHtml(it.a)}</div><div class="list-item-sub">${escapeHtml(it.b)}</div>` + reasons + `</div><button class="lib-btn" data-action="compare-repeat" data-index="${i}">Compare</button></div>`;
+    }
+    return html;
+  }
+  /** radios are the two "keep this one" choices. None is checked unless the
+   * author chose it: there is no default.
+   */
+  radios(aLabel, bLabel, selected, item) {
+    const name = item === void 0 ? "curate-keep" : `curate-keep-${item}`;
+    const extra = item === void 0 ? "" : ` data-item="${item}"`;
+    const one = (side, label) => `<label class="curate-choice"><input type="radio" name="${name}" value="${side}" data-action="choose" data-side="${side}"${extra}${selected === side ? " checked" : ""}> Keep ${escapeHtml(label)}</label>`;
+    return `<div class="curate-choices">${one("a", aLabel)}${one("b", bLabel)}</div>`;
+  }
+  /** planBlock shows the plan (or "planning") and the confirm button. */
+  planBlock() {
+    let body = "";
+    if (this.planning) body = '<div class="list-item-sub">Working out the plan\u2026</div>';
+    else if (this.plan) body = this.subject?.kind === "pair" ? this.mergePlanHtml(this.plan) : this.keepPlanHtml(this.plan);
+    const label = this.subject?.kind === "pair" ? "Merge" : "Keep this file";
+    const ready = this.plan !== null && !this.busy;
+    return `<div class="curate-plan">${body}${this.messageHtmlInline()}<button class="lib-btn curate-confirm" data-action="confirm"${ready ? "" : " disabled"}>${this.busy ? "Working\u2026" : label}</button></div>`;
+  }
+  messageHtmlInline() {
+    return this.message && this.mode === "compare" ? this.messageHtml() : "";
+  }
+  mergePlanHtml(p) {
+    const keep = escapeHtml(p.keep.displayName);
+    const drop = escapeHtml(p.drop.displayName);
+    const line = (s) => `<div class="list-item-sub">${s}</div>`;
+    let h = line(`Merge <b>${drop}</b> into <b>${keep}</b>. Files that are not moved go to the holding folder <code>${escapeHtml(p.holding)}</code>.`);
+    if (p.namesDiffer) {
+      h += `<div class="curate-warn">The folder names differ: the album will be called ${keep} (the one you chose to keep). Check that is the right name.</div>`;
+    }
+    if ((p.onlyInKeep ?? []).length > 0) h += line(`Only in ${keep} (${drop} lacks them): ${p.onlyInKeep.map(escapeHtml).join(", ")}.`);
+    if ((p.onlyInDrop ?? []).length > 0) h += line(`Only in ${drop} (${keep} lacks them): ${p.onlyInDrop.map(escapeHtml).join(", ")}.`);
+    h += line(`${plural((p.moves ?? []).length, "file moves", "files move")} into ${keep}; ${plural((p.skips ?? []).length, "file is", "files are")} already there and go to the holding folder; ${(p.blocked ?? []).length} blocked.`);
+    if ((p.playlists ?? []).length > 0) {
+      h += line(`Playlist entries pointed at the kept tracks: ${p.playlists.map((x) => `${escapeHtml(x.name)} (${x.entries})`).join(", ")}.`);
+    }
+    return h + line("Nothing is deleted.");
+  }
+  keepPlanHtml(p) {
+    const line = (s) => `<div class="list-item-sub">${s}</div>`;
+    let h = line(`Keep <b>${escapeHtml(p.keep.file)}</b> and set aside <b>${escapeHtml(p.drop.file)}</b> (${escapeHtml(p.why)}).`);
+    h += line(`The set-aside file moves to <code>${escapeHtml(p.heldAt)}</code>.`);
+    if ((p.playlists ?? []).length > 0) {
+      h += line(`Playlist entries pointed at the kept file: ${p.playlists.map((x) => `${escapeHtml(x.name)} (${x.entries})`).join(", ")}.`);
+    }
+    return h + line("Nothing is deleted.");
+  }
+  cell(files) {
+    if (files.length === 0) return '<td class="curate-absent">(not in this album)</td>';
+    return "<td>" + files.map((f) => {
+      const pos = f.track > 0 ? `${Math.max(f.disc, 1)}-${f.track} ` : "";
+      const dur = f.duration ? `, ${escapeHtml(f.duration)}` : "";
+      return `<div class="curate-file">${pos}${escapeHtml(f.file.split("/").pop() ?? f.file)}<span class="list-item-sub">${f.size} bytes${dur}, ${escapeHtml(f.checksum ? f.checksum.slice(0, 12) : "no checksum")}</span></div>`;
+    }).join("") + "</td>";
+  }
+  renderCompare(c) {
+    const nameA = escapeHtml(c.a.album.displayName);
+    const nameB = escapeHtml(c.b.album.displayName);
+    let html = `<div class="curate-head"><button class="lib-btn" data-action="back">\u2190 Back to the list</button><span class="curate-title">${nameA} and ${nameB}</span></div>` + this.messageHtmlOutsidePlan();
+    html += (c.reasons ?? []).map((r) => `<div class="list-item-sub">${escapeHtml(r)}</div>`).join("");
+    const marks = (m) => (m ?? []).length > 0 ? ` <span class="list-item-sub">(${m.map(escapeHtml).join(", ")})</span>` : "";
+    html += `<div class="curate-table-wrap"><table class="curate-table"><thead><tr><th>Recording</th><th>${nameA}${marks(c.a.markers)}<div class="list-item-sub">${c.kind === "files" ? "file" : plural(c.a.tracks, "track", "tracks")}</div></th><th>${nameB}${marks(c.b.markers)}<div class="list-item-sub">${c.kind === "files" ? "file" : plural(c.b.tracks, "track", "tracks")}</div></th></tr></thead><tbody>`;
+    for (const r of c.rows ?? []) {
+      html += `<tr><td>${escapeHtml(r.title)}${r.artist ? `<div class="list-item-sub">${escapeHtml(r.artist)}</div>` : ""}</td>${this.cell(r.a ?? [])}${this.cell(r.b ?? [])}</tr>`;
+    }
+    html += "</tbody></table></div>";
+    if (c.class !== "duplicate") {
+      html += `<div class="list-item-sub">These look like two releases; merge will not join them, so there is nothing to choose.</div>`;
+    } else {
+      html += this.radios(c.a.album.displayName, c.b.album.displayName, this.selected) + this.planBlock();
+    }
+    return html;
+  }
+  messageHtmlOutsidePlan() {
+    return this.mode === "compare" ? "" : this.messageHtml();
+  }
+};
+function errorText(e) {
+  return e instanceof Error ? e.message : String(e);
+}
 
 // audiobox_player.ts
 function formatArtists(artists) {
@@ -1234,37 +1703,6 @@ function podcastDurationText(ep) {
   const iso = `PT${Math.floor(t / 3600)}H${Math.floor(t % 3600 / 60)}M${t % 60}S`;
   return "~" + formatDuration(iso);
 }
-function escapeHtml(s) {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
-function shellQuote(s) {
-  return "'" + s.replace(/'/g, "'\\''") + "'";
-}
-function renderDuplicatesHtml(rep) {
-  const pairs = rep?.pairs ?? [];
-  const repeats = rep?.repeats ?? [];
-  if (pairs.length === 0 && repeats.length === 0) {
-    return '<div class="list-empty">No duplicate albums found.</div>';
-  }
-  let html = "";
-  if (pairs.length > 0) {
-    html += `<div class="search-group"><div class="search-group-header"><span class="search-group-label">Album pairs (${pairs.length})</span></div>`;
-    for (const p of pairs) {
-      const reasons = (p.reasons ?? []).map((r) => `<div class="list-item-sub">${escapeHtml(r)}</div>`).join("");
-      const merge = p.class === "duplicate" ? `<div class="list-item-sub">To merge, run in a terminal (the first is kept): <code>${escapeHtml("audiobox merge " + shellQuote(p.a.dir) + " " + shellQuote(p.b.dir))}</code></div>` : `<div class="list-item-sub">Probably two releases you want both of; merge will not join them.</div>`;
-      html += `<div class="list-item duplicate-pair"><div class="list-item-main"><div class="list-item-title">${escapeHtml(p.a.displayName)} and ${escapeHtml(p.b.displayName)}</div><div class="list-item-sub">${escapeHtml(p.class)}, score ${p.score}</div>` + reasons + merge + `</div></div>`;
-    }
-    html += "</div>";
-  }
-  if (repeats.length > 0) {
-    html += `<div class="search-group"><div class="search-group-header"><span class="search-group-label">Repeated inside one album (${repeats.length})</span></div>`;
-    for (const r of repeats) {
-      html += `<div class="list-item duplicate-repeat"><div class="list-item-main"><div class="list-item-title">${escapeHtml(r.album.displayName)}: ${escapeHtml(r.title)}</div>` + (r.files ?? []).map((f) => `<div class="list-item-sub">${escapeHtml(f)}</div>`).join("") + (r.reasons ?? []).map((x) => `<div class="list-item-sub">${escapeHtml(x)}</div>`).join("") + `</div></div>`;
-    }
-    html += "</div>";
-  }
-  return html;
-}
 function renderPodcastEpisodeRow(ep) {
   const id = escapeHtml(ep.ID);
   const sub = [
@@ -1384,6 +1822,34 @@ var STYLES = `
 }
 .screen-btn:hover { background: #555; }
 .screen-btn + .screen-btn { margin-left: 8px; }
+
+/* ---- curation view (audiobox/DS-0005): takes the whole page ---- */
+:host(.curating) { max-width: none; }
+:host(.curating) .browse-panel,
+:host(.curating) .now-playing,
+:host(.curating) .queue-panel,
+:host(.curating) .library-panel { display: none; }
+.curation[hidden] { display: none; }
+.curation { display: flex; flex-direction: column; min-height: 70vh; max-height: 100vh; background: #fff; }
+.curation-header { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid #ddd; }
+.curation-heading { font-weight: 600; }
+.curation-body { flex: 1 1 auto; overflow: auto; padding: 10px; }
+.curation-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-top: 1px solid #ccc; background: #f0f0f0; }
+.curation-title { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.curate-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
+.curate-title { font-weight: 600; }
+.curate-table-wrap { overflow-x: auto; margin: 8px 0; }
+.curate-table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.curate-table th, .curate-table td { border: 1px solid #ddd; padding: 4px 8px; vertical-align: top; text-align: left; }
+.curate-absent { color: #888; font-style: italic; }
+.curate-choices { display: flex; gap: 16px; flex-wrap: wrap; margin: 8px 0; }
+.curate-choice { cursor: pointer; }
+.curate-plan { margin: 8px 0; padding: 8px; border: 1px solid #ddd; border-radius: 4px; background: #fafafa; }
+.curate-warn { margin: 4px 0; padding: 4px 8px; background: #fff3cd; border: 1px solid #e0c36a; border-radius: 4px; }
+.curate-message { margin: 4px 0 8px; padding: 4px 8px; border-radius: 4px; }
+.curate-message.ok { background: #e6f4ea; color: #1e6b36; }
+.curate-message.error { background: #fdecea; color: #c0392b; }
+@media (max-width: 520px) { .curate-table th, .curate-table td { padding: 3px 4px; } }
 
 /* ---- browse panel ---- */
 .browse-panel { padding: 10px; border-bottom: 1px solid #ddd; }
@@ -1614,6 +2080,19 @@ var PLAYER_TEMPLATE = `
   <button class="shutdown-btn" title="Shut down the audiobox server">\u23FB Power Off</button>
 </div>
 
+<div class="curation" hidden>
+  <div class="curation-header">
+    <span class="curation-heading">Duplicates</span>
+    <button class="lib-btn curation-back-btn">Back to browsing</button>
+  </div>
+  <div class="curation-body"></div>
+  <div class="curation-bar">
+    <span class="curation-title">(No track loaded)</span>
+    <button class="ctrl-btn curation-play-btn" title="Play or pause">\u25B6</button>
+    <button class="ctrl-btn curation-next-btn" title="Next" disabled>\u23ED</button>
+  </div>
+</div>
+
 <div class="browse-panel">
   <div class="tabs">
     <button class="tab active" data-tab="albums">Albums</button>
@@ -1623,7 +2102,6 @@ var PLAYER_TEMPLATE = `
     <button class="tab" data-tab="folders">Folders</button>
     <button class="tab" data-tab="playlists">Playlists</button>
     <button class="tab" data-tab="podcasts">Podcasts</button>
-    <button class="tab" data-tab="duplicates">Duplicates</button>
   </div>
   <div class="search-bar">
     <input type="search" placeholder="Search, or album:Name / artist:Name / title:Name / /regex/"
@@ -1706,6 +2184,10 @@ var PLAYER_TEMPLATE = `
       <button class="lib-btn build-playlist-btn">Build Playlist\u2026</button>
       <span class="lib-status build-playlist-status"></span>
     </div>
+    <div class="library-row">
+      <button class="lib-btn duplicates-btn">Duplicates</button>
+      <span class="lib-status duplicates-status"></span>
+    </div>
   </div>
 </div>
 `;
@@ -1754,6 +2236,8 @@ var AudioInfoPlayer = class extends _Base {
   podcastDrilldownLabel = "";
   /** The open show's label in subscriptions.md; empty when it has no subscription. */
   podcastDrilldownSubLabel = "";
+  /** The open curation view's controller; undefined when the view is closed. */
+  curation;
   constructor() {
     super();
     const shadow = this.attachShadow({
@@ -1883,8 +2367,6 @@ var AudioInfoPlayer = class extends _Base {
         this._renderPlaylistList(lists);
       } else if (tab === "podcasts") {
         await this._loadPodcastsTab();
-      } else if (tab === "duplicates") {
-        this._setListContent(renderDuplicatesHtml(await this.api.listDuplicates()));
       } else {
         const items = tab === "artists" ? await this.api.listArtists(excl) : tab === "genres" ? await this.api.listGenres(excl) : await this.api.listTitles(excl);
         this._renderStringList(items, tab);
@@ -2520,11 +3002,13 @@ var AudioInfoPlayer = class extends _Base {
     const parts = (info.ContentURL ?? "").replace(/\\/g, "/").split("/");
     const folder = parts.length >= 2 ? parts[parts.length - 2] : "";
     this.qs(".context-info").textContent = folder ? `\u{1F4C1} ${folder}` : "";
+    this._syncCurationBar();
   }
   _refreshPlayState(playing) {
     this.qs(".play-pause-btn").textContent = playing ? "\u23F8" : "\u25B6";
     this.qs(".prev-btn").disabled = this.currentIndex <= 0;
     this.qs(".next-btn").disabled = this.currentIndex >= this.queue.length - 1;
+    this._syncCurationBar();
   }
   _updateQueuePanel() {
     const list = this.qs(".queue-list");
@@ -2844,6 +3328,7 @@ var AudioInfoPlayer = class extends _Base {
     });
     this.qs(".shuffle-btn").addEventListener("click", () => this._shuffleQueue());
     this.qs(".save-playlist-btn").addEventListener("click", () => this._saveQueueAsPlaylist());
+    this._bindCuration();
     this.qs(".scan-btn").addEventListener("click", () => this._startScan());
     this.qs(".sweep-btn").addEventListener("click", () => this._startSweep());
     this.qs(".podcast-sync-btn").addEventListener("click", () => this._startPodcastSync());
@@ -2972,6 +3457,55 @@ var AudioInfoPlayer = class extends _Base {
     });
   }
   // ---- library actions ----------------------------------------------------
+  // ---- curation view (audiobox/DS-0005) -------------------------------------
+  // A page of its own over the browse, now-playing, queue and library panels,
+  // which are hidden, not removed: the audio element is never touched, so what
+  // is playing keeps playing. The bar at its foot drives the same player.
+  _bindCuration() {
+    this.qs(".duplicates-btn").addEventListener("click", () => this._openCuration());
+    this.qs(".curation-back-btn").addEventListener("click", () => this._closeCuration());
+    this.qs(".curation-play-btn").addEventListener("click", () => this.qs(".play-pause-btn").click());
+    this.qs(".curation-next-btn").addEventListener("click", () => this.qs(".next-btn").click());
+    const body = this.qs(".curation-body");
+    body.addEventListener("click", (e) => {
+      const el = e.target.closest("[data-action]");
+      if (!el || el.type === "radio" || el.disabled) return;
+      this.curation?.act(el.dataset.action, {
+        ...el.dataset
+      });
+    });
+    body.addEventListener("change", (e) => {
+      const el = e.target;
+      if (el.type === "radio" && el.dataset.action) this.curation?.act(el.dataset.action, {
+        ...el.dataset
+      });
+    });
+  }
+  _openCuration() {
+    this.curation = new CurationController(this.api, (html) => this._renderCuration(html), () => this._closeCuration());
+    this.classList.add("curating");
+    this.qs(".curation").hidden = false;
+    this._syncCurationBar();
+    this.curation.open();
+  }
+  _closeCuration() {
+    this.curation = void 0;
+    this.classList.remove("curating");
+    this.qs(".curation").hidden = true;
+  }
+  /** _renderCuration redraws the view in place, keeping the scroll position. */
+  _renderCuration(html) {
+    const body = this.qs(".curation-body");
+    const top = body.scrollTop;
+    body.innerHTML = html;
+    body.scrollTop = top;
+  }
+  /** _syncCurationBar copies the player's title and play state to the bar. */
+  _syncCurationBar() {
+    this.qs(".curation-title").textContent = this.qs(".track-title").textContent;
+    this.qs(".curation-play-btn").textContent = this.qs(".play-pause-btn").textContent;
+    this.qs(".curation-next-btn").disabled = this.qs(".next-btn").disabled;
+  }
   _startScan() {
     const btn = this.qs(".scan-btn");
     const status = this.qs(".scan-status");
@@ -3379,7 +3913,6 @@ export {
   podcastCatchUpMax,
   podcastDurationText,
   podcastEpisodeToTrack,
-  renderDuplicatesHtml,
   renderJumpBar,
   renderPodcastBackBar,
   renderPodcastCatchUp,
@@ -3387,7 +3920,6 @@ export {
   scopedSearchQuery,
   searchResultNames,
   setStatusKind,
-  shellQuote,
   shuffleQueue,
   splitGenres
 };

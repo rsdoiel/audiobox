@@ -924,3 +924,67 @@ Deno.test("listDuplicates - null lists come back as empty lists", async () => {
     restoreFetch();
   }
 });
+
+// ---------------------------------------------------------------------------
+// Compare, merge and keep (audiobox/DS-0005)
+// ---------------------------------------------------------------------------
+
+function captureFetch(data: unknown, status = 200) {
+  const seen: { url: string; method: string; body: string; headers: Record<string, string> } = { url: "", method: "", body: "", headers: {} };
+  globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    seen.url = String(input);
+    seen.method = init?.method ?? "GET";
+    seen.body = String(init?.body ?? "");
+    seen.headers = (init?.headers ?? {}) as Record<string, string>;
+    return Promise.resolve(new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } }));
+  };
+  return seen;
+}
+
+Deno.test("compare - GETs /api/duplicates/compare with both albums encoded", async () => {
+  const seen = captureFetch({ kind: "albums", rows: [] });
+  try {
+    await new AudioInfoAPI().compare("Albums/Fond & Co", "Albums/Fondo");
+    assertEquals(seen.method, "GET");
+    assertEquals(seen.url.endsWith("/api/duplicates/compare?a=Albums%2FFond%20%26%20Co&b=Albums%2FFondo"), true, seen.url);
+  } finally {
+    restoreFetch();
+  }
+});
+
+for (
+  const [method, path] of [
+    ["planMerge", "/api/merge/plan"],
+    ["merge", "/api/merge"],
+    ["planKeep", "/api/merge/track/plan"],
+    ["keep", "/api/merge/track"],
+  ] as const
+) {
+  Deno.test(`${method} - POSTs {keep, drop} as JSON to ${path}`, async () => {
+    const seen = captureFetch({});
+    try {
+      await new AudioInfoAPI()[method]("K", "D");
+      assertEquals(seen.method, "POST");
+      assertEquals(seen.url.endsWith(path), true, seen.url);
+      assertEquals(JSON.parse(seen.body), { keep: "K", drop: "D" });
+      assertEquals(seen.headers["Content-Type"], "application/json");
+    } finally {
+      restoreFetch();
+    }
+  });
+
+  Deno.test(`${method} - a refusal rejects with the server's reason`, async () => {
+    captureFetch({ error: "this is a release pair" }, 400);
+    try {
+      let msg = "";
+      try {
+        await new AudioInfoAPI()[method]("K", "D");
+      } catch (e) {
+        msg = (e as Error).message;
+      }
+      assertEquals(msg, "this is a release pair");
+    } finally {
+      restoreFetch();
+    }
+  });
+}
