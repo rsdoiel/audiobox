@@ -1058,3 +1058,57 @@ Deno.test("PLAYER_TEMPLATE - the curation view is hidden at first and has a fixe
   assertEquals(view!.querySelector(".curation-body") !== null, true);
   assertEquals(view!.querySelector(".curation-back-btn") !== null, true);
 });
+
+// ---------------------------------------------------------------------------
+// Library panel groups (audiobox/PL-0003 phase 7): the buttons sit in columns
+// under small headings, each status on the line below its own button.
+// ---------------------------------------------------------------------------
+
+Deno.test("PLAYER_TEMPLATE - the Library buttons are grouped Collection, Podcasts, Playlists, Sharing, Curate", () => {
+  const doc = templateDoc();
+  const groups = Array.from(doc.querySelectorAll(".library-body .library-group")).map((g) => ({
+    title: g.querySelector(".library-group-title")?.textContent?.trim(),
+    buttons: Array.from(g.querySelectorAll("button.lib-btn")).map((b) => b.textContent?.trim()),
+  }));
+  assertEquals(groups, [
+    { title: "Collection", buttons: ["Scan", "Sweep"] },
+    { title: "Podcasts", buttons: ["Sync Podcasts", "Sweep Podcasts"] },
+    { title: "Playlists", buttons: ["Import Playlist (OPML)", "Build Playlist…"] },
+    { title: "Sharing", buttons: ["Share"] },
+    { title: "Curate", buttons: ["Duplicates"] },
+  ]);
+});
+
+Deno.test("PLAYER_TEMPLATE - every Library button keeps its class and has its own status after it in the same row", () => {
+  const doc = templateDoc();
+  const pairs: [string, string][] = [
+    ["scan-btn", "scan-status"],
+    ["sweep-btn", "sweep-status"],
+    ["podcast-sync-btn", "podcast-sync-status"],
+    ["podcast-sweep-btn", "podcast-sweep-status"],
+    ["import-opml-btn", "opml-import-status"],
+    ["build-playlist-btn", "build-playlist-status"],
+    ["share-btn", "share-status"],
+    ["duplicates-btn", "duplicates-status"],
+  ];
+  for (const [btn, status] of pairs) {
+    const b = doc.querySelector(`.library-body button.${btn}`);
+    assertEquals(b !== null, true, `no ${btn}`);
+    const row = b!.closest(".library-row")!;
+    assertEquals(row.querySelectorAll("button").length, 1, `${btn}'s row holds more than one button`);
+    assertEquals(row.querySelector(`.lib-status.${status}`) !== null, true, `${btn} has no ${status} in its row`);
+    // the status comes after the button in document order
+    const kids = Array.from(row.children).map((c) => c.className);
+    assertEquals(kids.findIndex((c) => c.includes(btn)) < kids.findIndex((c) => c.includes(status)), true);
+  }
+  assertEquals(doc.querySelectorAll(".library-body .library-row").length, pairs.length);
+  assertEquals(doc.querySelector(".library-body .opml-file-input") !== null, true);
+});
+
+Deno.test("STYLES - the Library groups sit side by side and wrap, and a status wraps inside its column", async () => {
+  const src = await Deno.readTextFile(new URL("./audiobox_player.ts", import.meta.url));
+  const css = src.slice(src.indexOf(".library-body {"), src.indexOf(".lib-btn {"));
+  assertEquals(/\.library-body\s*{[^}]*flex-wrap:\s*wrap/.test(css), true, css);
+  assertEquals(/\.library-row\s*{[^}]*flex-direction:\s*column/.test(css), true, css);
+  assertEquals(/\.library-group\s*{/.test(css), true, css);
+});

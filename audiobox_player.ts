@@ -1236,8 +1236,11 @@ const STYLES = `
   font-size: 11px; padding: 2px 6px; border: 1px solid #ccc;
   border-radius: 3px; background: #fff; cursor: pointer;
 }
-.library-body { display: flex; flex-direction: column; gap: 6px; }
-.library-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.library-body { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-start; }
+.library-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 0 1 150px; }
+.library-group-title { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: #666; }
+.library-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.library-row .lib-status { overflow-wrap: anywhere; }
 .lib-btn {
   padding: 4px 12px; border: 1px solid #ccc; border-radius: 4px;
   background: #fff; cursor: pointer; font-size: 12px;
@@ -1362,38 +1365,53 @@ export const PLAYER_TEMPLATE = `
     <button class="toggle-library-btn">Hide</button>
   </div>
   <div class="library-body">
-    <div class="library-row">
-      <button class="lib-btn scan-btn">Scan</button>
-      <span class="lib-status scan-status"></span>
+    <div class="library-group">
+      <div class="library-group-title">Collection</div>
+      <div class="library-row">
+        <button class="lib-btn scan-btn">Scan</button>
+        <span class="lib-status scan-status"></span>
+      </div>
+      <div class="library-row">
+        <button class="lib-btn sweep-btn">Sweep</button>
+        <span class="lib-status sweep-status"></span>
+      </div>
     </div>
-    <div class="library-row">
-      <button class="lib-btn sweep-btn">Sweep</button>
-      <span class="lib-status sweep-status"></span>
+    <div class="library-group">
+      <div class="library-group-title">Podcasts</div>
+      <div class="library-row">
+        <button class="lib-btn podcast-sync-btn">Sync Podcasts</button>
+        <span class="lib-status podcast-sync-status"></span>
+      </div>
+      <div class="library-row">
+        <button class="lib-btn podcast-sweep-btn">Sweep Podcasts</button>
+        <span class="lib-status podcast-sweep-status"></span>
+      </div>
     </div>
-    <div class="library-row">
-      <button class="lib-btn podcast-sync-btn">Sync Podcasts</button>
-      <span class="lib-status podcast-sync-status"></span>
+    <div class="library-group">
+      <div class="library-group-title">Playlists</div>
+      <div class="library-row">
+        <button class="lib-btn import-opml-btn">Import Playlist (OPML)</button>
+        <input type="file" class="opml-file-input" accept=".opml,.xml,text/x-opml+xml,application/xml" hidden />
+        <span class="lib-status opml-import-status"></span>
+      </div>
+      <div class="library-row">
+        <button class="lib-btn build-playlist-btn">Build Playlist…</button>
+        <span class="lib-status build-playlist-status"></span>
+      </div>
     </div>
-    <div class="library-row">
-      <button class="lib-btn podcast-sweep-btn">Sweep Podcasts</button>
-      <span class="lib-status podcast-sweep-status"></span>
+    <div class="library-group">
+      <div class="library-group-title">Sharing</div>
+      <div class="library-row">
+        <button class="lib-btn share-btn">Share</button>
+        <span class="lib-status share-status"></span>
+      </div>
     </div>
-    <div class="library-row">
-      <button class="lib-btn share-btn">Share</button>
-      <span class="lib-status share-status"></span>
-    </div>
-    <div class="library-row">
-      <button class="lib-btn import-opml-btn">Import Playlist (OPML)</button>
-      <input type="file" class="opml-file-input" accept=".opml,.xml,text/x-opml+xml,application/xml" hidden />
-      <span class="lib-status opml-import-status"></span>
-    </div>
-    <div class="library-row">
-      <button class="lib-btn build-playlist-btn">Build Playlist…</button>
-      <span class="lib-status build-playlist-status"></span>
-    </div>
-    <div class="library-row">
-      <button class="lib-btn duplicates-btn">Duplicates</button>
-      <span class="lib-status duplicates-status"></span>
+    <div class="library-group">
+      <div class="library-group-title">Curate</div>
+      <div class="library-row">
+        <button class="lib-btn duplicates-btn">Duplicates</button>
+        <span class="lib-status duplicates-status"></span>
+      </div>
     </div>
   </div>
 </div>
