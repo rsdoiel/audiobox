@@ -881,3 +881,58 @@ func TestAppendSubscriptionRejectsEmptyFields(t *testing.T) {
 		t.Errorf("expected no subscriptions written, got %+v", subs)
 	}
 }
+
+func TestIsPodcastAudio(t *testing.T) {
+	for _, c := range []struct {
+		contentType, url string
+		want             bool
+	}{
+		{"audio/mpeg", "https://x/ep", true},
+		{"AUDIO/MP4; charset=binary", "https://x/ep", true},
+		// Substack serves its mp3 files as a generic binary type.
+		{"binary/octet-stream", "https://api.substack.com/feed/podcast/1/abc.mp3", true},
+		{"application/octet-stream", "https://x/ep.m4a?token=1", true},
+		{"application/octet-stream", "https://x/ep.OGG", true},
+		// A generic type with nothing audio about the URL is not enough.
+		{"binary/octet-stream", "https://x/download", false},
+		{"application/octet-stream", "https://x/page.html", false},
+		// A page is never audio, whatever the URL says.
+		{"text/html", "https://x/ep.mp3", false},
+		{"text/plain", "https://x/ep.mp3", false},
+		{"", "https://x/ep.mp3", false},
+	} {
+		if got := isPodcastAudio(c.contentType, c.url); got != c.want {
+			t.Errorf("isPodcastAudio(%q, %q) = %v, want %v", c.contentType, c.url, got, c.want)
+		}
+	}
+}
+
+func TestDownloadPodcastEpisodeAcceptsGenericBinaryForAudioURL(t *testing.T) {
+	col, cleanup := setupTestCollection(t)
+	defer cleanup()
+
+	audioSrv, _ := newAudioTestServer(t, []byte("fake mp3 bytes"), "binary/octet-stream")
+	defer audioSrv.Close()
+	id := syncOneEpisode(t, col, "Test Show", audioSrv.URL+"/feed/podcast/1/abc.mp3")
+
+	ep, err := col.DownloadPodcastEpisodeWithClient(http.DefaultClient, id)
+	if err != nil {
+		t.Fatalf("a binary/octet-stream .mp3 should download: %v", err)
+	}
+	if ep.Status != PodcastStatusDownloaded || !strings.HasSuffix(ep.ContentURL, ".mp3") {
+		t.Errorf("episode = %+v, want downloaded with an .mp3 file", ep)
+	}
+}
+
+func TestDownloadPodcastEpisodeRejectsGenericBinaryForOtherURLs(t *testing.T) {
+	col, cleanup := setupTestCollection(t)
+	defer cleanup()
+
+	audioSrv, _ := newAudioTestServer(t, []byte("<html>"), "application/octet-stream")
+	defer audioSrv.Close()
+	id := syncOneEpisode(t, col, "Test Show", audioSrv.URL+"/download")
+
+	if _, err := col.DownloadPodcastEpisodeWithClient(http.DefaultClient, id); err == nil {
+		t.Fatal("a generic binary type for a URL with no audio extension must still be rejected")
+	}
+}

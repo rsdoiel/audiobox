@@ -916,6 +916,30 @@ var podcastContentTypeExt = map[string]string{
 // by content type first, falling back to the enclosure URL's own extension,
 // and finally to ".mp3" (the overwhelmingly common podcast format) when
 // neither gives an answer.
+// podcastAudioExts are the file extensions that vouch for a download served
+// under a generic binary content type.
+var podcastAudioExts = map[string]bool{
+	".mp3": true, ".m4a": true, ".aac": true, ".ogg": true, ".oga": true,
+	".opus": true, ".wav": true, ".flac": true, ".mp4": true,
+}
+
+// isPodcastAudio reports whether a download is audio: its content type says
+// so (audio/*), or it is a generic binary type (some hosts, Substack among
+// them, serve every file as binary/octet-stream) and the enclosure URL names
+// an audio file. A page or any other type is never audio, whatever the URL
+// says, which is what keeps an HTML error page from being saved as an episode.
+func isPodcastAudio(contentType, enclosureURL string) bool {
+	ct := strings.ToLower(strings.TrimSpace(strings.SplitN(contentType, ";", 2)[0]))
+	if strings.HasPrefix(ct, "audio/") {
+		return true
+	}
+	if ct != "binary/octet-stream" && ct != "application/octet-stream" {
+		return false
+	}
+	path := strings.SplitN(strings.SplitN(enclosureURL, "?", 2)[0], "#", 2)[0]
+	return podcastAudioExts[strings.ToLower(filepath.Ext(path))]
+}
+
 func extensionForContentType(contentType, enclosureURL string) string {
 	ct := strings.ToLower(strings.TrimSpace(strings.SplitN(contentType, ";", 2)[0]))
 	if ext, ok := podcastContentTypeExt[ct]; ok {
@@ -1029,7 +1053,7 @@ func (c *Collection) DownloadPodcastEpisodeWithClient(client *http.Client, id st
 		return PodcastEpisode{}, &FetchError{Err: fmt.Errorf("fetching %s: unexpected status %s", ep.EnclosureURL, resp.Status)}
 	}
 	contentType := resp.Header.Get("Content-Type")
-	if !strings.HasPrefix(strings.ToLower(contentType), "audio/") {
+	if !isPodcastAudio(contentType, ep.EnclosureURL) {
 		return PodcastEpisode{}, &FetchError{Err: fmt.Errorf("fetching %s: unexpected content type %q, expected audio/*", ep.EnclosureURL, contentType)}
 	}
 
