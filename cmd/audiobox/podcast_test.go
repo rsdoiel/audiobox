@@ -271,3 +271,112 @@ func TestPodcastSyncAutoDownloads(t *testing.T) {
 		t.Errorf("Episode One should have been auto-downloaded: migrate exit %d: %s", r.code, r.stderr)
 	}
 }
+
+// list shows each episode's date, size and duration so a person can decide
+// what to fetch.
+func TestPodcastListEpisodeDetails(t *testing.T) {
+	srv := podcastServer(t)
+	home := podcastHome(t)
+	runAudiobox(t, home, "podcast", "add", "Test Show", srv.URL+"/feed.xml")
+	runAudiobox(t, home, "podcast", "sync")
+
+	r := runAudiobox(t, home, "podcast", "list", "Test Show")
+	if r.code != 0 {
+		t.Fatalf("list: exit %d: %s", r.code, r.stderr)
+	}
+	for _, want := range []string{"2026-09-01", "2026-09-03", "10 B", "Episode One"} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("list output lacks %q:\n%s", want, r.stdout)
+		}
+	}
+	// Newest first.
+	if strings.Index(r.stdout, "Episode Three") > strings.Index(r.stdout, "Episode One") {
+		t.Errorf("episodes are not newest first:\n%s", r.stdout)
+	}
+
+	r = runAudiobox(t, home, "-fmt", "json", "podcast", "list", "Test Show")
+	var l struct {
+		Episodes []struct{ Length int64 } `json:"episodes"`
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &l); err != nil || len(l.Episodes) != 3 || l.Episodes[0].Length != 10 {
+		t.Errorf("json list: %v, %q", err, r.stdout)
+	}
+}
+
+type fetched struct {
+	Show       string `json:"show"`
+	Requested  int    `json:"requested"`
+	Downloaded int    `json:"downloaded"`
+	Failed     int    `json:"failed"`
+}
+
+func runFetch(t *testing.T, home string, args ...string) (fetched, runResult) {
+	t.Helper()
+	r := runAudiobox(t, home, append([]string{"-fmt", "json", "podcast"}, args...)...)
+	var f fetched
+	json.NewDecoder(strings.NewReader(r.stdout)).Decode(&f) // the error object may follow; ignore it
+	return f, r
+}
+
+func TestPodcastGetSinceAndRange(t *testing.T) {
+	srv := podcastServer(t)
+	home := podcastHome(t)
+	runAudiobox(t, home, "podcast", "add", "Test Show", srv.URL+"/feed.xml")
+	runAudiobox(t, home, "podcast", "sync")
+
+	// Sep 1 only: the good enclosure.
+	f, r := runFetch(t, home, "get-range", "Test Show", "2026-09-01", "2026-09-01")
+	if r.code != 0 || f.Requested != 1 || f.Downloaded != 1 || f.Failed != 0 {
+		t.Fatalf("get-range one day: exit %d, %+v (%s)", r.code, f, r.stderr)
+	}
+	// Again: already on disk, nothing fetched, still a success.
+	f, r = runFetch(t, home, "get-range", "Test Show", "2026-09-01", "2026-09-01")
+	if r.code != 0 || f.Requested != 1 || f.Downloaded != 0 {
+		t.Errorf("get-range again: exit %d, %+v", r.code, f)
+	}
+	// Everything since Sep 1: Sep 2 is a 404 and Sep 3 is not audio, so the
+	// batch finishes, reports both, and exits 69.
+	f, r = runFetch(t, home, "get-since", "Test Show", "2026-09-01")
+	if r.code != 69 || f.Requested != 3 || f.Downloaded != 0 || f.Failed != 2 {
+		t.Errorf("get-since with failures: exit %d, %+v (%s)", r.code, f, r.stderr)
+	}
+	if !strings.Contains(r.stderr, "404") {
+		t.Errorf("stderr should name the failure: %q", r.stderr)
+	}
+	// A range with nothing in it succeeds quietly.
+	f, r = runFetch(t, home, "get-since", "Test Show", "2030-01-01")
+	if r.code != 0 || f.Requested != 0 {
+		t.Errorf("empty range: exit %d, %+v", r.code, f)
+	}
+	r = runAudiobox(t, home, "podcast", "get-since", "Test Show", "2026-09-03")
+	if !strings.Contains(r.stdout, "0 of 1") && r.code != 69 {
+		t.Errorf("text output: exit %d, %q", r.code, r.stdout)
+	}
+}
+
+func TestPodcastGetSinceAndRangeExitStatus(t *testing.T) {
+	srv := podcastServer(t)
+	home := podcastHome(t)
+	runAudiobox(t, home, "podcast", "add", "Test Show", srv.URL+"/feed.xml")
+	runAudiobox(t, home, "podcast", "sync")
+
+	for name, c := range map[string]struct {
+		args []string
+		want int
+	}{
+		"since without a date":      {[]string{"podcast", "get-since", "Test Show"}, 2},
+		"since with a bad date":     {[]string{"podcast", "get-since", "Test Show", "yesterday"}, 2},
+		"since with a surplus arg":  {[]string{"podcast", "get-since", "Test Show", "2026-09-01", "2026-09-02"}, 2},
+		"range without an end":      {[]string{"podcast", "get-range", "Test Show", "2026-09-01"}, 2},
+		"range with a bad date":     {[]string{"podcast", "get-range", "Test Show", "2026-09-01", "2026-13-01"}, 2},
+		"range that ends first":     {[]string{"podcast", "get-range", "Test Show", "2026-09-05", "2026-09-01"}, 2},
+		"since for an unknown show": {[]string{"podcast", "get-since", "No Such Show", "2026-09-01"}, 1},
+		"range for an unknown show": {[]string{"podcast", "get-range", "No Such Show", "2026-09-01", "2026-09-02"}, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if r := runAudiobox(t, home, c.args...); r.code != c.want {
+				t.Errorf("exit %d, want %d (stderr %q)", r.code, c.want, r.stderr)
+			}
+		})
+	}
+}

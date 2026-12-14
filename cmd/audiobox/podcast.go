@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,7 +20,7 @@ import (
 )
 
 // podcastSubcommands is the closed vocabulary of `audiobox podcast`.
-const podcastSubcommands = "list, add, sync, get, mark, delete, migrate, sweep"
+const podcastSubcommands = "list, add, sync, get, get-since, get-range, mark, delete, migrate, sweep"
 
 // The command line states its own network limits, since the server's client
 // (http.DefaultClient) has none. A feed is small; an episode can be large.
@@ -44,6 +46,27 @@ type podcastSynced struct {
 	NewEpisodes  int           `json:"newEpisodes" yaml:"newEpisodes" xml:"newEpisodes"`
 	Downloaded   int           `json:"downloaded" yaml:"downloaded" xml:"downloaded"`
 	FeedErrors   []feedFailure `json:"feedErrors,omitempty" yaml:"feedErrors,omitempty" xml:"feedError"`
+}
+
+/** podcastFetched is what `podcast get-since` and `podcast get-range` report.
+ *
+ * Fields:
+ *   Show       (string)   — the show label.
+ *   Requested  (int)      — episodes in the date range.
+ *   Downloaded (int)      — episodes fetched by this run (the rest were already on disk).
+ *   Failed     (int)      — episodes whose fetch failed.
+ *   Errors     ([]string) — one message per failure.
+ *
+ * Example:
+ *   printResult(FormatJSON, podcastFetched{Show: "Radiolab", Requested: 4, Downloaded: 4}, "")
+ */
+type podcastFetched struct {
+	XMLName    xml.Name `json:"-" yaml:"-" xml:"fetched"`
+	Show       string   `json:"show" yaml:"show" xml:"show"`
+	Requested  int      `json:"requested" yaml:"requested" xml:"requested"`
+	Downloaded int      `json:"downloaded" yaml:"downloaded" xml:"downloaded"`
+	Failed     int      `json:"failed" yaml:"failed" xml:"failed"`
+	Errors     []string `json:"errors,omitempty" yaml:"errors,omitempty" xml:"error"`
 }
 
 /** feedFailure is one feed that could not be synced.
@@ -107,6 +130,27 @@ func checkPodcastArgs(args []string) error {
 		return exactArgs("podcast "+sub, rest, 0, 0, "no arguments")
 	case "get", "delete":
 		return exactArgs("podcast "+sub, rest, 1, 1, "an episode ID")
+	case "get-since":
+		if err := exactArgs("podcast get-since", rest, 2, 2, "a SHOW and a DATE"); err != nil {
+			return err
+		}
+		_, err := audiobox.ParsePodcastDate(rest[1], false)
+		return dateUsage(err)
+	case "get-range":
+		if err := exactArgs("podcast get-range", rest, 3, 3, "a SHOW, a FROM date and a TO date"); err != nil {
+			return err
+		}
+		from, err := audiobox.ParsePodcastDate(rest[1], false)
+		if err != nil {
+			return dateUsage(err)
+		}
+		to, err := audiobox.ParsePodcastDate(rest[2], true)
+		if err != nil {
+			return dateUsage(err)
+		}
+		if to.Before(from) {
+			return usagef("podcast get-range: TO (%s) is before FROM (%s)", rest[2], rest[1])
+		}
 	case "mark":
 		if err := exactArgs("podcast mark", rest, 2, 2, "an episode ID and listened, unlistened, keep or unkeep"); err != nil {
 			return err
@@ -122,6 +166,14 @@ func checkPodcastArgs(args []string) error {
 		return usagef("unknown podcast subcommand %q: use %s", args[0], podcastSubcommands)
 	}
 	return nil
+}
+
+// dateUsage turns a date that did not parse into a usage error (exit 2).
+func dateUsage(err error) error {
+	if err == nil {
+		return nil
+	}
+	return usagef("podcast: %v", err)
 }
 
 // handlePodcast runs one podcast subcommand; checkPodcastArgs has already
@@ -150,6 +202,13 @@ func handlePodcast(col *audiobox.Collection, args []string, format OutputFormat)
 		}
 		printResult(format, ep, fmt.Sprintf("Downloaded %s  %s", ep.ID, ep.Title))
 		return nil
+	case "get-since":
+		from, _ := audiobox.ParsePodcastDate(rest[1], false) // checkPodcastArgs has accepted it
+		return podcastFetch(col, rest[0], from, time.Time{}, format)
+	case "get-range":
+		from, _ := audiobox.ParsePodcastDate(rest[1], false)
+		to, _ := audiobox.ParsePodcastDate(rest[2], true)
+		return podcastFetch(col, rest[0], from, to, format)
 	case "mark":
 		return podcastMark(col, rest[0], strings.ToLower(rest[1]), format)
 	case "delete":
@@ -228,10 +287,85 @@ func podcastListEpisodes(col *audiobox.Collection, show string, format OutputFor
 			if e.Keep {
 				flags += " keep"
 			}
-			fmt.Printf("%s  %s%s  %s\n", e.ID, e.Status, flags, e.Title)
+			fmt.Printf("%s  %s%s  %s  %s  %s  %s\n", e.ID, e.Status, flags,
+				audiobox.FormatPodcastDate(e.Published, time.Local), formatSize(e.Length), episodeDuration(e), e.Title)
 		}
 	})
 	return nil
+}
+
+// podcastFetch downloads a show's episodes published from from to to (zero to
+// for no end) and reports the counts. Like sync it finishes the whole batch
+// and then exits with the class of the failures.
+func podcastFetch(col *audiobox.Collection, show string, from, to time.Time, format OutputFormat) error {
+	client := &http.Client{Timeout: podcastDownloadTimeout}
+	res, err := col.DownloadPodcastEpisodesBetweenWithClient(client, show, from, to, nil)
+	if errors.Is(err, sql.ErrNoRows) {
+		return negativef("no podcast show %q", show)
+	}
+	if err != nil {
+		return fmt.Errorf("podcast download: %w", err)
+	}
+	printResult(format, podcastFetched{Show: show, Requested: res.Requested, Downloaded: res.Downloaded, Failed: res.Failed, Errors: res.Errors},
+		fmt.Sprintf("Downloaded %d of %d episode(s) of %s; %d failed.", res.Downloaded, res.Requested, show, res.Failed))
+	if res.Failed == 0 {
+		return nil
+	}
+	for _, msg := range res.Errors {
+		fmt.Fprintf(os.Stderr, "%s: %s\n", toolName, msg)
+	}
+	return classErrorf(classUnavailable, "%d of %d episode(s) failed", res.Failed, res.Requested)
+}
+
+// formatSize writes a byte count for a listing: "11.2 MB", "10 B", or "?"
+// when the feed declared none.
+func formatSize(n int64) string {
+	switch {
+	case n <= 0:
+		return "?"
+	case n < 1000:
+		return fmt.Sprintf("%d B", n)
+	case n < 1000*1000:
+		return fmt.Sprintf("%.1f kB", float64(n)/1e3)
+	case n < 1000*1000*1000:
+		return fmt.Sprintf("%.1f MB", float64(n)/1e6)
+	default:
+		return fmt.Sprintf("%.1f GB", float64(n)/1e9)
+	}
+}
+
+var isoDuration = regexp.MustCompile(`^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$`)
+
+// episodeDuration writes an episode's length as H:MM:SS or M:SS, from the
+// feed's duration when it has one; otherwise a guess from the size, marked
+// with "~"; otherwise "?".
+func episodeDuration(e audiobox.PodcastEpisode) string {
+	var total time.Duration
+	estimated := false
+	if m := isoDuration.FindStringSubmatch(e.Duration); m != nil {
+		part := func(s string) time.Duration {
+			n, _ := strconv.Atoi(s)
+			return time.Duration(n)
+		}
+		total = part(m[1])*time.Hour + part(m[2])*time.Minute + part(m[3])*time.Second
+	}
+	if total == 0 {
+		total = audiobox.EstimatedPodcastDuration(e.Length)
+		estimated = total > 0
+	}
+	if total == 0 {
+		return "?"
+	}
+	secs := int(total / time.Second)
+	h, m, sec := secs/3600, secs%3600/60, secs%60
+	text := fmt.Sprintf("%d:%02d", m, sec)
+	if h > 0 {
+		text = fmt.Sprintf("%d:%02d:%02d", h, m, sec)
+	}
+	if estimated {
+		return "~" + text
+	}
+	return text
 }
 
 // printList prints a keyed list: text through the callback, and the items

@@ -1674,8 +1674,10 @@ sync that is its newest episodes; afterwards only episodes published since the
 previous sync, so an old episode the sweep removed is not fetched again.
 A failed download leaves the episode ` + "`new`" + ` and is reported in ` + "`feed_errors`" + `.
 To catch up on a back catalog, POST ` + "`/api/podcasts/shows/{label}/download`" + ` with
-` + "`{\"count\": N}`" + `: it makes sure the newest N episodes of the show are on disk,
-fetching only those that are not, and runs asynchronously. Its status
+` + "`{\"count\": N}`" + ` or ` + "`{\"since\": D, \"until\": D}`" + ` (until optional; D is YYYY-MM-DD, a whole
+day in UTC, or an RFC 3339 timestamp): it makes sure the newest N episodes, or
+those published in the range, are on disk, fetching only those that are not,
+and runs asynchronously. A range over 500 episodes is refused. Its status
 (` + "`/api/podcasts/download/status`" + `) has ` + "`done`" + ` and ` + "`total`" + ` while running and
 ` + "`requested`" + `, ` + "`downloaded`" + `, ` + "`failed`" + ` and ` + "`errors`" + ` when completed.
 Completed sync status includes ` + "`feeds_checked`" + `, ` + "`new_episodes`" + `, ` + "`downloaded`" + `, and (when any feed

@@ -1134,6 +1134,21 @@ function formatPodcastDate(iso, timeZone) {
   const local = ymd(timeZone);
   return local === utc ? utc : `${utc} (${local} local)`;
 }
+function formatPodcastSize(n) {
+  if (!(n > 0)) return "?";
+  if (n < 1e3) return `${n} B`;
+  if (n < 1e6) return `${(n / 1e3).toFixed(1)} kB`;
+  if (n < 1e9) return `${(n / 1e6).toFixed(1)} MB`;
+  return `${(n / 1e9).toFixed(1)} GB`;
+}
+function podcastDurationText(ep) {
+  const d = formatDuration(ep.Duration);
+  if (d) return d;
+  const t = Math.floor((ep.Length ?? 0) / 8e3);
+  if (t <= 0) return "";
+  const iso = `PT${Math.floor(t / 3600)}H${Math.floor(t % 3600 / 60)}M${t % 60}S`;
+  return "~" + formatDuration(iso);
+}
 function catchUpLabel(published, k, timeZone) {
   return `Newest ${k} \xB7 back to ${formatPodcastDate(published[k - 1] ?? "", timeZone)}`;
 }
@@ -2023,8 +2038,9 @@ var AudioInfoPlayer = class extends _Base {
   }
   _renderPodcastEpisodeRow(ep) {
     const sub = [
-      formatDuration(ep.Duration),
-      formatPodcastDate(ep.Published)
+      podcastDurationText(ep),
+      formatPodcastDate(ep.Published),
+      formatPodcastSize(ep.Length)
     ].filter(Boolean).join(" \xB7 ");
     const buttons = [];
     if (ep.Status === "new") {
@@ -3138,6 +3154,7 @@ export {
   formatArtists,
   formatDuration,
   formatPodcastDate,
+  formatPodcastSize,
   isFieldScopedQuery,
   jumpAttrs,
   jumpLetter,
@@ -3146,6 +3163,7 @@ export {
   literalJumpLetter,
   parseDurationSecs,
   podcastCatchUpMax,
+  podcastDurationText,
   podcastEpisodeToTrack,
   renderJumpBar,
   renderPodcastCatchUp,

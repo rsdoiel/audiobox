@@ -620,6 +620,47 @@ export function formatPodcastDate(iso: string, timeZone?: string): string {
   return local === utc ? utc : `${utc} (${local} local)`;
 }
 
+/** formatPodcastSize writes an episode's size for a list row.
+ *
+ * Parameters:
+ *   n (number) — bytes, as PodcastEpisode.Length
+ *
+ * Returns:
+ *   string — "10 B", "12.3 kB", "12.3 MB", "2.5 GB", or "?" when n is 0
+ *
+ * Example:
+ *   formatPodcastSize(12_277_418); // "12.3 MB"
+ */
+export function formatPodcastSize(n: number): string {
+  if (!(n > 0)) return "?";
+  if (n < 1e3) return `${n} B`;
+  if (n < 1e6) return `${(n / 1e3).toFixed(1)} kB`;
+  if (n < 1e9) return `${(n / 1e6).toFixed(1)} MB`;
+  return `${(n / 1e9).toFixed(1)} GB`;
+}
+
+/** podcastDurationText writes an episode's length: the feed's duration when
+ * it has one, otherwise a guess from the size (at 64 kbit/s, typical of
+ * spoken word) marked with "~", otherwise "".
+ *
+ * Parameters:
+ *   ep (PodcastEpisode) — the episode
+ *
+ * Returns:
+ *   string — "23:17", "~25:00", or ""
+ *
+ * Example:
+ *   podcastDurationText(ep);
+ */
+export function podcastDurationText(ep: PodcastEpisode): string {
+  const d = formatDuration(ep.Duration);
+  if (d) return d;
+  const t = Math.floor((ep.Length ?? 0) / 8000);
+  if (t <= 0) return "";
+  const iso = `PT${Math.floor(t / 3600)}H${Math.floor(t % 3600 / 60)}M${t % 60}S`;
+  return "~" + formatDuration(iso);
+}
+
 /** catchUpLabel words what the catch-up slider is set to: the number of
  * newest episodes and the date of the oldest one that reaches.
  *
@@ -1837,8 +1878,9 @@ export class AudioInfoPlayer extends _Base {
 
   private _renderPodcastEpisodeRow(ep: PodcastEpisode): string {
     const sub = [
-      formatDuration(ep.Duration),
+      podcastDurationText(ep),
       formatPodcastDate(ep.Published),
+      formatPodcastSize(ep.Length),
     ].filter(Boolean).join(" · ");
 
     const buttons: string[] = [];

@@ -131,6 +131,8 @@ export interface PodcastEpisode {
   Title: string;
   Published: string;
   EnclosureURL: string;
+  /** The feed's declared size of the audio in bytes; 0 if it gave none. */
+  Length: number;
   ContentURL: string;
   Duration: string;
   Status: "new" | "downloaded" | "listened";

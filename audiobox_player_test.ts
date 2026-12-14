@@ -20,6 +20,8 @@ import {
   PLAYER_TEMPLATE,
   catchUpLabel,
   formatPodcastDate,
+  formatPodcastSize,
+  podcastDurationText,
   podcastCatchUpMax,
   podcastEpisodeToTrack,
   renderJumpBar,
@@ -576,6 +578,7 @@ function sampleEpisode(
     Title: "Episode One",
     Published: "2026-09-01T12:00:00Z",
     EnclosureURL: "https://example.com/ep1.mp3",
+    Length: 0,
     ContentURL: "Podcasts/Marketplace/episode-one.mp3",
     Duration: "PT30M",
     Status: "downloaded",
@@ -816,4 +819,19 @@ Deno.test("formatPodcastDate - adds the local date in parentheses when it differ
 Deno.test("formatPodcastDate - empty or unparseable gives an empty string", () => {
   assertEquals(formatPodcastDate("", "UTC"), "");
   assertEquals(formatPodcastDate("not a date", "UTC"), "");
+});
+
+Deno.test("formatPodcastSize - bytes, kB, MB, GB, and ? when the feed gave none", () => {
+  assertEquals(formatPodcastSize(0), "?");
+  assertEquals(formatPodcastSize(10), "10 B");
+  assertEquals(formatPodcastSize(12_345), "12.3 kB");
+  assertEquals(formatPodcastSize(12_277_418), "12.3 MB");
+  assertEquals(formatPodcastSize(2_500_000_000), "2.5 GB");
+});
+
+Deno.test("podcastDurationText - the feed's duration, else a ~ guess from the size, else empty", () => {
+  assertEquals(podcastDurationText(sampleEpisode({ Duration: "PT23M17S" })), "23:17");
+  // 12,000,000 bytes at 64 kbit/s is 25 minutes.
+  assertEquals(podcastDurationText(sampleEpisode({ Duration: "", Length: 12_000_000 })), "~25:00");
+  assertEquals(podcastDurationText(sampleEpisode({ Duration: "", Length: 0 })), "");
 });
