@@ -30,6 +30,10 @@ func podcastServer(t *testing.T) *httptest.Server {
 <item><title>Episode Three</title><guid>ep-3</guid><pubDate>Wed, 03 Sep 2026 12:00:00 GMT</pubDate>
 <enclosure url="%[1]s/text.mp3" length="10" type="audio/mpeg"/></item>
 </channel></rss>`, srv.URL)
+		case "/stories.xml":
+			w.Header().Set("Content-Type", "application/rss+xml")
+			fmt.Fprint(w, `<?xml version="1.0"?><rss version="2.0"><channel><title>Stories</title>
+<item><title>A story</title><guid>s1</guid></item><item><title>Another</title><guid>s2</guid></item></channel></rss>`)
 		case "/ep1.mp3":
 			w.Header().Set("Content-Type", "audio/mpeg")
 			w.Write([]byte("not really mp3 but audio/ is what is checked"))
@@ -436,5 +440,20 @@ func TestGeneralHelpListsEveryPodcastSubcommand(t *testing.T) {
 		if !strings.Contains(line, sub) {
 			t.Errorf("general help line %q does not name %q", strings.TrimSpace(line), sub)
 		}
+	}
+}
+
+func TestPodcastSyncSaysWhenAFeedHasNoAudio(t *testing.T) {
+	srv := podcastServer(t)
+	home := podcastHomeAutoDownload(t)
+	runAudiobox(t, home, "podcast", "add", "Topics", srv.URL+"/stories.xml")
+
+	r := runAudiobox(t, home, "podcast", "sync")
+	if r.code != 69 || !strings.Contains(r.stderr, "no audio in this feed") || strings.Contains(r.stderr, "download") {
+		t.Errorf("sync: exit %d, want 69 with a no-audio report and no download failure: %q", r.code, r.stderr)
+	}
+	r = runAudiobox(t, home, "podcast", "list")
+	if !strings.Contains(r.stdout, "Topics (0 episodes)") || !strings.Contains(r.stdout, "no audio in this feed") {
+		t.Errorf("list: %q", r.stdout)
 	}
 }

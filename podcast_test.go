@@ -1069,3 +1069,112 @@ func TestRemoveSubscriptionDropsAnEmptySyncedShowButKeepsEpisodes(t *testing.T) 
 		t.Errorf("a removed subscription must not sync: %+v, %v", res, err)
 	}
 }
+
+// storiesFeed serves a feed (with an ETag, as NPR does) whose items have, or
+// have not, an enclosure. withAudio is how many of its three items carry one.
+func storiesFeed(t *testing.T, withAudio int) *httptest.Server {
+	t.Helper()
+	const etag = `"stories-v1"`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("If-None-Match") == etag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("ETag", etag)
+		w.Header().Set("Content-Type", "application/rss+xml")
+		var items strings.Builder
+		for i := 1; i <= 3; i++ {
+			enc := ""
+			if i <= withAudio {
+				enc = fmt.Sprintf(`<enclosure url="http://127.0.0.1:1/ep%d.mp3" length="10" type="audio/mpeg"/>`, i)
+			}
+			fmt.Fprintf(&items, `<item><title>Story %d</title><guid>story-%d</guid><pubDate>Mon, 0%d Sep 2026 12:00:00 GMT</pubDate>%s</item>`, i, i, i, enc)
+		}
+		fmt.Fprintf(w, `<?xml version="1.0"?><rss version="2.0"><channel><title>Stories</title>%s</channel></rss>`, items.String())
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func subscribeFeedAs(t *testing.T, col *Collection, label, url string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(col.SubscriptionsPath()), 0755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(col.SubscriptionsPath(), []byte(fmt.Sprintf("- [%s](%s)\n", label, url)), 0644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+}
+
+func TestSyncSkipsFeedItemsWithoutAnEnclosure(t *testing.T) {
+	col, cleanup := setupTestCollection(t)
+	defer cleanup()
+	srv := storiesFeed(t, 1) // one item with audio, two without
+	subscribeFeedAs(t, col, "Mixed", srv.URL)
+
+	res, err := col.SyncPodcasts()
+	if err != nil {
+		t.Fatalf("SyncPodcasts: %v", err)
+	}
+	if res.NewEpisodes != 1 || len(res.Errors) != 0 {
+		t.Errorf("only the item with audio is an episode, and a mixed feed is not an error: %+v", res)
+	}
+	eps, _ := col.ListPodcastEpisodesByShow("Mixed")
+	if len(eps) != 1 || eps[0].EnclosureURL == "" {
+		t.Errorf("want one episode with an enclosure, got %+v", eps)
+	}
+}
+
+func TestSyncReportsAFeedWithNoAudioAtAllOnce(t *testing.T) {
+	col, cleanup := setupTestCollection(t)
+	defer cleanup()
+	col.cfg.PodcastAutoDownload = 3 // as a user has it: the stories must not become failed downloads
+	srv := storiesFeed(t, 0)
+	subscribeFeedAs(t, col, "Topics", srv.URL)
+
+	for round := 1; round <= 2; round++ { // the second sync must say it again, not hide it behind a 304
+		res, err := col.SyncPodcasts()
+		if err != nil {
+			t.Fatalf("SyncPodcasts: %v", err)
+		}
+		msg := res.Errors[srv.URL]
+		if !strings.Contains(msg, "no audio in this feed") {
+			t.Errorf("round %d: want a no-audio report, got errors %v", round, res.Errors)
+		}
+		if strings.Contains(msg, "download") || res.NewEpisodes != 0 || res.Downloaded != 0 {
+			t.Errorf("round %d: not a download failure and nothing cataloged: %+v", round, res)
+		}
+		shows, _ := col.ListPodcastShows()
+		if len(shows) != 1 || !strings.Contains(shows[0].LastError, "no audio in this feed") || shows[0].EpisodeCount != 0 {
+			t.Errorf("round %d: the show should carry the report: %+v", round, shows)
+		}
+	}
+}
+
+func TestSyncClearsTheNoAudioReportWhenTheFeedGainsAudio(t *testing.T) {
+	col, cleanup := setupTestCollection(t)
+	defer cleanup()
+	withAudio := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/rss+xml")
+		enc := ""
+		if withAudio > 0 {
+			enc = `<enclosure url="http://127.0.0.1:1/a.mp3" length="10" type="audio/mpeg"/>`
+		}
+		fmt.Fprintf(w, `<?xml version="1.0"?><rss version="2.0"><channel><title>S</title><item><title>One</title><guid>g1</guid>%s</item></channel></rss>`, enc)
+	}))
+	defer srv.Close()
+	subscribeFeedAs(t, col, "Later", srv.URL)
+
+	if res, _ := col.SyncPodcasts(); !strings.Contains(res.Errors[srv.URL], "no audio") {
+		t.Fatalf("first sync should report no audio: %v", res.Errors)
+	}
+	withAudio = 1
+	res, _ := col.SyncPodcasts()
+	if len(res.Errors) != 0 || res.NewEpisodes != 1 {
+		t.Errorf("once the feed has audio the report goes: %+v", res)
+	}
+	if shows, _ := col.ListPodcastShows(); shows[0].LastError != "" {
+		t.Errorf("last error should be cleared: %+v", shows[0])
+	}
+}

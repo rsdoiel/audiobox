@@ -471,7 +471,10 @@ DESCRIPTION
             another number; a negative one turns it off), and prints the
             counts. A feed that cannot be fetched or read, or an episode that
             cannot be downloaded, is reported on standard error; sync still
-            does the rest and then exits 69. To fetch more of a show's back
+            does the rest and then exits 69. A feed whose items have no audio
+            at all (a news or topics feed, not a podcast) is reported once as
+            "no audio in this feed" and also exits 69; an item with no audio
+            in a feed that has some is skipped. To fetch more of a show's back
             catalog use get-since or get-range, or the Podcasts tab in the
             web player, which has a slider and a Download now button.
   get       downloads one episode's audio. Waits up to 30 minutes.

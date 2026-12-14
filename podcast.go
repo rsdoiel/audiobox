@@ -514,8 +514,14 @@ func (c *Collection) syncFeed(client *http.Client, sub Subscription) (int, []Pod
 	}
 
 	count := 0
+	withAudio, withoutAudio := 0, 0
 	var fresh []PodcastEpisode
 	for _, item := range parsed.Items {
+		if itemEnclosureURL(item) == "" {
+			withoutAudio++
+		} else {
+			withAudio++
+		}
 		id, inserted, err := c.insertEpisode(sub.FeedURL, sub.Label, item)
 		if err != nil {
 			return count, nil, err
@@ -533,7 +539,27 @@ func (c *Collection) syncFeed(client *http.Client, sub Subscription) (int, []Pod
 		}
 	}
 	sort.SliceStable(fresh, func(i, j int) bool { return fresh[i].Published > fresh[j].Published })
+	if withAudio == 0 && withoutAudio > 0 {
+		// A feed of stories, not a podcast (NPR's topic feeds are one). Say so,
+		// once, as the feed's own error rather than as failed downloads. The
+		// validators are left out so the next sync reads the feed again and
+		// says it again, instead of a 304 quietly clearing the report.
+		msg := fmt.Sprintf("no audio in this feed: %d item(s), none with an enclosure", withoutAudio)
+		if err := c.upsertFeed(sub.FeedURL, sub.Label, "", "", msg); err != nil {
+			return count, nil, err
+		}
+		return count, nil, fmt.Errorf("%s: %s", sub.FeedURL, msg)
+	}
 	return count, fresh, nil
+}
+
+// itemEnclosureURL is the address of an item's audio: its first enclosure's
+// URL, or "" for an item that has none (a story, not an episode).
+func itemEnclosureURL(item *gofeed.Item) string {
+	if len(item.Enclosures) == 0 {
+		return ""
+	}
+	return strings.TrimSpace(item.Enclosures[0].URL)
 }
 
 // feedHasEpisodesWithoutLength reports whether any episode of the feed was
@@ -717,9 +743,12 @@ func (c *Collection) insertEpisode(feedURL, showLabel string, item *gofeed.Item)
 		return "", false, nil
 	}
 
-	var enclosureURL string
-	if len(item.Enclosures) > 0 {
-		enclosureURL = item.Enclosures[0].URL
+	// An item with no audio is not an episode: nothing to play, and it would
+	// sit as "new" forever and fail every download. syncFeed reports a feed
+	// made only of such items.
+	enclosureURL := itemEnclosureURL(item)
+	if enclosureURL == "" {
+		return "", false, nil
 	}
 	length := enclosureLength(item)
 	var published string
