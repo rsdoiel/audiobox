@@ -620,6 +620,67 @@ export function formatPodcastDate(iso: string, timeZone?: string): string {
   return local === utc ? utc : `${utc} (${local} local)`;
 }
 
+/** PodcastRow is one entry in the Podcasts tab: a subscription joined with
+ * what a sync has stored for it. */
+export interface PodcastRow {
+  /** The label episodes are stored under, which opens the show's episode view. */
+  label: string;
+  feedURL: string;
+  episodeCount: number;
+  lastSyncedAt: string;
+  lastError: string;
+  /** False for a subscription no sync has reached yet. */
+  synced: boolean;
+}
+
+/** mergePodcastShows joins subscriptions (what the person subscribed to) with
+ * show summaries (what syncing has found) by feed URL, so the Podcasts tab can
+ * list one row per podcast. Subscriptions come first, in file order, then any
+ * stored show with no subscription (a manually ingested one).
+ *
+ * Parameters:
+ *   subs  (Subscription[])        — from listPodcastSubscriptions
+ *   shows (PodcastShowSummary[])  — from listPodcastShows
+ *
+ * Returns:
+ *   PodcastRow[] — one row per distinct feed
+ *
+ * Example:
+ *   const rows = mergePodcastShows(subs, shows);
+ */
+export function mergePodcastShows(
+  subs: Subscription[],
+  shows: PodcastShowSummary[],
+): PodcastRow[] {
+  const byFeed = new Map(shows.map((s) => [s.feedURL, s]));
+  const used = new Set<string>();
+  const rows: PodcastRow[] = [];
+  for (const sub of subs) {
+    const show = byFeed.get(sub.FeedURL);
+    used.add(sub.FeedURL);
+    rows.push({
+      label: show?.label ?? sub.Label,
+      feedURL: sub.FeedURL,
+      episodeCount: show?.episodeCount ?? 0,
+      lastSyncedAt: show?.lastSyncedAt ?? "",
+      lastError: show?.lastError ?? "",
+      synced: show !== undefined,
+    });
+  }
+  for (const show of shows) {
+    if (used.has(show.feedURL)) continue;
+    rows.push({
+      label: show.label,
+      feedURL: show.feedURL,
+      episodeCount: show.episodeCount,
+      lastSyncedAt: show.lastSyncedAt ?? "",
+      lastError: show.lastError ?? "",
+      synced: true,
+    });
+  }
+  return rows;
+}
+
 /** formatPodcastSize writes an episode's size for a list row.
  *
  * Parameters:
@@ -981,6 +1042,9 @@ const STYLES = `
   border-radius: 4px; font-size: 12px;
 }
 .podcast-subscribe-status { display: block; padding: 0 10px 8px; }
+.podcast-row { cursor: pointer; }
+.podcast-row:hover { background: #f0f6ff; }
+.podcast-row-open { padding: 0 10px; font-size: 20px; color: #4a90d9; }
 .podcast-catchup { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; }
 .podcast-catchup-label { font-size: 13px; }
 .podcast-catchup-slider { width: 160px; }
@@ -1765,14 +1829,13 @@ export class AudioInfoPlayer extends _Base {
         this.api.listPodcastSubscriptions(),
         this.api.listPodcastShows(),
       ]);
+      const rows = mergePodcastShows(subs, shows);
       this._setListContent(
-        `<div class="search-group">${
-          this._renderPodcastSubscriptions(subs)
-        }</div>` +
-          `<div class="search-group">` +
-          `<div class="search-group-header"><span class="search-group-label">Shows (${shows.length})</span></div>` +
-          this._renderPodcastShows(shows) +
-          `</div>`,
+        `<div class="search-group">` +
+          `<div class="search-group-header"><span class="search-group-label">Podcasts (${rows.length})</span></div>` +
+          this._renderPodcastRows(rows) +
+          `</div>` +
+          `<div class="search-group">${this._renderPodcastSubscribeForm()}</div>`,
       );
     } catch (e) {
       this._setListContent(
@@ -1781,18 +1844,9 @@ export class AudioInfoPlayer extends _Base {
     }
   }
 
-  private _renderPodcastSubscriptions(subs: Subscription[]): string {
-    const rows = subs.map((s) =>
-      `<div class="list-item">` +
-      `<div class="list-item-main">` +
-      `<div class="list-item-title">${this._escHtml(s.Label)}</div>` +
-      `<div class="list-item-sub">${this._escHtml(s.FeedURL)}</div>` +
-      `</div></div>`
-    ).join("");
+  private _renderPodcastSubscribeForm(): string {
     return (
-      `<div class="search-group-header"><span class="search-group-label">Subscriptions (${subs.length})</span></div>` +
-      (rows ||
-        '<div class="list-empty">No subscriptions yet — add one below.</div>') +
+      `<div class="search-group-header"><span class="search-group-label">Subscribe</span></div>` +
       `<div class="podcast-subscribe-row">` +
       `<input type="text" class="podcast-subscribe-label" placeholder="Show label" />` +
       `<input type="url" class="podcast-subscribe-url" placeholder="Feed URL" />` +
@@ -1802,21 +1856,31 @@ export class AudioInfoPlayer extends _Base {
     );
   }
 
-  private _renderPodcastShows(shows: PodcastShowSummary[]): string {
-    if (shows.length === 0) {
-      return '<div class="list-empty">No synced shows yet — add a subscription above, then Sync Podcasts (Library panel).</div>';
+  /** _renderPodcastRows draws one clickable row per podcast; clicking opens
+   * its episodes (the data-podcast-show click handler).
+   */
+  private _renderPodcastRows(rows: PodcastRow[]): string {
+    if (rows.length === 0) {
+      return '<div class="list-empty">No podcasts yet — add a subscription below, then Sync Podcasts (Library panel).</div>';
     }
-    return shows.map((s) =>
-      `<div class="list-item" data-podcast-show="${this._escAttr(s.label)}">` +
-      `<div class="list-item-main">` +
-      `<div class="list-item-title">${this._escHtml(s.label)}</div>` +
-      `<div class="list-item-sub">${s.episodeCount} episode${
-        s.episodeCount !== 1 ? "s" : ""
-      }` +
-      (s.lastError ? ` · error: ${this._escHtml(s.lastError)}` : "") +
-      `</div></div>` +
-      `</div>`
-    ).join("");
+    return rows.map((r) => {
+      const detail = r.synced
+        ? `${r.episodeCount} episode${r.episodeCount !== 1 ? "s" : ""}` +
+          (r.lastSyncedAt
+            ? ` · synced ${this._escHtml(formatPodcastDate(r.lastSyncedAt))}`
+            : "")
+        : "not synced yet — press Sync Podcasts";
+      return `<div class="list-item podcast-row" data-podcast-show="${
+        this._escAttr(r.label)
+      }" title="${this._escAttr(r.feedURL)}">` +
+        `<div class="list-item-main">` +
+        `<div class="list-item-title">${this._escHtml(r.label)}</div>` +
+        `<div class="list-item-sub">${detail}` +
+        (r.lastError ? ` · error: ${this._escHtml(r.lastError)}` : "") +
+        `</div></div>` +
+        `<span class="podcast-row-open" aria-hidden="true">›</span>` +
+        `</div>`;
+    }).join("");
   }
 
   /** _drillDownPodcastShow fetches a show's episodes and renders them
@@ -1861,7 +1925,8 @@ export class AudioInfoPlayer extends _Base {
 
     if (groups.length === 0) {
       this._setListContent(
-        backBar + '<div class="list-empty">No episodes yet</div>',
+        backBar +
+          '<div class="list-empty">No episodes yet — press Sync Podcasts (Library panel).</div>',
       );
       return;
     }

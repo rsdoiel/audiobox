@@ -21,6 +21,7 @@ import {
   catchUpLabel,
   formatPodcastDate,
   formatPodcastSize,
+  mergePodcastShows,
   podcastDurationText,
   podcastCatchUpMax,
   podcastEpisodeToTrack,
@@ -834,4 +835,46 @@ Deno.test("podcastDurationText - the feed's duration, else a ~ guess from the si
   // 12,000,000 bytes at 64 kbit/s is 25 minutes.
   assertEquals(podcastDurationText(sampleEpisode({ Duration: "", Length: 12_000_000 })), "~25:00");
   assertEquals(podcastDurationText(sampleEpisode({ Duration: "", Length: 0 })), "");
+});
+
+Deno.test("mergePodcastShows - one row per subscription, in file order, joined to its sync summary by feed URL", () => {
+  const rows = mergePodcastShows(
+    [
+      { Label: "Marketplace", FeedURL: "https://a/feed" },
+      { Label: "Brand New", FeedURL: "https://b/feed" },
+    ],
+    [
+      { label: "Marketplace", feedURL: "https://a/feed", episodeCount: 50, lastSyncedAt: "2026-12-14T14:29:07Z" },
+    ],
+  );
+  assertEquals(rows.length, 2);
+  assertEquals(rows[0].label, "Marketplace");
+  assertEquals(rows[0].episodeCount, 50);
+  assertEquals(rows[0].synced, true);
+  assertEquals(rows[1].label, "Brand New");
+  assertEquals(rows[1].episodeCount, 0);
+  assertEquals(rows[1].synced, false);
+});
+
+Deno.test("mergePodcastShows - a show with no subscription (a manual ingest) is still listed", () => {
+  const rows = mergePodcastShows(
+    [{ Label: "A", FeedURL: "https://a/feed" }],
+    [
+      { label: "A", feedURL: "https://a/feed", episodeCount: 2 },
+      { label: "Orphan", feedURL: "https://gone/feed", episodeCount: 7, lastError: "boom" },
+    ],
+  );
+  assertEquals(rows.map((r) => r.label), ["A", "Orphan"]);
+  assertEquals(rows[1].lastError, "boom");
+});
+
+Deno.test("mergePodcastShows - a renamed subscription keeps its episodes by feed URL", () => {
+  const rows = mergePodcastShows(
+    [{ Label: "New Name", FeedURL: "https://a/feed" }],
+    [{ label: "Old Name", feedURL: "https://a/feed", episodeCount: 9 }],
+  );
+  assertEquals(rows.length, 1);
+  assertEquals(rows[0].episodeCount, 9);
+  // Episodes are stored under the label they were synced with, so that is the one to open.
+  assertEquals(rows[0].label, "Old Name");
 });
