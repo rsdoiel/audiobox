@@ -419,3 +419,68 @@ func TestMergeIsInTheHelpIndexAndGeneralHelp(t *testing.T) {
 		t.Error("general help does not list merge")
 	}
 }
+
+// merge KEEP DROP --yes does it: nothing is deleted, the redundant file is
+// held beside the library, and a second run changes nothing.
+func TestMergeVerbWithYesMovesFilesAndDeletesNone(t *testing.T) {
+	copyOfBlue := wavTrack{"Quartet/Blue-Copy", "01.wav", "Quartet", "Blue Tune", "Blue", "Jazz"}
+	home := libraryHome(t, trackJazz, copyOfBlue, trackRock)
+	src := filepath.Join(home, "Audio", "Music", "Quartet", "Blue-Copy", "01.wav")
+	held := filepath.Join(home, "Audio-merged", "Music", "Quartet", "Blue-Copy", "01.wav")
+
+	// the plan says how to do it
+	r := runAudiobox(t, home, "merge", "Music/Quartet/Blue", "Music/Quartet/Blue-Copy")
+	if !strings.Contains(r.stdout, "--yes") || !strings.Contains(r.stdout, held) {
+		t.Errorf("the plan should name --yes and the holding folder %s: %q", held, r.stdout)
+	}
+
+	r = runAudiobox(t, home, "-fmt", "json", "merge", "Music/Quartet/Blue", "Music/Quartet/Blue-Copy", "--yes")
+	var res struct {
+		Held, Moved int
+		Errors      []string
+	}
+	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &res) != nil || res.Held != 1 || res.Moved != 0 || len(res.Errors) != 0 {
+		t.Fatalf("merge --yes: exit %d, %q, stderr %q", r.code, r.stdout, r.stderr)
+	}
+	if _, err := os.Stat(held); err != nil {
+		t.Errorf("the redundant file is not in the holding folder: %v", err)
+	}
+	if _, err := os.Stat(src); err == nil {
+		t.Error("the file is still in DROP")
+	}
+	if r := runAudiobox(t, home, "list", "albums"); strings.Contains(r.stdout, "Blue Copy") {
+		t.Errorf("the dropped album is still listed: %q", r.stdout)
+	}
+	// a scan finds nothing new in the library
+	runAudiobox(t, home, "scan")
+	if r := runAudiobox(t, home, "list", "albums"); strings.Contains(r.stdout, "Blue Copy") {
+		t.Errorf("a scan brought the dropped album back: %q", r.stdout)
+	}
+	// the same command again: the album is gone, exit 66, nothing changes
+	if r := runAudiobox(t, home, "merge", "Music/Quartet/Blue", "Music/Quartet/Blue-Copy", "--yes"); r.code != 66 {
+		t.Errorf("second run: exit %d, want 66", r.code)
+	}
+	if _, err := os.Stat(held); err != nil {
+		t.Errorf("the second run disturbed the holding folder: %v", err)
+	}
+}
+
+func TestMergeVerbYesIsTheOnlyOption(t *testing.T) {
+	for _, args := range [][]string{
+		{"merge", "A", "B", "--force"},
+		{"merge", "A", "B", "-yes", "x"},
+		{"merge", "--yes"},
+		{"merge", "--yes", "--yes", "A"},
+	} {
+		if r := runAudiobox(t, t.TempDir(), args...); r.code != 2 {
+			t.Errorf("%v: exit %d, want 2", args, r.code)
+		}
+	}
+	// --yes may come first or last
+	home := libraryHome(t, trackJazz, trackRock)
+	for _, args := range [][]string{{"merge", "--yes", "Music/Quartet/Blue", "Music/Band/Loud"}, {"merge", "Music/Quartet/Blue", "Music/Band/Loud", "--yes"}} {
+		if r := runAudiobox(t, home, args...); r.code != 1 {
+			t.Errorf("%v: exit %d, want 1 (refused, not a usage error)", args, r.code)
+		}
+	}
+}

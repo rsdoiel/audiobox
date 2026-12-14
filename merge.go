@@ -61,6 +61,7 @@ type MergeSkip struct {
 	KeepID   string `json:"keepId"`
 	KeepFile string `json:"keepFile"`
 	Why      string `json:"why"`
+	HeldAt   string `json:"heldAt"`
 }
 
 /** MergeBlocked is a DROP file that cannot move because KEEP already has a
@@ -92,6 +93,7 @@ type MergePlaylist struct {
  *   Skips      ([]MergeSkip)     — files already in KEEP
  *   Blocked    ([]MergeBlocked)  — files that would overwrite one in KEEP and so stay put
  *   Playlists  ([]MergePlaylist) — playlists that have entries to repoint
+ *   Holding    (string)          — the folder the skipped files are moved to
  */
 type MergePlan struct {
 	Keep      Album           `json:"keep"`
@@ -101,6 +103,7 @@ type MergePlan struct {
 	Skips     []MergeSkip     `json:"skips"`
 	Blocked   []MergeBlocked  `json:"blocked"`
 	Playlists []MergePlaylist `json:"playlists"`
+	Holding   string          `json:"holding"`
 }
 
 // resolveAlbum finds one album by folder path (exact) or, failing that, by
@@ -174,7 +177,8 @@ func (c *Collection) PlanMerge(keepName, dropName string) (MergePlan, error) {
 	}
 
 	plan := MergePlan{Keep: keep, Drop: drop, Class: pair.Class,
-		Moves: []MergeMove{}, Skips: []MergeSkip{}, Blocked: []MergeBlocked{}, Playlists: []MergePlaylist{}}
+		Moves: []MergeMove{}, Skips: []MergeSkip{}, Blocked: []MergeBlocked{}, Playlists: []MergePlaylist{},
+		Holding: c.MergeHoldingDir()}
 	bySum := map[string]AudioInfo{}
 	byKey := map[string]AudioInfo{}
 	for _, t := range keepTracks {
@@ -187,11 +191,11 @@ func (c *Collection) PlanMerge(keepName, dropName string) (MergePlan, error) {
 	}
 	for _, t := range dropTracks {
 		if k, ok := bySum[t.Checksum]; ok && t.Checksum != "" {
-			plan.Skips = append(plan.Skips, MergeSkip{DropID: t.ID, DropFile: t.ContentURL, KeepID: k.ID, KeepFile: k.ContentURL, Why: "byte-identical"})
+			plan.Skips = append(plan.Skips, MergeSkip{DropID: t.ID, DropFile: t.ContentURL, KeepID: k.ID, KeepFile: k.ContentURL, Why: "byte-identical", HeldAt: filepath.Join(c.MergeHoldingDir(), t.ContentURL)})
 			continue
 		}
 		if k, ok := byKey[recordingKey(t)]; ok {
-			plan.Skips = append(plan.Skips, MergeSkip{DropID: t.ID, DropFile: t.ContentURL, KeepID: k.ID, KeepFile: k.ContentURL, Why: "same recording"})
+			plan.Skips = append(plan.Skips, MergeSkip{DropID: t.ID, DropFile: t.ContentURL, KeepID: k.ID, KeepFile: k.ContentURL, Why: "same recording", HeldAt: filepath.Join(c.MergeHoldingDir(), t.ContentURL)})
 			continue
 		}
 		rel, err := filepath.Rel(drop.Dir, t.ContentURL)
@@ -255,4 +259,145 @@ func (c *Collection) targetTaken(to string) string {
 		return "KEEP already has a record with this path"
 	}
 	return ""
+}
+
+/** MergeHoldingDir is where a merge puts the DROP files that KEEP already
+ * has: a folder beside the audio directory with "-merged" added to its name,
+ * outside the scan, so the files are neither lost nor listed again. The
+ * author deletes it when satisfied.
+ *
+ * Example:
+ *   col.MergeHoldingDir() // "/home/alice/Audio-merged"
+ */
+func (c *Collection) MergeHoldingDir() string {
+	abs, err := filepath.Abs(c.cfg.AudioDir)
+	if err != nil {
+		abs = filepath.Clean(c.cfg.AudioDir)
+	}
+	return abs + "-merged"
+}
+
+/** MergeResult says what ExecuteMerge did.
+ *
+ * Parameters:
+ *   Moved     (int)      — files moved into KEEP
+ *   Held      (int)      — files moved to the holding folder
+ *   Repointed (int)      — playlist entries pointed at the KEEP track
+ *   Blocked   (int)      — files left in DROP because KEEP has one by that name
+ *   Errors    ([]string) — what could not be done; each file's move was undone
+ *   Holding   (string)   — the holding folder
+ */
+type MergeResult struct {
+	Moved     int      `json:"moved"`
+	Held      int      `json:"held"`
+	Repointed int      `json:"repointed"`
+	Blocked   int      `json:"blocked"`
+	Errors    []string `json:"errors"`
+	Holding   string   `json:"holding"`
+}
+
+/** ExecuteMerge carries out a plan from PlanMerge. A file that moves keeps its
+ * record: the row's path is updated in place, so playlists keep working. A
+ * file KEEP already has moves to the holding folder, its playlist entries are
+ * pointed at the KEEP track and its record is removed. No file is deleted and
+ * none is overwritten. A file that cannot be done is put back and reported in
+ * Errors; the rest carry on.
+ *
+ * Returns:
+ *   MergeResult — what was done and what was not
+ *   error       — non-nil only when the collection is not open
+ *
+ * Example:
+ *   plan, _ := col.PlanMerge("Albums/Fondo", "Albums/Fond")
+ *   res, err := col.ExecuteMerge(plan)
+ */
+func (c *Collection) ExecuteMerge(plan MergePlan) (MergeResult, error) {
+	res := MergeResult{Errors: []string{}, Blocked: len(plan.Blocked), Holding: c.MergeHoldingDir()}
+	if !c.isOpen {
+		return res, fmt.Errorf("collection is not open")
+	}
+	fail := func(format string, a ...any) { res.Errors = append(res.Errors, fmt.Sprintf(format, a...)) }
+
+	for _, m := range plan.Moves {
+		src, dst := filepath.Join(c.cfg.AudioDir, m.From), filepath.Join(c.cfg.AudioDir, m.To)
+		if err := moveNoOverwrite(src, dst); err != nil {
+			fail("%s: %v", m.From, err)
+			continue
+		}
+		r, err := c.db.Exec("UPDATE audio_files SET content_url = ?, updated = CURRENT_TIMESTAMP WHERE id = ? AND content_url = ?", m.To, m.ID, m.From)
+		if err == nil {
+			if n, _ := r.RowsAffected(); n != 1 {
+				err = fmt.Errorf("no record %s at that path", m.ID)
+			}
+		}
+		if err != nil {
+			os.Rename(dst, src)
+			fail("%s: the record was not updated, the file was put back: %v", m.From, err)
+			continue
+		}
+		res.Moved++
+	}
+
+	for _, s := range plan.Skips {
+		src, dst := filepath.Join(c.cfg.AudioDir, s.DropFile), filepath.Join(c.MergeHoldingDir(), s.DropFile)
+		var n int
+		if err := c.db.QueryRow("SELECT COUNT(*) FROM audio_files WHERE id = ?", s.KeepID).Scan(&n); err != nil || n != 1 {
+			fail("%s: the KEEP record %s is gone", s.DropFile, s.KeepID)
+			continue
+		}
+		if err := moveNoOverwrite(src, dst); err != nil {
+			fail("%s: %v", s.DropFile, err)
+			continue
+		}
+		repointed, err := c.repointAndDrop(s)
+		if err != nil {
+			os.Rename(dst, src)
+			fail("%s: the records were not changed, the file was put back: %v", s.DropFile, err)
+			continue
+		}
+		res.Held++
+		res.Repointed += repointed
+	}
+	return res, nil
+}
+
+// repointAndDrop points every playlist entry of the skipped DROP track at the
+// KEEP track and removes the DROP record, in one transaction.
+func (c *Collection) repointAndDrop(s MergeSkip) (int, error) {
+	tx, err := c.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	r, err := tx.Exec("UPDATE playlist_tracks SET audio_id = ? WHERE audio_id = ?", s.KeepID, s.DropID)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := r.RowsAffected()
+	r, err = tx.Exec("DELETE FROM audio_files WHERE id = ?", s.DropID)
+	if err != nil {
+		return 0, err
+	}
+	if gone, _ := r.RowsAffected(); gone != 1 {
+		return 0, fmt.Errorf("no record %s", s.DropID)
+	}
+	if _, err := tx.Exec("DELETE FROM search_index WHERE audio_id = ?", s.DropID); err != nil {
+		return 0, err
+	}
+	return int(n), tx.Commit()
+}
+
+// moveNoOverwrite renames src to dst, creating dst's folder. It refuses to replace a
+// file: nothing is ever overwritten.
+func moveNoOverwrite(src, dst string) error {
+	if _, err := os.Lstat(src); err != nil {
+		return fmt.Errorf("the file is not there: %w", err)
+	}
+	if _, err := os.Lstat(dst); err == nil {
+		return fmt.Errorf("%s already exists, not overwriting", dst)
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	return os.Rename(src, dst)
 }

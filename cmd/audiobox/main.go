@@ -106,9 +106,9 @@ ACTIONS
     List albums that may be one album twice, and tracks an album holds twice.
     It only reads; see "{app_name} help duplicates".
 
-  merge KEEP DROP
-    Show how album DROP would be merged into album KEEP. For now it only
-    prints the plan; see "{app_name} help merge".
+  merge KEEP DROP [--yes]
+    Merge the duplicate album DROP into album KEEP. Without --yes it only prints
+    the plan; no file is ever deleted. See "{app_name} help merge".
 
   help [TOPIC]
     Display detailed help for a topic. "{app_name} help index" lists the topics.
@@ -686,8 +686,8 @@ func checkArgs(action string, args []string, format OutputFormat) error {
 			}
 		}
 	case "merge":
-		if len(args) != 2 {
-			return usagef("merge requires KEEP and DROP, two albums (got %d argument(s))", len(args))
+		if _, _, _, err := parseMergeArgs(args); err != nil {
+			return err
 		}
 	case "duplicates":
 		if len(args) > 0 {
@@ -1171,7 +1171,7 @@ var topicList = []helpTopic{
 	{"scan", "ingest the audio files found under ~/Audio"},
 	{"sweep", "remove records whose files are gone"},
 	{"duplicates", "find albums that may be one album twice"},
-	{"merge", "show how one duplicate album would be merged into another"},
+	{"merge", "merge one duplicate album into another"},
 	{"list", "list albums, artists, titles, genres or folders"},
 	{"search", "search the collection"},
 	{"show", "show one record"},
