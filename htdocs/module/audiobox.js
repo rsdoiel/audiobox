@@ -1075,6 +1075,8 @@ var CurationController = class {
   loading;
   message;
   messageKind;
+  /** Lengths in seconds measured while a file played, by file id. */
+  heard;
   /** Counts choices, so a plan that arrives after the choice changed is dropped. */
   ticket;
   constructor(api, render, onClose, onPlay) {
@@ -1097,6 +1099,7 @@ var CurationController = class {
     this.loading = false;
     this.message = "";
     this.messageKind = "";
+    this.heard = /* @__PURE__ */ new Map();
     this.ticket = 0;
   }
   // ---- actions -------------------------------------------------------------
@@ -1219,6 +1222,17 @@ var CurationController = class {
     this.resetChoice();
     this.mode = "list";
     this.onClose();
+  }
+  /** noteDuration records how long a file turned out to be when it was played,
+   * and shows it beside that file in the comparison. A file shorter than its
+   * twin is cut short or encoded differently. A length that is not a positive
+   * number is ignored.
+   */
+  noteDuration(id, seconds) {
+    if (!id || !Number.isFinite(seconds) || seconds <= 0) return;
+    if (this.heard.get(id) === seconds) return;
+    this.heard.set(id, seconds);
+    if (this.comparison) this.draw();
   }
   /** act is the entry point for the player's delegated click and change
    * handler: action is a data-action value, data the element's data attributes.
@@ -1403,8 +1417,17 @@ var CurationController = class {
       const pos = f.track > 0 ? `${Math.max(f.disc, 1)}-${f.track} ` : "";
       const dur = f.duration ? `, ${escapeHtml(f.duration)}` : "";
       const play = f.id ? `<button class="lib-btn curate-play" data-action="play" data-id="${escapeHtml(f.id)}" title="Play this file">\u25B6</button> ` : "";
-      return `<div class="curate-file">${play}${pos}${escapeHtml(f.file.split("/").pop() ?? f.file)}<span class="list-item-sub">${f.size} bytes${dur}, ${escapeHtml(f.checksum ? f.checksum.slice(0, 12) : "no checksum")}</span></div>`;
+      return `<div class="curate-file">${play}${pos}${escapeHtml(f.file.split("/").pop() ?? f.file)}${this.lengthHtml(f.id)}<span class="list-item-sub">${f.size} bytes${dur}, ${escapeHtml(f.checksum ? f.checksum.slice(0, 12) : "no checksum")}</span></div>`;
     }).join("") + "</td>";
+  }
+  lengthHtml(id) {
+    const secs = this.heard.get(id);
+    if (secs === void 0) return "";
+    const h = Math.floor(secs / 3600);
+    const m = Math.floor(secs % 3600 / 60);
+    const sec = Math.floor(secs % 60);
+    const text = h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
+    return ` <span class="curate-length" title="Length measured while playing">${text}</span>`;
   }
   renderCompare(c) {
     const nameA = escapeHtml(c.a.album.displayName);
@@ -1840,7 +1863,11 @@ var STYLES = `
 .curation-header { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid #ddd; }
 .curation-heading { font-weight: 600; }
 .curation-body { flex: 1 1 auto; overflow: auto; padding: 10px; }
-.curation-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-top: 1px solid #ccc; background: #f0f0f0; }
+.curation-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 12px; border-top: 1px solid #ccc; background: #f0f0f0; }
+.curation-seekrow { flex: 1 1 100%; display: flex; align-items: center; gap: 8px; }
+.curation-seek { flex: 1; cursor: pointer; }
+.curation-time { font-size: 12px; font-variant-numeric: tabular-nums; min-width: 6.5em; }
+.curate-length { font-size: 11px; font-weight: 600; color: #1e6b36; }
 .curation-title { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .curate-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
 .curate-title { font-weight: 600; }
@@ -2097,6 +2124,10 @@ var PLAYER_TEMPLATE = `
   </div>
   <div class="curation-body"></div>
   <div class="curation-bar">
+    <div class="curation-seekrow">
+      <span class="curation-time">0:00 / 0:00</span>
+      <input type="range" class="curation-seek" min="0" max="100" value="0" step="0.1" title="Seek: listen through to the end to find a file that is cut short" />
+    </div>
     <span class="curation-title">(No track loaded)</span>
     <button class="ctrl-btn curation-play-btn" title="Play or pause">\u25B6</button>
     <button class="ctrl-btn curation-next-btn" title="Next" disabled>\u23ED</button>
@@ -2266,6 +2297,7 @@ var AudioInfoPlayer = class extends _Base {
   /** Where the file last played from the curation view sits in the queue; -1 for none. */
   auditionIndex = -1;
   auditionId = "";
+  curationSeeking = false;
   constructor() {
     super();
     const shadow = this.attachShadow({
@@ -3088,11 +3120,15 @@ var AudioInfoPlayer = class extends _Base {
       this.qs(".seek-bar").value = String(pct);
       this.qs(".current-time").textContent = this._fmtSecs(this.audioEl.currentTime);
       this.qs(".total-time").textContent = this._fmtSecs(this.audioEl.duration);
+      this._syncCurationTime();
     });
     this.audioEl.addEventListener("loadedmetadata", () => {
       if (!isNaN(this.audioEl.duration)) {
         this.qs(".total-time").textContent = this._fmtSecs(this.audioEl.duration);
       }
+      this._syncCurationTime();
+      const cur = this.queue[this.currentIndex];
+      if (cur) this.curation?.noteDuration(cur.ID, this.audioEl.duration);
     });
   }
   // ---- UI control binding -------------------------------------------------
@@ -3494,6 +3530,24 @@ var AudioInfoPlayer = class extends _Base {
     this.qs(".curation-back-btn").addEventListener("click", () => this._closeCuration());
     this.qs(".curation-play-btn").addEventListener("click", () => this.qs(".play-pause-btn").click());
     this.qs(".curation-next-btn").addEventListener("click", () => this.qs(".next-btn").click());
+    const seek = this.qs(".curation-seek");
+    for (const ev of [
+      "mousedown",
+      "touchstart",
+      "keydown"
+    ]) seek.addEventListener(ev, () => this.curationSeeking = true);
+    for (const ev of [
+      "mouseup",
+      "touchend",
+      "keyup",
+      "change"
+    ]) seek.addEventListener(ev, () => this.curationSeeking = false);
+    seek.addEventListener("input", () => {
+      if (!isNaN(this.audioEl.duration)) {
+        this.audioEl.currentTime = parseFloat(seek.value) / 100 * this.audioEl.duration;
+        this._syncCurationTime();
+      }
+    });
     const body = this.qs(".curation-body");
     body.addEventListener("click", (e) => {
       const el = e.target.closest("[data-action]");
@@ -3546,6 +3600,15 @@ var AudioInfoPlayer = class extends _Base {
     const top = body.scrollTop;
     body.innerHTML = html;
     body.scrollTop = top;
+  }
+  /** _syncCurationTime shows the playing position in the bar and moves its slider. */
+  _syncCurationTime() {
+    const d = this.audioEl.duration;
+    const known = !isNaN(d) && isFinite(d);
+    this.qs(".curation-time").textContent = `${this._fmtSecs(this.audioEl.currentTime)} / ${this._fmtSecs(known ? d : 0)}`;
+    if (known && !this.curationSeeking) {
+      this.qs(".curation-seek").value = String(this.audioEl.currentTime / d * 100);
+    }
   }
   /** _syncCurationBar copies the player's title and play state to the bar. */
   _syncCurationBar() {

@@ -97,6 +97,8 @@ export class CurationController {
   private loading = false;
   private message = "";
   private messageKind: "" | "ok" | "error" = "";
+  /** Lengths in seconds measured while a file played, by file id. */
+  private heard = new Map<string, number>();
   /** Counts choices, so a plan that arrives after the choice changed is dropped. */
   private ticket = 0;
 
@@ -213,6 +215,18 @@ export class CurationController {
     this.resetChoice();
     this.mode = "list";
     this.onClose();
+  }
+
+  /** noteDuration records how long a file turned out to be when it was played,
+   * and shows it beside that file in the comparison. A file shorter than its
+   * twin is cut short or encoded differently. A length that is not a positive
+   * number is ignored.
+   */
+  noteDuration(id: string, seconds: number): void {
+    if (!id || !Number.isFinite(seconds) || seconds <= 0) return;
+    if (this.heard.get(id) === seconds) return;
+    this.heard.set(id, seconds);
+    if (this.comparison) this.draw();
   }
 
   /** act is the entry point for the player's delegated click and change
@@ -421,10 +435,20 @@ export class CurationController {
       const play = f.id
         ? `<button class="lib-btn curate-play" data-action="play" data-id="${escapeHtml(f.id)}" title="Play this file">▶</button> `
         : "";
-      return `<div class="curate-file">${play}${pos}${escapeHtml(f.file.split("/").pop() ?? f.file)}<span class="list-item-sub">${f.size} bytes${dur}, ${
+      return `<div class="curate-file">${play}${pos}${escapeHtml(f.file.split("/").pop() ?? f.file)}${this.lengthHtml(f.id)}<span class="list-item-sub">${f.size} bytes${dur}, ${
         escapeHtml(f.checksum ? f.checksum.slice(0, 12) : "no checksum")
       }</span></div>`;
     }).join("") + "</td>";
+  }
+
+  private lengthHtml(id: string): string {
+    const secs = this.heard.get(id);
+    if (secs === undefined) return "";
+    const h = Math.floor(secs / 3600);
+    const m = Math.floor((secs % 3600) / 60);
+    const sec = Math.floor(secs % 60);
+    const text = h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
+    return ` <span class="curate-length" title="Length measured while playing">${text}</span>`;
   }
 
   private renderCompare(c: Comparison): string {

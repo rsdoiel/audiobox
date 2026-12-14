@@ -394,7 +394,7 @@ Deno.test("play hands the file's id to the player and changes nothing else", asy
   await v.c.openRepeat(1);
   await v.c.act("play", { id: "2" });
   assertEquals(v.played, ["2"]);
-  assertEquals(v.doc().querySelectorAll('input[type="radio"]:checked').length, 0); // playing is not choosing
+  assertEquals(v.doc().querySelectorAll('input[type="radio"][checked]').length, 0); // playing is not choosing
   await v.c.act("play", { id: "" }); // no id, nothing to play
   assertEquals(v.played, ["2"]);
 });
@@ -404,4 +404,42 @@ Deno.test("a release pair's comparison can be listened to as well", async () => 
   await v.c.open();
   await v.c.openPair(1);
   assertEquals(v.doc().querySelectorAll('button[data-action="play"]').length > 0, true);
+});
+
+// ---------------------------------------------------------------------------
+// Lengths measured while listening: a file that is shorter than its twin is
+// cut short, or encoded differently, and the comparison should show it.
+// ---------------------------------------------------------------------------
+
+Deno.test("noteDuration - shows the measured length beside that file, and only that file", async () => {
+  const v = viewWithPlay();
+  await v.c.open();
+  await v.c.openRepeat(1);
+  assertEquals(v.doc().querySelectorAll(".curate-length").length, 0); // nothing heard yet
+  v.c.noteDuration("1", 201);
+  v.c.noteDuration("2", 187.4);
+  const lengths = Array.from(v.doc().querySelectorAll(".curate-length")).map((e) => e.textContent?.trim());
+  assertEquals(lengths, ["3:21", "3:07"]);
+});
+
+Deno.test("noteDuration - keeps the choice and the plan, and ignores a bad length or an unknown file", async () => {
+  const v = viewWithPlay();
+  await v.c.open();
+  await v.c.openRepeat(1);
+  await v.c.choose("a");
+  v.c.noteDuration("1", 201);
+  v.c.noteDuration("1", NaN);
+  v.c.noteDuration("1", 0);
+  v.c.noteDuration("nope", 99);
+  assertEquals(v.doc().querySelectorAll('input[type="radio"][checked]').length, 1);
+  assertEquals(v.doc().querySelector('button[data-action="confirm"]')?.hasAttribute("disabled"), false);
+  assertEquals(Array.from(v.doc().querySelectorAll(".curate-length")).map((e) => e.textContent?.trim()), ["3:21"]);
+});
+
+Deno.test("noteDuration - long files show hours and the length is escaped text", async () => {
+  const v = viewWithPlay();
+  await v.c.open();
+  await v.c.openRepeat(1);
+  v.c.noteDuration("1", 3725);
+  assertEquals(v.doc().querySelector(".curate-length")?.textContent?.trim(), "1:02:05");
 });

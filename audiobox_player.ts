@@ -1037,7 +1037,11 @@ const STYLES = `
 .curation-header { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid #ddd; }
 .curation-heading { font-weight: 600; }
 .curation-body { flex: 1 1 auto; overflow: auto; padding: 10px; }
-.curation-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-top: 1px solid #ccc; background: #f0f0f0; }
+.curation-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 12px; border-top: 1px solid #ccc; background: #f0f0f0; }
+.curation-seekrow { flex: 1 1 100%; display: flex; align-items: center; gap: 8px; }
+.curation-seek { flex: 1; cursor: pointer; }
+.curation-time { font-size: 12px; font-variant-numeric: tabular-nums; min-width: 6.5em; }
+.curate-length { font-size: 11px; font-weight: 600; color: #1e6b36; }
 .curation-title { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .curate-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
 .curate-title { font-weight: 600; }
@@ -1298,6 +1302,10 @@ export const PLAYER_TEMPLATE = `
   </div>
   <div class="curation-body"></div>
   <div class="curation-bar">
+    <div class="curation-seekrow">
+      <span class="curation-time">0:00 / 0:00</span>
+      <input type="range" class="curation-seek" min="0" max="100" value="0" step="0.1" title="Seek: listen through to the end to find a file that is cut short" />
+    </div>
     <span class="curation-title">(No track loaded)</span>
     <button class="ctrl-btn curation-play-btn" title="Play or pause">▶</button>
     <button class="ctrl-btn curation-next-btn" title="Next" disabled>⏭</button>
@@ -1487,6 +1495,7 @@ export class AudioInfoPlayer extends _Base {
   /** Where the file last played from the curation view sits in the queue; -1 for none. */
   private auditionIndex = -1;
   private auditionId = "";
+  private curationSeeking = false;
 
   constructor() {
     super();
@@ -2659,6 +2668,7 @@ export class AudioInfoPlayer extends _Base {
         this.audioEl.currentTime,
       );
       this.qs(".total-time").textContent = this._fmtSecs(this.audioEl.duration);
+      this._syncCurationTime();
     });
     this.audioEl.addEventListener("loadedmetadata", () => {
       if (!isNaN(this.audioEl.duration)) {
@@ -2666,6 +2676,9 @@ export class AudioInfoPlayer extends _Base {
           this.audioEl.duration,
         );
       }
+      this._syncCurationTime();
+      const cur = this.queue[this.currentIndex];
+      if (cur) this.curation?.noteDuration(cur.ID, this.audioEl.duration);
     });
   }
 
@@ -3273,6 +3286,15 @@ export class AudioInfoPlayer extends _Base {
     this.qs(".curation-back-btn").addEventListener("click", () => this._closeCuration());
     this.qs(".curation-play-btn").addEventListener("click", () => this.qs<HTMLButtonElement>(".play-pause-btn").click());
     this.qs(".curation-next-btn").addEventListener("click", () => this.qs<HTMLButtonElement>(".next-btn").click());
+    const seek = this.qs<HTMLInputElement>(".curation-seek");
+    for (const ev of ["mousedown", "touchstart", "keydown"]) seek.addEventListener(ev, () => (this.curationSeeking = true));
+    for (const ev of ["mouseup", "touchend", "keyup", "change"]) seek.addEventListener(ev, () => (this.curationSeeking = false));
+    seek.addEventListener("input", () => {
+      if (!isNaN(this.audioEl.duration)) {
+        this.audioEl.currentTime = (parseFloat(seek.value) / 100) * this.audioEl.duration;
+        this._syncCurationTime();
+      }
+    });
     const body = this.qs<HTMLElement>(".curation-body");
     body.addEventListener("click", (e: Event) => {
       const el = (e.target as Element).closest<HTMLElement>("[data-action]");
@@ -3333,6 +3355,16 @@ export class AudioInfoPlayer extends _Base {
     const top = body.scrollTop;
     body.innerHTML = html;
     body.scrollTop = top;
+  }
+
+  /** _syncCurationTime shows the playing position in the bar and moves its slider. */
+  private _syncCurationTime(): void {
+    const d = this.audioEl.duration;
+    const known = !isNaN(d) && isFinite(d);
+    this.qs(".curation-time").textContent = `${this._fmtSecs(this.audioEl.currentTime)} / ${this._fmtSecs(known ? d : 0)}`;
+    if (known && !this.curationSeeking) {
+      this.qs<HTMLInputElement>(".curation-seek").value = String((this.audioEl.currentTime / d) * 100);
+    }
   }
 
   /** _syncCurationBar copies the player's title and play state to the bar. */

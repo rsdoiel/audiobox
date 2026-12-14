@@ -1044,7 +1044,7 @@ Deno.test("PLAYER_TEMPLATE - the Library panel has a Duplicates button and the t
   assertEquals(doc.querySelector('.tab[data-tab="duplicates"]'), null);
 });
 
-Deno.test("PLAYER_TEMPLATE - the curation view is hidden at first and has a fixed playback bar with title, play/pause and next only", () => {
+Deno.test("PLAYER_TEMPLATE - the curation view is hidden at first and has a fixed playback bar with title, play/pause, next, seek and time", () => {
   const doc = templateDoc();
   const view = doc.querySelector(".curation");
   assertEquals(view?.hasAttribute("hidden"), true);
@@ -1052,7 +1052,12 @@ Deno.test("PLAYER_TEMPLATE - the curation view is hidden at first and has a fixe
   assertEquals(bar.querySelector(".curation-title") !== null, true);
   assertEquals(bar.querySelector(".curation-play-btn") !== null, true);
   assertEquals(bar.querySelector(".curation-next-btn") !== null, true);
-  assertEquals(bar.querySelector('input[type="range"]'), null); // no seek or volume
+  // The author asked for a seek slider (a short or cut-off file is found by listening through it);
+  // there is still no volume and no queue in the bar.
+  assertEquals(bar.querySelectorAll('input[type="range"]').length, 1);
+  assertEquals(bar.querySelector('input[type="range"].curation-seek') !== null, true);
+  assertEquals(bar.querySelector(".curation-time") !== null, true);
+  assertEquals(bar.querySelector(".volume-bar"), null);
   assertEquals(bar.querySelector("audio"), null); // one audio element, in the player
   assertEquals(doc.querySelectorAll("audio").length, 1);
   assertEquals(view!.querySelector(".curation-body") !== null, true);
