@@ -1181,6 +1181,28 @@ function podcastDurationText(ep) {
   const iso = `PT${Math.floor(t / 3600)}H${Math.floor(t % 3600 / 60)}M${t % 60}S`;
   return "~" + formatDuration(iso);
 }
+function escapeHtml(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+function renderPodcastEpisodeRow(ep) {
+  const id = escapeHtml(ep.ID);
+  const sub = [
+    podcastDurationText(ep),
+    formatPodcastDate(ep.Published),
+    formatPodcastSize(ep.Length)
+  ].filter(Boolean).join(" \xB7 ");
+  const buttons = [];
+  if (ep.Status === "new") {
+    buttons.push(`<button class="podcast-ep-btn podcast-download-btn" title="Download this episode" data-podcast-download="${id}">\u2B07 Download</button>`);
+  } else {
+    buttons.push(`<button class="podcast-ep-btn podcast-queue-btn" title="Add to the play queue" data-podcast-queue="${id}">\u2295 Queue</button>`);
+    buttons.push(ep.Status === "listened" ? `<button class="podcast-ep-btn" title="Mark unlistened" data-podcast-unlisten="${id}">\u21BA</button>` : `<button class="podcast-ep-btn" title="Mark listened" data-podcast-listen="${id}">\u2713</button>`);
+    buttons.push(`<button class="podcast-ep-btn${ep.Keep ? " podcast-keep-on" : ""}" title="${ep.Keep ? "Un-keep" : "Keep (exempt from cleanup)"}" data-podcast-keep="${id}">${ep.Keep ? "\u2605" : "\u2606"}</button>`);
+    buttons.push(`<button class="podcast-ep-btn" title="Move to the music library" data-podcast-migrate="${id}">\u21EA</button>`);
+  }
+  buttons.push(`<button class="podcast-ep-remove-btn" title="Delete" data-podcast-delete="${id}">\u2715</button>`);
+  return `<div class="list-item"><div class="list-item-main"><div class="list-item-title">${escapeHtml(ep.Title || "(untitled)")}</div>` + (sub ? `<div class="list-item-sub">${escapeHtml(sub)}</div>` : "") + `</div>` + buttons.join("") + `</div>`;
+}
 function podcastActionMessage(action, ep) {
   const t = `\u201C${ep.Title}\u201D`;
   switch (action) {
@@ -1303,6 +1325,8 @@ var STYLES = `
   margin-top: 8px; max-height: 200px; overflow-y: auto;
   border: 1px solid #e8e8e8; border-radius: 4px; background: #fff;
 }
+.list-panel.podcast-view { max-height: 420px; }
+.podcast-queue-btn { font-weight: 600; color: #1a73e8; border-color: #4a90d9; }
 .list-item {
   padding: 6px 10px; cursor: pointer; border-bottom: 1px solid #f0f0f0;
   display: flex; align-items: center; gap: 6px;
@@ -1989,7 +2013,17 @@ var AudioInfoPlayer = class extends _Base {
   }
   // ---- list rendering -----------------------------------------------------
   _setListContent(html) {
-    this.qs(".list-panel").innerHTML = html;
+    const panel = this.qs(".list-panel");
+    panel.classList.remove("podcast-view");
+    panel.innerHTML = html;
+  }
+  /** _setPodcastListContent is _setListContent for the Podcasts tab and a
+   * show's episodes, which get a taller panel so more than two rows show
+   * below the sticky catch-up bar.
+   */
+  _setPodcastListContent(html) {
+    this._setListContent(html);
+    this.qs(".list-panel").classList.add("podcast-view");
   }
   /** _renderAlbumList renders the albums browse list. data-browse-item is set to the
    * album's directory (Album.dir) rather than its name, so drilling down or adding to
@@ -2059,7 +2093,7 @@ var AudioInfoPlayer = class extends _Base {
         this.api.listPodcastShows()
       ]);
       const rows = mergePodcastShows(subs, shows);
-      this._setListContent(`<div class="search-group"><div class="search-group-header"><span class="search-group-label">Podcasts (${rows.length})</span></div>` + this._renderPodcastRows(rows) + `</div><div class="search-group">${this._renderPodcastSubscribeForm()}</div>`);
+      this._setPodcastListContent(`<div class="search-group"><div class="search-group-header"><span class="search-group-label">Podcasts (${rows.length})</span></div>` + this._renderPodcastRows(rows) + `</div><div class="search-group">${this._renderPodcastSubscribeForm()}</div>`);
     } catch (e) {
       this._setListContent(`<div class="list-empty">${this._escHtml(String(e))}</div>`);
     }
@@ -2098,34 +2132,15 @@ var AudioInfoPlayer = class extends _Base {
     const backBar = `<div class="drill-back-bar"><button class="drill-back-btn" data-podcast-back>\u2190 Back</button><span class="drill-context-label">\u{1F399} ${this._escHtml(label)}</span></div>`;
     const groups = groupPodcastEpisodes(episodes);
     if (groups.length === 0) {
-      this._setListContent(backBar + '<div class="list-empty">No episodes yet \u2014 press Sync Podcasts (Library panel).</div>');
+      this._setPodcastListContent(backBar + '<div class="list-empty">No episodes yet \u2014 press Sync Podcasts (Library panel).</div>');
       return;
     }
     const body = groups.map((g) => `<div class="search-group-header"><span class="search-group-label">${g.title} (${g.items.length})</span></div>` + g.items.map((ep) => this._renderPodcastEpisodeRow(ep)).join("")).join("");
     const dated = episodes.map((e) => e.Published).filter(Boolean).sort().reverse();
-    this._setListContent(backBar + renderPodcastCatchUp(dated) + body);
+    this._setPodcastListContent(backBar + renderPodcastCatchUp(dated) + body);
   }
   _renderPodcastEpisodeRow(ep) {
-    const sub = [
-      podcastDurationText(ep),
-      formatPodcastDate(ep.Published),
-      formatPodcastSize(ep.Length)
-    ].filter(Boolean).join(" \xB7 ");
-    const buttons = [];
-    if (ep.Status === "new") {
-      buttons.push(`<button class="podcast-ep-btn" title="Download" data-podcast-download="${this._escAttr(ep.ID)}">\u2B07</button>`);
-    } else {
-      buttons.push(`<button class="podcast-ep-btn" title="Add to queue" data-podcast-queue="${this._escAttr(ep.ID)}">\u2295</button>`);
-      if (ep.Status === "listened") {
-        buttons.push(`<button class="podcast-ep-btn" title="Mark unlistened" data-podcast-unlisten="${this._escAttr(ep.ID)}">\u21BA</button>`);
-      } else {
-        buttons.push(`<button class="podcast-ep-btn" title="Mark listened" data-podcast-listen="${this._escAttr(ep.ID)}">\u2713</button>`);
-      }
-      buttons.push(`<button class="podcast-ep-btn${ep.Keep ? " podcast-keep-on" : ""}" title="${ep.Keep ? "Un-keep" : "Keep (exempt from cleanup)"}" data-podcast-keep="${this._escAttr(ep.ID)}">${ep.Keep ? "\u2605" : "\u2606"}</button>`);
-      buttons.push(`<button class="podcast-ep-btn" title="Migrate to library" data-podcast-migrate="${this._escAttr(ep.ID)}">\u21EA</button>`);
-    }
-    buttons.push(`<button class="podcast-ep-remove-btn" title="Delete" data-podcast-delete="${this._escAttr(ep.ID)}">\u2715</button>`);
-    return `<div class="list-item"><div class="list-item-main"><div class="list-item-title">${this._escHtml(ep.Title || "(untitled)")}</div>` + (sub ? `<div class="list-item-sub">${this._escHtml(sub)}</div>` : "") + `</div>` + buttons.join("") + `</div>`;
+    return renderPodcastEpisodeRow(ep);
   }
   /** _handlePodcastEpisodeAction dispatches a click on one of an episode
    * row's action buttons (identified by which data-podcast-* attribute is
@@ -2195,7 +2210,8 @@ var AudioInfoPlayer = class extends _Base {
   _setCatchUpStatus(text, cls) {
     const el = this.shadow.querySelector(".podcast-catchup-status");
     if (!el) return;
-    el.className = cls ? `lib-status ${cls}` : "lib-status";
+    el.classList.remove("ok", "error");
+    if (cls) el.classList.add(cls);
     el.textContent = text;
   }
   /** _startPodcastCatchUp starts the server-side download of the current
@@ -2257,21 +2273,22 @@ var AudioInfoPlayer = class extends _Base {
     const labelInput = this.qs(".podcast-subscribe-label");
     const urlInput = this.qs(".podcast-subscribe-url");
     const status = this.qs(".podcast-subscribe-status");
+    const setStatus = (text, error) => {
+      status.classList.toggle("error", error);
+      status.textContent = text;
+    };
     const label = labelInput.value.trim();
     const feedURL = urlInput.value.trim();
     if (!label || !feedURL) {
-      status.className = "lib-status error";
-      status.textContent = "Label and feed URL are both required.";
+      setStatus("Label and feed URL are both required.", true);
       return;
     }
-    status.className = "lib-status";
-    status.textContent = "Adding\u2026";
+    setStatus("Adding\u2026", false);
     try {
       await this.api.addPodcastSubscription(label, feedURL);
       await this._loadPodcastsTab();
     } catch (e) {
-      status.className = "lib-status error";
-      status.textContent = String(e);
+      setStatus(String(e), true);
     }
   }
   /** _showDrilldown renders a track list inside the list panel with a back bar.
@@ -3258,6 +3275,7 @@ export {
   podcastEpisodeToTrack,
   renderJumpBar,
   renderPodcastCatchUp,
+  renderPodcastEpisodeRow,
   scopedSearchQuery,
   searchResultNames,
   shuffleQueue,

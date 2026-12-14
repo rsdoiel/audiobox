@@ -23,6 +23,7 @@ import {
   formatPodcastSize,
   groupPodcastEpisodes,
   podcastActionMessage,
+  renderPodcastEpisodeRow,
   mergePodcastShows,
   podcastDurationText,
   podcastCatchUpMax,
@@ -909,4 +910,43 @@ Deno.test("podcastActionMessage - says what happened to which episode", () => {
   assertEquals(podcastActionMessage("queue", ep), "Added “Veto Corleone” to the queue");
   assertEquals(podcastActionMessage("migrate", ep), "Moved “Veto Corleone” into the library");
   assertEquals(podcastActionMessage("download", sampleEpisode({ Title: "T", Length: 0 })), "Downloaded “T” — it is now under Downloaded");
+});
+
+function rowDoc(ep: PodcastEpisode) {
+  return new DOMParser().parseFromString(
+    `<html><body>${renderPodcastEpisodeRow(ep)}</body></html>`,
+    "text/html",
+  )!;
+}
+
+Deno.test("renderPodcastEpisodeRow - a downloaded episode has a clearly labeled Queue button", () => {
+  const doc = rowDoc(sampleEpisode({ ID: "ep-9", Status: "downloaded" }));
+  const q = doc.querySelector("button.podcast-queue-btn")!;
+  assertEquals(q !== null, true);
+  assertEquals(q.textContent!.includes("Queue"), true);
+  assertEquals(q.getAttribute("data-podcast-queue"), "ep-9");
+  assertEquals(doc.querySelector("[data-podcast-download]"), null);
+});
+
+Deno.test("renderPodcastEpisodeRow - a listened episode can be queued again", () => {
+  const doc = rowDoc(sampleEpisode({ Status: "listened" }));
+  assertEquals(doc.querySelector("button.podcast-queue-btn") !== null, true);
+  assertEquals(doc.querySelector("[data-podcast-unlisten]") !== null, true);
+});
+
+Deno.test("renderPodcastEpisodeRow - a new episode offers a labeled Download, and no Queue", () => {
+  const doc = rowDoc(sampleEpisode({ ID: "ep-3", Status: "new" }));
+  const d = doc.querySelector("button[data-podcast-download]")!;
+  assertEquals(d.textContent!.includes("Download"), true);
+  assertEquals(d.getAttribute("data-podcast-download"), "ep-3");
+  assertEquals(doc.querySelector("button.podcast-queue-btn"), null);
+});
+
+Deno.test("renderPodcastEpisodeRow - shows the title, escaped, with date and size", () => {
+  const doc = rowDoc(sampleEpisode({ Title: "A <b>bold</b> & \"quoted\" title", Length: 12_277_418 }));
+  assertEquals(doc.querySelector(".list-item-title")!.textContent, 'A <b>bold</b> & "quoted" title');
+  assertEquals(doc.querySelector("b"), null);
+  const sub = doc.querySelector(".list-item-sub")!.textContent!;
+  assertEquals(sub.includes("12.3 MB"), true);
+  assertEquals(sub.includes("2026-09-01"), true);
 });

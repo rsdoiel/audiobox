@@ -722,6 +722,74 @@ export function podcastDurationText(ep: PodcastEpisode): string {
   return "~" + formatDuration(iso);
 }
 
+/** escapeHtml escapes text for use as HTML content or a double-quoted attribute. */
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/** renderPodcastEpisodeRow renders one episode of a show's episode view: its
+ * title, a line of duration, date and size, and the buttons that fit its
+ * state. A new episode offers a labeled Download; a downloaded or listened one
+ * offers a labeled Queue (the way to play it alongside music), plus mark
+ * listened/unlistened, keep, and move to the library; every row can be deleted.
+ *
+ * Parameters:
+ *   ep (PodcastEpisode) — the episode
+ *
+ * Returns:
+ *   string — HTML for one .list-item row
+ *
+ * Example:
+ *   body += renderPodcastEpisodeRow(episode);
+ */
+export function renderPodcastEpisodeRow(ep: PodcastEpisode): string {
+  const id = escapeHtml(ep.ID);
+  const sub = [
+    podcastDurationText(ep),
+    formatPodcastDate(ep.Published),
+    formatPodcastSize(ep.Length),
+  ].filter(Boolean).join(" · ");
+
+  const buttons: string[] = [];
+  if (ep.Status === "new") {
+    buttons.push(
+      `<button class="podcast-ep-btn podcast-download-btn" title="Download this episode" data-podcast-download="${id}">⬇ Download</button>`,
+    );
+  } else {
+    buttons.push(
+      `<button class="podcast-ep-btn podcast-queue-btn" title="Add to the play queue" data-podcast-queue="${id}">⊕ Queue</button>`,
+    );
+    buttons.push(
+      ep.Status === "listened"
+        ? `<button class="podcast-ep-btn" title="Mark unlistened" data-podcast-unlisten="${id}">↺</button>`
+        : `<button class="podcast-ep-btn" title="Mark listened" data-podcast-listen="${id}">✓</button>`,
+    );
+    buttons.push(
+      `<button class="podcast-ep-btn${ep.Keep ? " podcast-keep-on" : ""}" ` +
+        `title="${ep.Keep ? "Un-keep" : "Keep (exempt from cleanup)"}" ` +
+        `data-podcast-keep="${id}">${ep.Keep ? "★" : "☆"}</button>`,
+    );
+    buttons.push(
+      `<button class="podcast-ep-btn" title="Move to the music library" data-podcast-migrate="${id}">⇪</button>`,
+    );
+  }
+  buttons.push(
+    `<button class="podcast-ep-remove-btn" title="Delete" data-podcast-delete="${id}">✕</button>`,
+  );
+
+  return `<div class="list-item">` +
+    `<div class="list-item-main">` +
+    `<div class="list-item-title">${escapeHtml(ep.Title || "(untitled)")}</div>` +
+    (sub ? `<div class="list-item-sub">${escapeHtml(sub)}</div>` : "") +
+    `</div>` +
+    buttons.join("") +
+    `</div>`;
+}
+
 /** PodcastAction names what a click on an episode row's button did. */
 export type PodcastAction =
   | "download"
@@ -928,6 +996,8 @@ const STYLES = `
   margin-top: 8px; max-height: 200px; overflow-y: auto;
   border: 1px solid #e8e8e8; border-radius: 4px; background: #fff;
 }
+.list-panel.podcast-view { max-height: 420px; }
+.podcast-queue-btn { font-weight: 600; color: #1a73e8; border-color: #4a90d9; }
 .list-item {
   padding: 6px 10px; cursor: pointer; border-bottom: 1px solid #f0f0f0;
   display: flex; align-items: center; gap: 6px;
@@ -1741,7 +1811,18 @@ export class AudioInfoPlayer extends _Base {
   // ---- list rendering -----------------------------------------------------
 
   private _setListContent(html: string): void {
-    this.qs(".list-panel").innerHTML = html;
+    const panel = this.qs(".list-panel");
+    panel.classList.remove("podcast-view"); // podcast views opt back in
+    panel.innerHTML = html;
+  }
+
+  /** _setPodcastListContent is _setListContent for the Podcasts tab and a
+   * show's episodes, which get a taller panel so more than two rows show
+   * below the sticky catch-up bar.
+   */
+  private _setPodcastListContent(html: string): void {
+    this._setListContent(html);
+    this.qs(".list-panel").classList.add("podcast-view");
   }
 
   /** _renderAlbumList renders the albums browse list. data-browse-item is set to the
@@ -1905,7 +1986,7 @@ export class AudioInfoPlayer extends _Base {
         this.api.listPodcastShows(),
       ]);
       const rows = mergePodcastShows(subs, shows);
-      this._setListContent(
+      this._setPodcastListContent(
         `<div class="search-group">` +
           `<div class="search-group-header"><span class="search-group-label">Podcasts (${rows.length})</span></div>` +
           this._renderPodcastRows(rows) +
@@ -1989,7 +2070,7 @@ export class AudioInfoPlayer extends _Base {
     const groups = groupPodcastEpisodes(episodes);
 
     if (groups.length === 0) {
-      this._setListContent(
+      this._setPodcastListContent(
         backBar +
           '<div class="list-empty">No episodes yet — press Sync Podcasts (Library panel).</div>',
       );
@@ -2003,72 +2084,11 @@ export class AudioInfoPlayer extends _Base {
 
     const dated = episodes.map((e) => e.Published).filter(Boolean)
       .sort().reverse();
-    this._setListContent(backBar + renderPodcastCatchUp(dated) + body);
+    this._setPodcastListContent(backBar + renderPodcastCatchUp(dated) + body);
   }
 
   private _renderPodcastEpisodeRow(ep: PodcastEpisode): string {
-    const sub = [
-      podcastDurationText(ep),
-      formatPodcastDate(ep.Published),
-      formatPodcastSize(ep.Length),
-    ].filter(Boolean).join(" · ");
-
-    const buttons: string[] = [];
-    if (ep.Status === "new") {
-      buttons.push(
-        `<button class="podcast-ep-btn" title="Download" data-podcast-download="${
-          this._escAttr(ep.ID)
-        }">⬇</button>`,
-      );
-    } else {
-      buttons.push(
-        `<button class="podcast-ep-btn" title="Add to queue" data-podcast-queue="${
-          this._escAttr(ep.ID)
-        }">⊕</button>`,
-      );
-      if (ep.Status === "listened") {
-        buttons.push(
-          `<button class="podcast-ep-btn" title="Mark unlistened" data-podcast-unlisten="${
-            this._escAttr(ep.ID)
-          }">↺</button>`,
-        );
-      } else {
-        buttons.push(
-          `<button class="podcast-ep-btn" title="Mark listened" data-podcast-listen="${
-            this._escAttr(ep.ID)
-          }">✓</button>`,
-        );
-      }
-      buttons.push(
-        `<button class="podcast-ep-btn${ep.Keep ? " podcast-keep-on" : ""}" ` +
-          `title="${ep.Keep ? "Un-keep" : "Keep (exempt from cleanup)"}" ` +
-          `data-podcast-keep="${this._escAttr(ep.ID)}">${
-            ep.Keep ? "★" : "☆"
-          }</button>`,
-      );
-      buttons.push(
-        `<button class="podcast-ep-btn" title="Migrate to library" data-podcast-migrate="${
-          this._escAttr(ep.ID)
-        }">⇪</button>`,
-      );
-    }
-    buttons.push(
-      `<button class="podcast-ep-remove-btn" title="Delete" data-podcast-delete="${
-        this._escAttr(ep.ID)
-      }">✕</button>`,
-    );
-
-    return (
-      `<div class="list-item">` +
-      `<div class="list-item-main">` +
-      `<div class="list-item-title">${
-        this._escHtml(ep.Title || "(untitled)")
-      }</div>` +
-      (sub ? `<div class="list-item-sub">${this._escHtml(sub)}</div>` : "") +
-      `</div>` +
-      buttons.join("") +
-      `</div>`
-    );
+    return renderPodcastEpisodeRow(ep);
   }
 
   /** _handlePodcastEpisodeAction dispatches a click on one of an episode
@@ -2141,7 +2161,10 @@ export class AudioInfoPlayer extends _Base {
   private _setCatchUpStatus(text: string, cls: "" | "ok" | "error"): void {
     const el = this.shadow.querySelector<HTMLElement>(".podcast-catchup-status");
     if (!el) return;
-    el.className = cls ? `lib-status ${cls}` : "lib-status";
+    // Toggle, don't overwrite className: the element is found by its
+    // podcast-catchup-status class, and losing it makes every later update a no-op.
+    el.classList.remove("ok", "error");
+    if (cls) el.classList.add(cls);
     el.textContent = text;
   }
 
@@ -2211,21 +2234,24 @@ export class AudioInfoPlayer extends _Base {
     const labelInput = this.qs<HTMLInputElement>(".podcast-subscribe-label");
     const urlInput = this.qs<HTMLInputElement>(".podcast-subscribe-url");
     const status = this.qs<HTMLElement>(".podcast-subscribe-status");
+    // Toggle the error class; overwriting className would drop
+    // podcast-subscribe-status and the next click could not find this line.
+    const setStatus = (text: string, error: boolean) => {
+      status.classList.toggle("error", error);
+      status.textContent = text;
+    };
     const label = labelInput.value.trim();
     const feedURL = urlInput.value.trim();
     if (!label || !feedURL) {
-      status.className = "lib-status error";
-      status.textContent = "Label and feed URL are both required.";
+      setStatus("Label and feed URL are both required.", true);
       return;
     }
-    status.className = "lib-status";
-    status.textContent = "Adding…";
+    setStatus("Adding…", false);
     try {
       await this.api.addPodcastSubscription(label, feedURL);
       await this._loadPodcastsTab();
     } catch (e) {
-      status.className = "lib-status error";
-      status.textContent = String(e);
+      setStatus(String(e), true);
     }
   }
 
