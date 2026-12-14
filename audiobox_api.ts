@@ -177,6 +177,32 @@ export interface PodcastSweepStatus extends ScanStatus {
   episodes_removed?: number;
 }
 
+/** DuplicatePair is a candidate pair of albums from /api/duplicates. Class is
+ * "duplicate" (merge is reasonable) or "release" (probably two releases of one
+ * album, both wanted). Score only orders the list.
+ */
+export interface DuplicatePair {
+  a: AlbumEntry;
+  b: AlbumEntry;
+  class: "duplicate" | "release";
+  score: number;
+  reasons: string[];
+}
+
+/** AlbumRepeat is a recording one album holds more than once. */
+export interface AlbumRepeat {
+  album: AlbumEntry;
+  title: string;
+  files: string[];
+  reasons: string[];
+}
+
+/** DuplicatesReport is the answer of GET /api/duplicates. */
+export interface DuplicatesReport {
+  pairs: DuplicatePair[];
+  repeats: AlbumRepeat[];
+}
+
 /** AudioInfoAPI is a typed fetch wrapper for all audiobox HTTP JSON endpoints.
  *
  * Parameters:
@@ -1006,6 +1032,21 @@ export class AudioInfoAPI {
    */
   async podcastDownloadStatus(): Promise<PodcastDownloadStatus> {
     return this.getJSON<PodcastDownloadStatus>("/api/podcasts/download/status");
+  }
+
+  /** listDuplicates returns the candidate duplicate albums and the repeats
+   * inside single albums. It only reads; merging is a command-line action.
+   *
+   * Returns:
+   *   Promise<DuplicatesReport> — pairs strongest first, and repeats; both lists are arrays
+   *
+   * Example:
+   *   const rep = await api.listDuplicates();
+   *   rep.pairs.forEach(p => console.log(p.class, p.a.dir, p.b.dir));
+   */
+  async listDuplicates(): Promise<DuplicatesReport> {
+    const rep = await this.getJSON<DuplicatesReport>("/api/duplicates");
+    return { pairs: rep?.pairs ?? [], repeats: rep?.repeats ?? [] };
   }
 
   /** listPodcastShows returns every subscribed show with its episode count

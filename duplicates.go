@@ -313,8 +313,8 @@ func scoreAlbums(a, b albumFacts) (DuplicatePair, bool) {
 }
 
 /** FindDuplicateAlbums compares every pair of albums in the collection and
- * returns the candidates, strongest first. It reads the database and changes
- * nothing.
+ * returns the candidates, strongest first. It leaves out the folders the
+ * collection excludes, and reads the database and changes nothing.
  *
  * Returns:
  *   []DuplicatePair — candidate pairs; empty (not nil) when there are none
@@ -324,7 +324,7 @@ func scoreAlbums(a, b albumFacts) (DuplicatePair, bool) {
  *   pairs, err := col.FindDuplicateAlbums()
  */
 func (c *Collection) FindDuplicateAlbums() ([]DuplicatePair, error) {
-	albums, err := c.GetAlbumEntries()
+	albums, err := c.GetAlbumEntries(c.cfg.ExcludedFolders...)
 	if err != nil {
 		return nil, err
 	}
@@ -449,7 +449,7 @@ func albumRepeats(a Album, tracks []AudioInfo) []AlbumRepeat {
  *   reps, err := col.FindAlbumRepeats()
  */
 func (c *Collection) FindAlbumRepeats() ([]AlbumRepeat, error) {
-	albums, err := c.GetAlbumEntries()
+	albums, err := c.GetAlbumEntries(c.cfg.ExcludedFolders...)
 	if err != nil {
 		return nil, err
 	}

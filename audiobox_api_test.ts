@@ -3,6 +3,7 @@ import {
   type AlbumEntry,
   type AudioInfo,
   AudioInfoAPI,
+  type DuplicatesReport,
   type PodcastEpisode,
   type PodcastShowSummary,
   type ScanStatus,
@@ -883,6 +884,42 @@ Deno.test("removePodcastSubscription - throws the server's message on 404", asyn
       Error,
       "no subscription named x",
     );
+  } finally {
+    restoreFetch();
+  }
+});
+
+Deno.test("listDuplicates - asks /api/duplicates and returns the report", async () => {
+  let capturedUrl = "";
+  const fixture: DuplicatesReport = {
+    pairs: [{
+      a: { name: "Fond", displayName: "Fond", dir: "Albums/Fond" },
+      b: { name: "Fondo", displayName: "Fondo", dir: "Albums/Fondo" },
+      class: "duplicate",
+      score: 95,
+      reasons: ["11 of 11 recordings are in both"],
+    }],
+    repeats: [],
+  };
+  globalThis.fetch = (input: RequestInfo | URL) => {
+    capturedUrl = String(input);
+    return Promise.resolve(new Response(JSON.stringify(fixture), { status: 200 }));
+  };
+  try {
+    const rep = await new AudioInfoAPI().listDuplicates();
+    assertEquals(capturedUrl.endsWith("/api/duplicates"), true);
+    assertEquals(rep.pairs[0].class, "duplicate");
+  } finally {
+    restoreFetch();
+  }
+});
+
+Deno.test("listDuplicates - null lists come back as empty lists", async () => {
+  mockFetch({ pairs: null, repeats: null });
+  try {
+    const rep = await new AudioInfoAPI().listDuplicates();
+    assertEquals(rep.pairs, []);
+    assertEquals(rep.repeats, []);
   } finally {
     restoreFetch();
   }

@@ -1800,6 +1800,7 @@ ones the player shows for the same item.
 /albums           albums            /album?dir=FOLDER
 /artists          artists           /artist?name=NAME
 /genres           genres            /genre?name=NAME
+/duplicates       candidate duplicate albums and repeats inside one album, as /api/duplicates; read only
 /opensearch.xml   OpenSearch description of /search
 /api/help         this document
 ` + "```" + `
@@ -1828,7 +1829,7 @@ link as a file and do not play it; a player (VLC, mpv) can open the playlist add
 Text from tags is escaped, so a title cannot become a link, an image or a macro in a page.
 
 Discovery: /.well-known/toc.opml is a flat OPML outline of the pages (the home page, then
-/albums.md, /artists.md and /genres.md) with absolute addresses, so a browser's next and
+/albums.md, /artists.md, /genres.md and /duplicates.md) with absolute addresses, so a browser's next and
 previous keys step through them. /.well-known/bonbon.json is {"urlSearch":"http://HOST/search"},
 the address BonBon adds ?q=WORDS to. Both use the Host of the request.
 

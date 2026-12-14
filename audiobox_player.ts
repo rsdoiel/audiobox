@@ -3,6 +3,7 @@ import type {
   AlbumEntry,
   AudioInfo,
   CollectionStatus,
+  DuplicatesReport,
   FolderEntry,
   PlaylistInfo,
   PodcastEpisode,
@@ -790,6 +791,69 @@ function escapeHtml(s: string): string {
     .replace(/"/g, "&quot;");
 }
 
+/** shellQuote quotes a string for a POSIX shell: single quotes, an embedded
+ * single quote closed, escaped and reopened.
+ *
+ * Example:
+ *   shellQuote("It's") // "'It'\\''s'"
+ */
+export function shellQuote(s: string): string {
+  return "'" + s.replace(/'/g, "'\\''") + "'";
+}
+
+/** renderDuplicatesHtml renders the Duplicates tab: candidate album pairs
+ * (strongest first) with their reasons, and the repeats inside single albums.
+ * It is read only: a pair of class "duplicate" shows the audiobox merge
+ * command to run in a terminal (the first folder is kept), a "release" pair
+ * is shown and never offered for merging. Every name and reason comes from
+ * tags, folders or the server and is escaped.
+ *
+ * Parameters:
+ *   rep (DuplicatesReport) — the answer of /api/duplicates; null lists count as empty
+ *
+ * Returns:
+ *   string — HTML for the list panel
+ *
+ * Example:
+ *   panel.innerHTML = renderDuplicatesHtml(await api.listDuplicates());
+ */
+export function renderDuplicatesHtml(rep: DuplicatesReport): string {
+  const pairs = rep?.pairs ?? [];
+  const repeats = rep?.repeats ?? [];
+  if (pairs.length === 0 && repeats.length === 0) {
+    return '<div class="list-empty">No duplicate albums found.</div>';
+  }
+  let html = "";
+  if (pairs.length > 0) {
+    html += `<div class="search-group"><div class="search-group-header"><span class="search-group-label">Album pairs (${pairs.length})</span></div>`;
+    for (const p of pairs) {
+      const reasons = (p.reasons ?? []).map((r) => `<div class="list-item-sub">${escapeHtml(r)}</div>`).join("");
+      const merge = p.class === "duplicate"
+        ? `<div class="list-item-sub">To merge, run in a terminal (the first is kept): <code>${
+          escapeHtml("audiobox merge " + shellQuote(p.a.dir) + " " + shellQuote(p.b.dir))
+        }</code></div>`
+        : `<div class="list-item-sub">Probably two releases you want both of; merge will not join them.</div>`;
+      html += `<div class="list-item duplicate-pair"><div class="list-item-main">` +
+        `<div class="list-item-title">${escapeHtml(p.a.displayName)} and ${escapeHtml(p.b.displayName)}</div>` +
+        `<div class="list-item-sub">${escapeHtml(p.class)}, score ${p.score}</div>` +
+        reasons + merge + `</div></div>`;
+    }
+    html += "</div>";
+  }
+  if (repeats.length > 0) {
+    html += `<div class="search-group"><div class="search-group-header"><span class="search-group-label">Repeated inside one album (${repeats.length})</span></div>`;
+    for (const r of repeats) {
+      html += `<div class="list-item duplicate-repeat"><div class="list-item-main">` +
+        `<div class="list-item-title">${escapeHtml(r.album.displayName)}: ${escapeHtml(r.title)}</div>` +
+        (r.files ?? []).map((f) => `<div class="list-item-sub">${escapeHtml(f)}</div>`).join("") +
+        (r.reasons ?? []).map((x) => `<div class="list-item-sub">${escapeHtml(x)}</div>`).join("") +
+        `</div></div>`;
+    }
+    html += "</div>";
+  }
+  return html;
+}
+
 /** renderPodcastEpisodeRow renders one episode of a show's episode view: its
  * title, a line of duration, date and size, and the buttons that fit its
  * state. A new episode offers a labeled Download; a downloaded or listened one
@@ -1036,7 +1100,7 @@ const STYLES = `
 
 /* ---- browse panel ---- */
 .browse-panel { padding: 10px; border-bottom: 1px solid #ddd; }
-.tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
 .tab {
   padding: 5px 12px; border: 1px solid #ccc; border-radius: 4px;
   background: #fff; cursor: pointer; font-size: 13px;
@@ -1276,6 +1340,7 @@ export const PLAYER_TEMPLATE = `
     <button class="tab" data-tab="folders">Folders</button>
     <button class="tab" data-tab="playlists">Playlists</button>
     <button class="tab" data-tab="podcasts">Podcasts</button>
+    <button class="tab" data-tab="duplicates">Duplicates</button>
   </div>
   <div class="search-bar">
     <input type="search" placeholder="Search, or album:Name / artist:Name / title:Name / /regex/"
@@ -1576,6 +1641,8 @@ export class AudioInfoPlayer extends _Base {
         this._renderPlaylistList(lists);
       } else if (tab === "podcasts") {
         await this._loadPodcastsTab();
+      } else if (tab === "duplicates") {
+        this._setListContent(renderDuplicatesHtml(await this.api.listDuplicates()));
       } else {
         const items = tab === "artists"
           ? await this.api.listArtists(excl)

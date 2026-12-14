@@ -737,6 +737,23 @@ var AudioInfoAPI = class {
   async podcastDownloadStatus() {
     return this.getJSON("/api/podcasts/download/status");
   }
+  /** listDuplicates returns the candidate duplicate albums and the repeats
+   * inside single albums. It only reads; merging is a command-line action.
+   *
+   * Returns:
+   *   Promise<DuplicatesReport> — pairs strongest first, and repeats; both lists are arrays
+   *
+   * Example:
+   *   const rep = await api.listDuplicates();
+   *   rep.pairs.forEach(p => console.log(p.class, p.a.dir, p.b.dir));
+   */
+  async listDuplicates() {
+    const rep = await this.getJSON("/api/duplicates");
+    return {
+      pairs: rep?.pairs ?? [],
+      repeats: rep?.repeats ?? []
+    };
+  }
   /** listPodcastShows returns every subscribed show with its episode count
    * and last sync outcome.
    *
@@ -1220,6 +1237,34 @@ function podcastDurationText(ep) {
 function escapeHtml(s) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
+function shellQuote(s) {
+  return "'" + s.replace(/'/g, "'\\''") + "'";
+}
+function renderDuplicatesHtml(rep) {
+  const pairs = rep?.pairs ?? [];
+  const repeats = rep?.repeats ?? [];
+  if (pairs.length === 0 && repeats.length === 0) {
+    return '<div class="list-empty">No duplicate albums found.</div>';
+  }
+  let html = "";
+  if (pairs.length > 0) {
+    html += `<div class="search-group"><div class="search-group-header"><span class="search-group-label">Album pairs (${pairs.length})</span></div>`;
+    for (const p of pairs) {
+      const reasons = (p.reasons ?? []).map((r) => `<div class="list-item-sub">${escapeHtml(r)}</div>`).join("");
+      const merge = p.class === "duplicate" ? `<div class="list-item-sub">To merge, run in a terminal (the first is kept): <code>${escapeHtml("audiobox merge " + shellQuote(p.a.dir) + " " + shellQuote(p.b.dir))}</code></div>` : `<div class="list-item-sub">Probably two releases you want both of; merge will not join them.</div>`;
+      html += `<div class="list-item duplicate-pair"><div class="list-item-main"><div class="list-item-title">${escapeHtml(p.a.displayName)} and ${escapeHtml(p.b.displayName)}</div><div class="list-item-sub">${escapeHtml(p.class)}, score ${p.score}</div>` + reasons + merge + `</div></div>`;
+    }
+    html += "</div>";
+  }
+  if (repeats.length > 0) {
+    html += `<div class="search-group"><div class="search-group-header"><span class="search-group-label">Repeated inside one album (${repeats.length})</span></div>`;
+    for (const r of repeats) {
+      html += `<div class="list-item duplicate-repeat"><div class="list-item-main"><div class="list-item-title">${escapeHtml(r.album.displayName)}: ${escapeHtml(r.title)}</div>` + (r.files ?? []).map((f) => `<div class="list-item-sub">${escapeHtml(f)}</div>`).join("") + (r.reasons ?? []).map((x) => `<div class="list-item-sub">${escapeHtml(x)}</div>`).join("") + `</div></div>`;
+    }
+    html += "</div>";
+  }
+  return html;
+}
 function renderPodcastEpisodeRow(ep) {
   const id = escapeHtml(ep.ID);
   const sub = [
@@ -1342,7 +1387,7 @@ var STYLES = `
 
 /* ---- browse panel ---- */
 .browse-panel { padding: 10px; border-bottom: 1px solid #ddd; }
-.tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
 .tab {
   padding: 5px 12px; border: 1px solid #ccc; border-radius: 4px;
   background: #fff; cursor: pointer; font-size: 13px;
@@ -1578,6 +1623,7 @@ var PLAYER_TEMPLATE = `
     <button class="tab" data-tab="folders">Folders</button>
     <button class="tab" data-tab="playlists">Playlists</button>
     <button class="tab" data-tab="podcasts">Podcasts</button>
+    <button class="tab" data-tab="duplicates">Duplicates</button>
   </div>
   <div class="search-bar">
     <input type="search" placeholder="Search, or album:Name / artist:Name / title:Name / /regex/"
@@ -1837,6 +1883,8 @@ var AudioInfoPlayer = class extends _Base {
         this._renderPlaylistList(lists);
       } else if (tab === "podcasts") {
         await this._loadPodcastsTab();
+      } else if (tab === "duplicates") {
+        this._setListContent(renderDuplicatesHtml(await this.api.listDuplicates()));
       } else {
         const items = tab === "artists" ? await this.api.listArtists(excl) : tab === "genres" ? await this.api.listGenres(excl) : await this.api.listTitles(excl);
         this._renderStringList(items, tab);
@@ -3331,6 +3379,7 @@ export {
   podcastCatchUpMax,
   podcastDurationText,
   podcastEpisodeToTrack,
+  renderDuplicatesHtml,
   renderJumpBar,
   renderPodcastBackBar,
   renderPodcastCatchUp,
@@ -3338,6 +3387,7 @@ export {
   scopedSearchQuery,
   searchResultNames,
   setStatusKind,
+  shellQuote,
   shuffleQueue,
   splitGenres
 };

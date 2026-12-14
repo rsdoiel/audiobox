@@ -19,6 +19,7 @@ func init() {
 		{Title: "Albums", Path: "/albums"},
 		{Title: "Artists", Path: "/artists"},
 		{Title: "Genres", Path: "/genres"},
+		{Title: "Duplicates", Path: "/duplicates"},
 	}
 }
 

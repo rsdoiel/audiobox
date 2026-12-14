@@ -401,7 +401,7 @@ func TestMDHomeLinksToEveryBrowsePageAndTheyAllWork(t *testing.T) {
 			t.Errorf("home links to %s, which answers %d", l.Path, resp.StatusCode)
 		}
 	}
-	if len(mdBrowsePages) != 3 {
-		t.Errorf("mdBrowsePages has %d entries, want 3", len(mdBrowsePages))
+	if len(mdBrowsePages) != 4 {
+		t.Errorf("mdBrowsePages has %d entries, want 4", len(mdBrowsePages))
 	}
 }
