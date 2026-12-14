@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+    <title>audiobox</title>
+    <link rel="stylesheet" href="/css/site.css">
+</head>
+<body>
+<a href="#main-content" class="visually-hidden">skip to main content</a>
+<nav>
+<ul>
+    <li><a href="index.html">Home</a></li>
+    <li><a href="LICENSE">LICENSE</a></li>
+    <li><a href="INSTALL.html">INSTALL</a></li>
+    <li><a href="user_manual.html">User Manual</a></li>
+    <li><a href="about.html">About</a></li>
+    <li><a href="https://github.com/rsdoiel/audiobox">Code Repository</a></li>
+</ul>
+</nav>
+<section id="main-content">
+<p>audiobox playlist — saved playlists</p>
+<p>SYNOPSIS</p>
+<p>audiobox playlist list audiobox playlist show ID audiobox playlist
+save NAME TRACK_ID… audiobox playlist delete ID audiobox playlist export
+ID audiobox playlist import FILE [NAME]</p>
+<p>DESCRIPTION</p>
+<p>The same playlists the web player saves and loads.</p>
+<p>list prints each playlist: its ID, name and track count. show prints
+the tracks of one playlist, in order, like search does. save saves the
+tracks with the given IDs (find them with search or show) under NAME,
+and prints the new playlist’s ID. delete removes a playlist; its tracks
+stay in the collection. export writes the playlist to standard output as
+OPML 2.0. -fmt does not apply to export. import reads an OPML file and
+creates a playlist from it. Each outline is matched back to a track by
+file path; those that match nothing are skipped and counted. NAME
+overrides the title in the file.</p>
+<p>OPTIONS</p>
+<p>-fmt text|json|yaml|xml output format (default: text)</p>
+<p>EXIT STATUS</p>
+<p>1 no playlist or track has the ID given 2 an unknown subcommand, or a
+missing NAME, ID, track or FILE 65 the file given to import is not OPML
+66 the file given to import does not exist</p>
+<p>EXAMPLES</p>
+<p>audiobox playlist list audiobox playlist save “Morning”
+550e8400-e29b-41d4-a716-446655440000 audiobox playlist export
+7c9e6679-7425-40de-944b-e07fc1f90ae7 &gt;morning.opml audiobox playlist
+import morning.opml</p>
+</section>
+<footer>
+<p>audiobox</p>
+</footer>
+</body>
+</html>

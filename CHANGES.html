@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+    <title>audiobox</title>
+    <link rel="stylesheet" href="/css/site.css">
+</head>
+<body>
+<a href="#main-content" class="visually-hidden">skip to main content</a>
+<nav>
+<ul>
+    <li><a href="index.html">Home</a></li>
+    <li><a href="LICENSE">LICENSE</a></li>
+    <li><a href="INSTALL.html">INSTALL</a></li>
+    <li><a href="user_manual.html">User Manual</a></li>
+    <li><a href="about.html">About</a></li>
+    <li><a href="https://github.com/rsdoiel/audiobox">Code Repository</a></li>
+</ul>
+</nav>
+<section id="main-content">
+<h1 id="changes">Changes</h1>
+<p>Reconstructed for v0.0.1 to v0.0.5 from each tag’s
+<code>codemeta.json</code> release notes; maintained going forward.</p>
+<h2 id="v0.0.6-2026-12-14">v0.0.6 — 2026-12-14</h2>
+<h3 id="changed">Changed</h3>
+<ul>
+<li><strong>Cross-origin defaults are closed.</strong> No
+<code>Access-Control-Allow-Origin</code> header is sent unless
+<code>corsOrigin</code> in <code>audio.yaml</code> names an origin (or
+<code>*</code>). <strong>An application on another origin that uses the
+API must now set <code>corsOrigin</code>.</strong> A request whose
+<code>Host</code> does not name the server is refused, and a POST, PUT,
+PATCH or DELETE sent by a page on another site is refused by its
+<code>Origin</code> and <code>Sec-Fetch-Site</code>. Before, every
+response allowed any origin and a foreign page could shut the server
+down.</li>
+<li><strong>Exit status follows the workspace convention.</strong> 0
+success; 1 nothing found or no such record, playlist, track, show or
+episode; 2 a wrong command line; then 65, 66, 69, 70, 74, 75, 77 and 78
+for what went wrong (see EXIT STATUS in the man page). <strong>For
+scripts:</strong> a search with no results now exits 1 (it exited 0 and
+printed text), <code>delete</code> of a missing ID exits 1 (it printed
+“Deleted” and exited 0), and <code>-fmt csv</code> exits 2 (it fell back
+to text). With <code>-fmt json</code> an error is also written to
+standard output as <code>{"error","class","code"}</code>.</li>
+<li><strong>The terminal player is gone</strong>, with its beep and
+termlib dependencies. Playback is from a web browser. ffmpeg is no
+longer required.</li>
+<li><strong>Help and the man pages name the program
+<code>audiobox</code></strong>, not the path it was run by.</li>
+<li><strong>The web player bundle is committed</strong>, so
+<code>go install</code> works.</li>
+<li><strong><code>podcast list</code> and
+<code>/api/podcasts/shows</code> list a subscription before its first
+sync</strong>, with no episodes and “not synced yet”; both used to list
+only what a sync had stored.</li>
+<li><strong>The installer’s Linux menu step survives
+<code>make generate</code></strong>:
+<code>add_launcher_block.bash</code> puts
+<code>installer_launcher.block</code> back after <code>cmt</code>
+rewrites <code>installer.sh</code>, and tests guard it.</li>
+</ul>
+<h3 id="added">Added</h3>
+<ul>
+<li><strong>Podcasts.</strong> Subscriptions are the list items in
+<code>~/Audio/Podcasts/subscriptions.md</code>.
+<ul>
+<li><em>Sync</em> reads every feed, catalogs new episodes and downloads
+the newest 3 of each show’s fresh episodes
+(<code>podcastAutoDownload</code> in <code>audio.yaml</code> sets
+another number; a negative one turns it off). A feed that cannot be read
+is reported and the rest go on.</li>
+<li><em>Catch up</em> on a back catalog with
+<code>podcast get-since SHOW DATE</code> and
+<code>podcast get-range SHOW FROM TO</code>, or the slider and Download
+now in a show’s view. Dates are UTC with the local date in parentheses
+where it differs. A range of more than 500 episodes is refused.</li>
+<li><em>Listen</em> from the queue next to music; an episode’s end moves
+on to the next queued track. Mark an episode listened or keep it; the
+sweep deletes listened episodes older than the retention period, except
+those kept; <code>podcast migrate</code> moves an episode into the music
+library.</li>
+<li><em>Unsubscribe</em> with <code>podcast remove LABEL</code>,
+<code>DELETE /api/podcasts/subscriptions/{label}</code>, or the
+Unsubscribe button inside an open show. It removes only that line from
+<code>subscriptions.md</code> and keeps episodes already stored.</li>
+<li><em>The Podcasts tab</em> has one clickable row per subscription; a
+show’s view groups Downloaded, New and Listened episodes with labeled
+Queue and Download buttons, and shows size and duration (a duration
+estimated from the size is marked <code>~</code>).</li>
+</ul></li>
+<li><strong>Command-line verbs for what the web player does:</strong>
+<code>list genres</code> and <code>list folders</code>;
+<code>playlist list|show|save|delete|export|import</code> (OPML);
+<code>podcast list|add|remove|sync|get|get-since|get-range|mark|delete|migrate|sweep</code>.
+Verbs take no options.</li>
+<li><strong><code>audiobox help index</code></strong> lists the help
+topics; each has its own man page, <code>audiobox-TOPIC.7</code>, built
+by <code>make build</code>.</li>
+<li><strong>Markdown Web service.</strong> The same server answers
+Markdown clients (cmarkbrowser, BonBon, curl): <code>/</code> and
+<code>/search</code> return Markdown when <code>Accept</code> asks for
+it, and every page is always at <code>/x.md</code>. Browse pages for
+albums, artists and genres, <code>.m3u</code> playlists and Play all
+links, and OpenSearch discovery by the <code>Link</code> header.</li>
+<li><strong>Discovery files:</strong> <code>/.well-known/toc.opml</code>
+and <code>/.well-known/bonbon.json</code> (<code>urlSearch</code>,
+absolute, no query).</li>
+<li><strong>A Genres tab</strong>, <code>/api/list/genres</code>, and a
+genre filter on <code>/api/tracks</code>.</li>
+<li><strong>Installable web app (PWA):</strong> manifest, icons and
+service worker.</li>
+<li><strong>A Linux application-menu entry</strong>, installed from the
+release zip; starting a second copy opens the running server instead of
+failing.</li>
+<li><strong>Search:</strong> tab-scoped Artists and Titles results and
+Add All.</li>
+</ul>
+<h3 id="fixed">Fixed</h3>
+<ul>
+<li><strong>Downloads from feeds that serve audio as
+<code>binary/octet-stream</code></strong> (Substack) no longer fail; a
+page or any other non-audio type is still refused.</li>
+<li><strong>Pressing Sync Podcasts, Sweep Podcasts, Scan or Sweep a
+second time</strong> no longer leaves the button disabled.</li>
+<li><strong>The podcast API answers <code>[]</code>, not
+<code>null</code>,</strong> for an empty list of shows, subscriptions or
+episodes, so a show with no episodes opens.</li>
+<li><strong>The A-Z jump bar</strong> lands on the right row (it prefers
+the filed-under row and scrolls by panel rectangle).</li>
+<li><strong>Episode sizes</strong> are filled in for episodes cataloged
+before sizes were kept.</li>
+</ul>
+<h2 id="v0.0.5-2026-07-17">v0.0.5 — 2026-07-17</h2>
+<h3 id="changed-1">Changed</h3>
+<ul>
+<li><strong>Albums and Folders tabs resolve tracks by exact
+directory</strong> rather than a tag search, which fixes albums that
+appeared empty or pulled in tracks from a similarly named sibling
+(“Travel” and “Travels with Jack”).</li>
+<li><strong>Exact field-scoped queries</strong> (<code>album:</code>,
+<code>artist:</code>, <code>title:</code>) no longer fall back to fuzzy
+matching on zero results; only free-text queries get typo
+tolerance.</li>
+<li><strong>Artists tab:</strong> clicking an artist shows their albums
+first, each with its own add-to-queue button.</li>
+<li><strong>Albums tab:</strong> plain text filters by album or artist
+name; the <code>album:</code>, <code>artist:</code>, <code>title:</code>
+and <code>genre:</code> prefixes are documented in the search box.</li>
+<li><strong>Folders tab:</strong> the browse tree expands every
+directory at every depth (it stopped at two), each selectable,
+toggleable and queueable.</li>
+<li><strong>Librarian-style sort</strong> for Albums, Artists and
+Titles: a leading “The”, “A” or “An” is ignored for filing; the
+displayed text is unchanged.</li>
+<li><strong>Queue shuffle</strong> protects a track only once playback
+has started, so a newly built, unplayed queue reshuffles fully.</li>
+</ul>
+<h3 id="added-1">Added</h3>
+<ul>
+<li><strong>An A-Z jump bar</strong> on Albums, Artists and Titles that
+stays visible while scrolling; an entry is reachable from its
+filed-under letter and from its literal first-word letter.</li>
+<li><strong>Playlists import and export as OPML 2.0.</strong> Tracks are
+matched by file path, not database ID, so playlists survive a rescan.
+“Build Playlist…” makes a playlist from an artist name substring, a
+release year range and one-off folder exclusions.</li>
+<li><strong>WAV metadata:</strong> a RIFF
+<code>LIST</code>/<code>INFO</code> parser is the fallback tag source
+for <code>.wav</code> files, recovering artist, title, album and genre
+when they are embedded.</li>
+</ul>
+<h3 id="fixed-1">Fixed</h3>
+<ul>
+<li>A library laid out as
+<code>Music/Albums/&lt;Album&gt;/track.wav</code> no longer takes the
+container folder name (“Music”) as the artist.</li>
+</ul>
+<h2 id="v0.0.4-2026-05-29">v0.0.4 — 2026-05-29</h2>
+<h3 id="added-2">Added</h3>
+<ul>
+<li><strong>A Folders tab:</strong> a two-level browse tree with
+per-folder ON/OFF toggles. The exclusions are saved in
+<code>audio.yaml</code> and applied to the Albums, Artists and Titles
+views.</li>
+<li><strong>Playlists:</strong> save the queue as a named playlist; load
+or delete saved playlists from a Playlists tab (the schema gains the
+<code>playlists</code> and <code>playlist_tracks</code> tables).</li>
+<li><strong>Network sharing:</strong> the Share button enables LAN
+access on a chosen IPv4 address; write operations are limited to
+loopback clients; the address is kept in the configuration.</li>
+<li><strong>Grouped search results</strong> (Albums, Artists, Titles,
+Tracks) with per-group Add All and per-item add and remove buttons.</li>
+<li><strong>Player:</strong> an always-visible now-playing panel, a
+folder context line, a queue runtime estimate, per-item remove,
+auto-advance at the end of a track, and no autoplay when adding to the
+queue.</li>
+<li><strong>An elapsed-time indicator</strong> during scan and
+sweep.</li>
+</ul>
+<h3 id="changed-2">Changed</h3>
+<ul>
+<li><strong><code>content_url</code> values are stored relative to
+<code>AudioDir</code>;</strong> a migration converts absolute paths when
+the database is opened.</li>
+</ul>
+<h3 id="fixed-2">Fixed</h3>
+<ul>
+<li>The scan, sweep and share status buttons read their DOM elements at
+click time, which removes null-reference errors in the polling
+callbacks.</li>
+<li>The share listener restarts 300 ms later, so the HTTP response is
+delivered before the connection closes.</li>
+</ul>
+<h2 id="v0.0.3-2026-05-05">v0.0.3 — 2026-05-05</h2>
+<h3 id="added-3">Added</h3>
+<ul>
+<li><strong>A shuffle feature</strong> and other web UI
+improvements.</li>
+<li><strong>Better deployment on macOS.</strong></li>
+</ul>
+<h3 id="fixed-3">Fixed</h3>
+<ul>
+<li>Bugs with missing audio file metadata.</li>
+</ul>
+<h2 id="v0.0.2-2026-05-02">v0.0.2 — 2026-05-02</h2>
+<h3 id="changed-3">Changed</h3>
+<ul>
+<li><strong>The web UI initializes the collection on first
+run.</strong></li>
+</ul>
+<h3 id="fixed-4">Fixed</h3>
+<ul>
+<li>Display bugs in the terminal player.</li>
+</ul>
+<h2 id="v0.0.1-2026-05-02">v0.0.1 — 2026-05-02</h2>
+<h3 id="added-4">Added</h3>
+<ul>
+<li><strong>Listening with <code>audiobox</code></strong> through a
+terminal player, and a web UI from the server action.</li>
+</ul>
+</section>
+<footer>
+<p>audiobox</p>
+</footer>
+</body>
+</html>

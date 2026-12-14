@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+    <title>audiobox</title>
+    <link rel="stylesheet" href="/css/site.css">
+</head>
+<body>
+<a href="#main-content" class="visually-hidden">skip to main content</a>
+<nav>
+<ul>
+    <li><a href="index.html">Home</a></li>
+    <li><a href="LICENSE">LICENSE</a></li>
+    <li><a href="INSTALL.html">INSTALL</a></li>
+    <li><a href="user_manual.html">User Manual</a></li>
+    <li><a href="about.html">About</a></li>
+    <li><a href="https://github.com/rsdoiel/audiobox">Code Repository</a></li>
+</ul>
+</nav>
+<section id="main-content">
+<p>audiobox sweep — remove stale database records</p>
+<p>SYNOPSIS</p>
+<p>audiobox sweep</p>
+<p>DESCRIPTION</p>
+<p>Compares every content_url stored in the database against the
+filesystem. Any record whose file no longer exists inside ~/Audio is
+permanently removed from the database and the full-text search
+index.</p>
+<p>A summary line reports how many records were removed.</p>
+<p>EXAMPLES</p>
+<p>audiobox sweep</p>
+</section>
+<footer>
+<p>audiobox</p>
+</footer>
+</body>
+</html>

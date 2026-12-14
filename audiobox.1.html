@@ -5,24 +5,23 @@
     <link rel="stylesheet" href="/css/site.css">
 </head>
 <body>
+<a href="#main-content" class="visually-hidden">skip to main content</a>
 <nav>
 <ul>
-    <li><a href="/">Home</a></li>
-    <li><a href="index.html">README</a></li>
+    <li><a href="index.html">Home</a></li>
     <li><a href="LICENSE">LICENSE</a></li>
     <li><a href="INSTALL.html">INSTALL</a></li>
     <li><a href="user_manual.html">User Manual</a></li>
     <li><a href="about.html">About</a></li>
-    <!-- <li><a href="search.html">Search</a></li> -->
-    <li><a href="https://github.com/rsdoiel/audiobox">GitHub</a></li>
+    <li><a href="https://github.com/rsdoiel/audiobox">Code Repository</a></li>
 </ul>
 </nav>
-<section>
-<p>./bin/audiobox(1) — audio collection metadata manager</p>
+<section id="main-content">
+<p>audiobox(1) — audio collection metadata manager</p>
 <p>SYNOPSIS</p>
-<p>./bin/audiobox [OPTIONS] [ACTION [PARAMETERS]]</p>
-<p>Running ./bin/audiobox with no arguments starts the web service and
-opens the collection in the default browser.</p>
+<p>audiobox [OPTIONS] [ACTION [PARAMETERS]]</p>
+<p>Running audiobox with no arguments starts the web service and opens
+the collection in the default browser.</p>
 <p>OPTIONS</p>
 <p>-h, -help display this help message</p>
 <p>-l, -license display license information</p>
@@ -31,28 +30,68 @@ opens the collection in the default browser.</p>
 (default: text)</p>
 <p>ACTIONS</p>
 <p>(default) Start the web service and open the collection in the
-default browser. Equivalent to running “./bin/audiobox server”.</p>
+default browser. Equivalent to running “audiobox server”.</p>
 <p>init Initialise (or upgrade) the standard ~/Audio audiobox
 installation.</p>
 <p>scan Walk ~/Audio and ingest every audio file found.</p>
-<p>list [albums|artists|titles] List distinct albums, artists, or titles
+<p>list [albums|artists|titles|genres|folders] List distinct albums,
+artists, titles or genres, or the folders with their track counts
 (default: albums).</p>
 <p>search QUERY Search records by title, album, or artist.</p>
 <p>show ID Display full metadata for the record with the given UUID.</p>
 <p>delete ID Remove the record with the given UUID from the
 collection.</p>
-<p>server Start a localhost web server and open the default browser.</p>
+<p>playlist list|show|save|delete|export|import Work with saved
+playlists, including OPML export and import; see “audiobox help
+playlist”.</p>
+<p>podcast
+list|add|remove|sync|get|get-since|get-range|mark|delete|migrate|sweep
+Subscribe to podcasts, sync feeds and manage episodes; see “audiobox
+help podcast”.</p>
+<p>server Start a localhost web server and open the default browser. The
+same server answers a Markdown browser (BonBon, cmarkbrowser) with
+Markdown pages and playlists; see “audiobox help server” and GET
+/api/help.</p>
 <p>sweep Remove database records whose audio files are no longer present
 on disk.</p>
-<p>player Start the terminal (TUI) player.</p>
-<p>help [ACTION] Display detailed help for an action.</p>
+<p>help [TOPIC] Display detailed help for a topic. “audiobox help index”
+lists the topics.</p>
 <p>EXAMPLES</p>
-<p>./bin/audiobox ./bin/audiobox init ./bin/audiobox scan ./bin/audiobox
-sweep ./bin/audiobox list artists ./bin/audiobox search “Bach”
-./bin/audiobox show 550e8400-e29b-41d4-a716-446655440000 ./bin/audiobox
-delete 550e8400-e29b-41d4-a716-446655440000 ./bin/audiobox player</p>
+<p>audiobox audiobox init audiobox scan audiobox sweep audiobox list
+artists audiobox search “Bach” audiobox show
+550e8400-e29b-41d4-a716-446655440000 audiobox delete
+550e8400-e29b-41d4-a716-446655440000</p>
+<p>EXIT STATUS</p>
+<p>audiobox follows the workspace exit-code convention: 0 and 1 answer
+the question that was asked, 2 says the command line was wrong, and the
+numbers above that say what went wrong, so a script can tell them
+apart.</p>
+<p>0 ok success; a listing that matches nothing is still success 1
+negative the command ran and the answer is no: a search found nothing,
+or no record, playlist, track, podcast show or episode has the name or
+ID given; an episode that was never downloaded cannot be migrated 2
+usage the command line is wrong and nothing was attempted: an unknown
+option, action, subcommand, help topic, list category or -fmt value, a
+missing, surplus or blank argument, a bad share address, a destination
+outside ~/Audio 65 data the database is not a database, or is corrupt; a
+file given to playlist import is not OPML 66 no_input the collection’s
+audio.yaml, or a file named on the command line, is missing; run
+“audiobox init” 69 unavailable the server could not listen for
+connections, or a podcast feed or episode could not be fetched 70
+internal a bug, or an error nothing classified 74 io a read or write
+failed part way 75 temp_fail the database is locked by another process;
+try again 77 no_permission the operating system refused access 78 config
+audio.yaml is present but cannot be parsed</p>
+<p>An error is written to standard error as one line starting with
+“audiobox:”. With -fmt json, standard output is always valid JSON, and a
+failure is also written there as an object, for example {“error”: “no
+record with id x”, “class”: “negative”, “code”: 1}. A warning is plain
+text on standard error only.</p>
 <p>SEE ALSO</p>
-<p>./bin/audiobox(1) man page, https://github.com/rsdoiel/audiobox</p>
+<p>audiobox(1) man page, https://github.com/rsdoiel/audiobox</p>
 </section>
+<footer>
+<p>audiobox</p>
+</footer>
 </body>
 </html>

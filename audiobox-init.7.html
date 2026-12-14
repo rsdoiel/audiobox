@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+    <title>audiobox</title>
+    <link rel="stylesheet" href="/css/site.css">
+</head>
+<body>
+<a href="#main-content" class="visually-hidden">skip to main content</a>
+<nav>
+<ul>
+    <li><a href="index.html">Home</a></li>
+    <li><a href="LICENSE">LICENSE</a></li>
+    <li><a href="INSTALL.html">INSTALL</a></li>
+    <li><a href="user_manual.html">User Manual</a></li>
+    <li><a href="about.html">About</a></li>
+    <li><a href="https://github.com/rsdoiel/audiobox">Code Repository</a></li>
+</ul>
+</nav>
+<section id="main-content">
+<p>audiobox init — initialise or upgrade the standard audiobox
+installation</p>
+<p>SYNOPSIS</p>
+<p>audiobox init</p>
+<p>DESCRIPTION</p>
+<p>Creates and populates ~/Audio with the standard audiobox layout.
+Running init again is safe — it only creates what is missing.</p>
+<p>Files and directories created:</p>
+<pre><code>~/Audio/                 root audio directory
+~/Audio/audio.yaml       collection configuration
+~/Audio/audio.db         SQLite3 metadata database
+~/Audio/Music/           sub-directory for music
+~/Audio/Podcasts/        sub-directory for podcasts
+~/Audio/Theater/         sub-directory for theatre recordings
+~/Audio/Books/           sub-directory for audiobooks</code></pre>
+<p>The description in audio.yaml is set to “Audio collections for USER”
+where USER is the current login name.</p>
+<p>EXAMPLES</p>
+<p>audiobox init</p>
+</section>
+<footer>
+<p>audiobox</p>
+</footer>
+</body>
+</html>

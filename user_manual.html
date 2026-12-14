@@ -5,19 +5,18 @@
     <link rel="stylesheet" href="/css/site.css">
 </head>
 <body>
+<a href="#main-content" class="visually-hidden">skip to main content</a>
 <nav>
 <ul>
-    <li><a href="/">Home</a></li>
-    <li><a href="index.html">README</a></li>
+    <li><a href="index.html">Home</a></li>
     <li><a href="LICENSE">LICENSE</a></li>
     <li><a href="INSTALL.html">INSTALL</a></li>
     <li><a href="user_manual.html">User Manual</a></li>
     <li><a href="about.html">About</a></li>
-    <!-- <li><a href="search.html">Search</a></li> -->
-    <li><a href="https://github.com/rsdoiel/audiobox">GitHub</a></li>
+    <li><a href="https://github.com/rsdoiel/audiobox">Code Repository</a></li>
 </ul>
 </nav>
-<section>
+<section id="main-content">
 <h1 id="user-manual">User Manual</h1>
 <ul>
 <li><a href="./">README</a></li>
@@ -25,6 +24,79 @@
 <li><a href="INSTALL.html">Installation</a></li>
 <li><a href="TODO.html">To do list</a></li>
 </ul>
+<h2 id="using-audiobox-from-a-markdown-browser">Using audiobox from a
+Markdown browser</h2>
+<p>The server that opens the player also answers Markdown browsers such
+as BonBon and cmarkbrowser. Start <code>audiobox</code> (or
+<code>audiobox server share IP_ADDRESS</code> to reach it from another
+machine) and point the browser at its address, for example
+<code>http://localhost:8010/</code>. A Markdown browser is sent Markdown
+pages; a web browser is sent the player. You do not need a special
+address.</p>
+<ul>
+<li><strong>Pages.</strong> The home page links to Albums, Artists and
+Genres; each album, artist and genre has its own page listing its
+tracks. Long lists are paged with “Previous” and “Next” links.</li>
+<li><strong>Search.</strong> In cmarkbrowser press <code>S</code> and
+type words (the same queries as the player’s search box:
+<code>artist:Gould</code>, <code>genre:Baroque</code>,
+<code>/regex/</code>). In BonBon use the search box in the address
+bar.</li>
+<li><strong>Moving around.</strong> <code>/.well-known/toc.opml</code>
+lists the pages, so cmarkbrowser’s <code>]</code> and <code>[</code>
+keys and BonBon’s arrows step through Home, Albums, Artists and
+Genres.</li>
+<li><strong>Playing.</strong> A track and a “Play all” link are links to
+audio. The Markdown browsers show the address and offer a download, but
+do not play it. Give the address to a player instead, for example
+<code>vlc http://localhost:8010/genre.m3u?name=Rock</code> or
+<code>mpv --no-video</code> with the same address.</li>
+<li><strong>Same address, different file.</strong> Every page also has
+an address that always answers Markdown, such as <code>/index.md</code>
+and <code>/albums.md</code>. The player’s page links to
+<code>/index.md</code> for a client that reads HTML first.</li>
+</ul>
+<p>The pages are read-only and show only what the player shows (the
+excluded folders stay hidden). A page answers only a request whose
+<code>Host</code> names the server: an IP address,
+<code>localhost</code>, or, while sharing, the machine’s name. The list
+of every route and its parameters is at <code>/api/help</code>.</p>
+<h2 id="podcasts">Podcasts</h2>
+<p>Podcasts are listened to in the web player, next to the music, and
+managed from the Podcasts tab or from the command line. Both do the same
+things; <code>audiobox help podcast</code> is the reference.</p>
+<ul>
+<li><strong>Subscribe.</strong> Add a show with the form at the bottom
+of the Podcasts tab, or
+<code>audiobox podcast add LABEL FEED_URL</code>. Subscriptions are the
+list items in <code>~/Audio/Podcasts/subscriptions.md</code>, so you can
+also edit that file. A new subscription is listed at once and shows “not
+synced yet”.</li>
+<li><strong>Sync.</strong> Sync Podcasts (or
+<code>audiobox podcast sync</code>) reads every feed, catalogs new
+episodes and downloads the newest 3 of each show’s fresh episodes.
+<code>podcastAutoDownload</code> in <code>audio.yaml</code> sets another
+number; a negative one turns downloading off. A feed that cannot be read
+is reported and the others carry on.</li>
+<li><strong>Catch up.</strong> Open a show and use the slider and
+Download now, or <code>audiobox podcast get-since SHOW DATE</code> and
+<code>get-range SHOW FROM TO</code>, to download older episodes. Dates
+are <code>YYYY-MM-DD</code> and read as UTC; lists show the local date
+in parentheses where it differs.</li>
+<li><strong>Listen.</strong> Downloaded episodes have a Queue button and
+play in the same queue as music, so an episode’s end moves on to the
+next queued track. Mark an episode listened, or keep it to exempt it
+from the sweep.</li>
+<li><strong>Tidy up.</strong> Sweep Podcasts (or
+<code>podcast sweep</code>) deletes listened episodes older than the
+retention period, except those marked keep. Unsubscribe (inside an open
+show, or <code>audiobox podcast remove LABEL</code>) stops syncing a
+show and removes its line from <code>subscriptions.md</code>; episodes
+already stored are kept until swept or deleted.</li>
+</ul>
 </section>
+<footer>
+<p>audiobox</p>
+</footer>
 </body>
 </html>

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+    <title>audiobox</title>
+    <link rel="stylesheet" href="/css/site.css">
+</head>
+<body>
+<a href="#main-content" class="visually-hidden">skip to main content</a>
+<nav>
+<ul>
+    <li><a href="index.html">Home</a></li>
+    <li><a href="LICENSE">LICENSE</a></li>
+    <li><a href="INSTALL.html">INSTALL</a></li>
+    <li><a href="user_manual.html">User Manual</a></li>
+    <li><a href="about.html">About</a></li>
+    <li><a href="https://github.com/rsdoiel/audiobox">Code Repository</a></li>
+</ul>
+</nav>
+<section id="main-content">
+<p>audiobox list — list albums, artists, titles, genres, or folders</p>
+<p>SYNOPSIS</p>
+<p>audiobox list [albums|artists|titles|genres|folders]</p>
+<p>DESCRIPTION</p>
+<p>Prints a sorted, deduplicated list of the chosen category. folders
+lists each folder of the collection with its track count. Defaults to
+albums when the category is omitted.</p>
+<p>OPTIONS</p>
+<p>-fmt text|json|yaml|xml output format (default: text)</p>
+<p>EXAMPLES</p>
+<p>audiobox list audiobox list artists audiobox list genres audiobox
+list folders audiobox -fmt json list titles</p>
+</section>
+<footer>
+<p>audiobox</p>
+</footer>
+</body>
+</html>
