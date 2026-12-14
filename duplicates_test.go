@@ -169,3 +169,47 @@ func TestFindDuplicateAlbumsOnTheScratchLibrary(t *testing.T) {
 		t.Error("the finder changed a row or a file")
 	}
 }
+
+func TestFindAlbumRepeatsReportsTheStrayCopyAndNothingElse(t *testing.T) {
+	col, cleanup := setupTestCollection(t)
+	defer cleanup()
+	buildDuplicatesLibrary(t, col)
+	if err := col.ScanDirectories(); err != nil {
+		t.Fatal(err)
+	}
+	before := snapshot(t, col)
+
+	reps, err := col.FindAlbumRepeats()
+	if err != nil {
+		t.Fatalf("FindAlbumRepeats: %v", err)
+	}
+	if len(reps) != 1 {
+		t.Fatalf("got %d repeats, want 1: %+v", len(reps), reps)
+	}
+	r := reps[0]
+	if filepath.Base(r.Album.Dir) != "Fond" || r.Title != "Fafa" || len(r.Files) != 2 {
+		t.Errorf("repeat = album %q title %q files %v; want Fond, Fafa, 2 files", r.Album.Dir, r.Title, r.Files)
+	}
+	if len(r.Reasons) == 0 {
+		t.Error("a repeat must say why")
+	}
+	if after := snapshot(t, col); after != before {
+		t.Error("the finder changed a row or a file")
+	}
+}
+
+// Two tracks that share a title on different discs, or at different
+// positions, are not a repeat.
+func TestAlbumRepeatsIgnoreSameTitleAtAnotherPosition(t *testing.T) {
+	tr := func(name string, disc, n int, sum string) AudioInfo {
+		return AudioInfo{Name: name, DiscNumber: disc, TrackNumber: n, Checksum: sum,
+			ContentURL: "A/x/" + name, ByArtist: []Agent{{Name: "B"}}}
+	}
+	reps := albumRepeats(Album{Name: "x", Dir: "A/x"}, []AudioInfo{
+		tr("Interlude", 1, 5, "a"), tr("Interlude", 2, 5, "b"), tr("Interlude", 1, 9, "c"),
+		tr("Same Bytes", 1, 1, "z"), tr("Other Name", 1, 2, "z"),
+	})
+	if len(reps) != 1 || len(reps[0].Files) != 2 {
+		t.Fatalf("repeats = %+v; want only the two files with one checksum", reps)
+	}
+}

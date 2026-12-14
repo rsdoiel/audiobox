@@ -352,3 +352,114 @@ func (c *Collection) FindDuplicateAlbums() ([]DuplicatePair, error) {
 	})
 	return pairs, nil
 }
+
+/** AlbumRepeat is a recording that one album holds more than once, such as a
+ * stray "01 Fafa(1).mp3" beside "01 Fafa.mp3". It is a finding to read; merge
+ * does not touch it and nothing deletes the extra file.
+ *
+ * Parameters:
+ *   Album   (Album)    — the album that holds the repeat
+ *   Title   (string)   — the track's title as the first file tags it
+ *   Files   ([]string) — the files, paths relative to the audio directory
+ *   Reasons ([]string) — why they are one recording
+ */
+type AlbumRepeat struct {
+	Album   Album    `json:"album"`
+	Title   string   `json:"title"`
+	Files   []string `json:"files"`
+	Reasons []string `json:"reasons"`
+}
+
+// albumRepeats finds the repeats inside one album: files with one checksum,
+// or the same artist, title, disc and track number. The same title at
+// another disc or position is a different track.
+func albumRepeats(a Album, tracks []AudioInfo) []AlbumRepeat {
+	type group struct {
+		title   string
+		files   []string
+		reasons []string
+	}
+	var order []string
+	groups := map[string]*group{}
+	add := func(key, title, file, reason string) {
+		g, ok := groups[key]
+		if !ok {
+			g = &group{title: title}
+			groups[key] = g
+			order = append(order, key)
+		}
+		for _, f := range g.files {
+			if f == file {
+				return
+			}
+		}
+		g.files = append(g.files, file)
+		for _, r := range g.reasons {
+			if r == reason {
+				return
+			}
+		}
+		g.reasons = append(g.reasons, reason)
+	}
+	bySum := map[string][]AudioInfo{}
+	byPos := map[string][]AudioInfo{}
+	for _, t := range tracks {
+		if t.Checksum != "" {
+			bySum["s|"+t.Checksum] = append(bySum["s|"+t.Checksum], t)
+		}
+		artist := ""
+		if len(t.ByArtist) > 0 {
+			artist = normalizeName(t.ByArtist[0].Name)
+		}
+		k := fmt.Sprintf("p|%s|%s|%d|%d", artist, normalizeName(t.Name), t.DiscNumber, t.TrackNumber)
+		byPos[k] = append(byPos[k], t)
+	}
+	for k, ts := range bySum {
+		if len(ts) > 1 {
+			for _, t := range ts {
+				add(k, t.Name, t.ContentURL, "the files are byte-identical")
+			}
+		}
+	}
+	for k, ts := range byPos {
+		if len(ts) > 1 {
+			for _, t := range ts {
+				add(k, t.Name, t.ContentURL, "same title at the same disc and track number")
+			}
+		}
+	}
+	sort.Strings(order)
+	var out []AlbumRepeat
+	for _, k := range order {
+		g := groups[k]
+		sort.Strings(g.files)
+		out = append(out, AlbumRepeat{Album: a, Title: g.title, Files: g.files, Reasons: g.reasons})
+	}
+	return out
+}
+
+/** FindAlbumRepeats lists the recordings an album holds more than once. It
+ * reads the database and changes nothing.
+ *
+ * Returns:
+ *   []AlbumRepeat — empty (not nil) when there are none
+ *   error         — non-nil on database failure
+ *
+ * Example:
+ *   reps, err := col.FindAlbumRepeats()
+ */
+func (c *Collection) FindAlbumRepeats() ([]AlbumRepeat, error) {
+	albums, err := c.GetAlbumEntries()
+	if err != nil {
+		return nil, err
+	}
+	out := []AlbumRepeat{}
+	for _, a := range albums {
+		tracks, err := c.GetTracksByAlbumDir(a.Dir)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, albumRepeats(a, tracks)...)
+	}
+	return out, nil
+}
