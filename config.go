@@ -581,6 +581,7 @@ func initSchema(db *sql.DB) error {
 	for _, migration := range []string{
 		`ALTER TABLE audio_files ADD COLUMN track_number INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE audio_files ADD COLUMN disc_number  INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE podcast_episodes ADD COLUMN length INTEGER`,
 	} {
 		if _, err := db.Exec(migration); err != nil {
 			if !strings.Contains(err.Error(), "duplicate column name") {

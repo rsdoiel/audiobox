@@ -222,6 +222,7 @@ type PodcastEpisode struct {
 	Title        string
 	Published    string
 	EnclosureURL string
+	Length       int64 // the feed's declared size of the audio in bytes; 0 if unknown
 	ContentURL   string
 	Duration     string
 	Status       string
@@ -492,6 +493,76 @@ func (c *Collection) upsertFeed(feedURL, label, etag, lastModified, lastErr stri
 	return nil
 }
 
+// enclosureLength is the size in bytes the feed declares for an item's first
+// enclosure, or 0 if it declares none or something unusable. Feeds sometimes
+// lie (0, or a size for a different file), so it is a guide, not a fact.
+func enclosureLength(item *gofeed.Item) int64 {
+	if len(item.Enclosures) == 0 {
+		return 0
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(item.Enclosures[0].Length), 10, 64)
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
+}
+
+func nullableInt(n int64) interface{} {
+	if n <= 0 {
+		return nil
+	}
+	return n
+}
+
+/** EstimatedPodcastDuration guesses how long an episode plays from its size,
+ * for feeds that declare no duration. It assumes 64 kbit/s, which is typical
+ * of spoken-word podcasts; a music-quality file will play for less.
+ *
+ * Parameters:
+ *   length (int64) — the audio's size in bytes
+ *
+ * Returns:
+ *   time.Duration — the estimate; 0 when the size is unknown
+ *
+ * Example:
+ *   EstimatedPodcastDuration(12_000_000) // 25m0s
+ */
+func EstimatedPodcastDuration(length int64) time.Duration {
+	if length <= 0 {
+		return 0
+	}
+	return time.Duration(length/8000) * time.Second
+}
+
+/** FormatPodcastDate shows when an episode was published as its UTC date,
+ * with the date in loc added in parentheses when that is a different day. A
+ * feed's dates are UTC, but a show released in the evening in the western
+ * Pacific is on another calendar day for a listener on the other side of the
+ * date line.
+ *
+ * Parameters:
+ *   published (string)         — an RFC 3339 timestamp, as PodcastEpisode.Published
+ *   loc       (*time.Location) — the listener's zone, usually time.Local
+ *
+ * Returns:
+ *   string — "2026-12-12" or "2026-12-12 (2026-12-11 local)"; "" if published is empty or unparseable
+ *
+ * Example:
+ *   FormatPodcastDate(ep.Published, time.Local)
+ */
+func FormatPodcastDate(published string, loc *time.Location) string {
+	t, err := time.Parse(time.RFC3339, published)
+	if err != nil {
+		return ""
+	}
+	utc := t.UTC().Format("2006-01-02")
+	local := t.In(loc).Format("2006-01-02")
+	if local == utc {
+		return utc
+	}
+	return utc + " (" + local + " local)"
+}
+
 func nullableString(s string) interface{} {
 	if s == "" {
 		return nil
@@ -538,6 +609,12 @@ func (c *Collection) insertEpisode(feedURL, showLabel string, item *gofeed.Item)
 		return "", false, err
 	}
 	if exists {
+		// Episodes cataloged before the length column existed have none.
+		if n := enclosureLength(item); n > 0 {
+			if _, err := c.db.Exec(`UPDATE podcast_episodes SET length = ? WHERE feed_url = ? AND guid = ? AND length IS NULL`, n, feedURL, guid); err != nil {
+				return "", false, fmt.Errorf("recording length of %q: %w", guid, err)
+			}
+		}
 		return "", false, nil
 	}
 
@@ -545,6 +622,7 @@ func (c *Collection) insertEpisode(feedURL, showLabel string, item *gofeed.Item)
 	if len(item.Enclosures) > 0 {
 		enclosureURL = item.Enclosures[0].URL
 	}
+	length := enclosureLength(item)
 	var published string
 	if item.PublishedParsed != nil {
 		published = item.PublishedParsed.UTC().Format(time.RFC3339)
@@ -557,9 +635,9 @@ func (c *Collection) insertEpisode(feedURL, showLabel string, item *gofeed.Item)
 	id := uuid.NewString()
 	_, err = c.db.Exec(`
 		INSERT INTO podcast_episodes
-			(id, feed_url, show_label, guid, title, published, enclosure_url, duration, status)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, id, feedURL, showLabel, guid, item.Title, published, enclosureURL, nullableString(duration), PodcastStatusNew)
+			(id, feed_url, show_label, guid, title, published, enclosure_url, length, duration, status)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, id, feedURL, showLabel, guid, item.Title, published, enclosureURL, nullableInt(length), nullableString(duration), PodcastStatusNew)
 	if err != nil {
 		return "", false, fmt.Errorf("inserting episode %q: %w", guid, err)
 	}
@@ -621,7 +699,7 @@ func itunesDurationToISO8601(raw string) string {
 // into a PodcastEpisode, so the SELECT list and scanPodcastEpisode's Scan
 // call can never drift apart.
 const podcastEpisodeColumns = `id, feed_url, show_label, guid, title, published, enclosure_url,
-	       content_url, duration, status, listened_at, keep, created, updated`
+	       length, content_url, duration, status, listened_at, keep, created, updated`
 
 // rowScanner is satisfied by both *sql.Row and *sql.Rows, so
 // scanPodcastEpisode works for a single-row lookup and a multi-row list.
@@ -635,12 +713,14 @@ type rowScanner interface {
 func scanPodcastEpisode(row rowScanner) (PodcastEpisode, error) {
 	var e PodcastEpisode
 	var feedURL, contentURL, duration, listenedAt sql.NullString
+	var length sql.NullInt64
 	var keep int
 	if err := row.Scan(&e.ID, &feedURL, &e.ShowLabel, &e.GUID, &e.Title, &e.Published,
-		&e.EnclosureURL, &contentURL, &duration, &e.Status, &listenedAt, &keep, &e.Created, &e.Updated); err != nil {
+		&e.EnclosureURL, &length, &contentURL, &duration, &e.Status, &listenedAt, &keep, &e.Created, &e.Updated); err != nil {
 		return PodcastEpisode{}, err
 	}
 	e.FeedURL = feedURL.String
+	e.Length = length.Int64
 	e.ContentURL = contentURL.String
 	e.Duration = duration.String
 	e.ListenedAt = listenedAt.String

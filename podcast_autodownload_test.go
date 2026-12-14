@@ -466,3 +466,68 @@ func TestDownloadPodcastEpisodesBetweenRefusesHugeRange(t *testing.T) {
 		t.Errorf("err = %v, want an ArgError for a range over %d episodes", err, maxPodcastBatch)
 	}
 }
+
+func TestSyncStoresEnclosureLengthAndBackfillsExistingRows(t *testing.T) {
+	col, cleanup := setupTestCollection(t)
+	defer cleanup()
+	feedURL, _ := syncedFiveEpisodeShow(t, col)
+
+	for g, e := range statusByGUID(t, col, feedURL) {
+		if e.Length != 10 { // the test feed declares length="10"
+			t.Errorf("%s Length = %d, want 10", g, e.Length)
+		}
+	}
+
+	// Rows cataloged before the column existed have no length; the next sync
+	// that reads the feed in full fills it in without touching anything else.
+	if _, err := col.db.Exec(`UPDATE podcast_episodes SET length = NULL`); err != nil {
+		t.Fatalf("clearing lengths: %v", err)
+	}
+	res, err := col.SyncPodcasts()
+	if err != nil {
+		t.Fatalf("SyncPodcasts: %v", err)
+	}
+	if res.NewEpisodes != 0 {
+		t.Errorf("NewEpisodes = %d, want 0", res.NewEpisodes)
+	}
+	for g, e := range statusByGUID(t, col, feedURL) {
+		if e.Length != 10 {
+			t.Errorf("after back-fill, %s Length = %d, want 10", g, e.Length)
+		}
+	}
+}
+
+func TestEstimatedPodcastDuration(t *testing.T) {
+	// 64 kbit/s is 8000 bytes a second.
+	for _, c := range []struct {
+		length int64
+		want   time.Duration
+	}{
+		{0, 0}, {-5, 0}, {8000 * 60, time.Minute}, {12_000_000, 25 * time.Minute},
+	} {
+		if got := EstimatedPodcastDuration(c.length); got != c.want {
+			t.Errorf("EstimatedPodcastDuration(%d) = %v, want %v", c.length, got, c.want)
+		}
+	}
+}
+
+func TestFormatPodcastDate(t *testing.T) {
+	la, _ := time.LoadLocation("America/Los_Angeles")
+	akl, _ := time.LoadLocation("Pacific/Auckland")
+	for _, c := range []struct {
+		iso  string
+		loc  *time.Location
+		want string
+	}{
+		{"2026-12-12T11:00:00Z", time.UTC, "2026-12-12"},
+		{"2026-12-12T20:00:00Z", la, "2026-12-12"},
+		{"2026-12-12T03:00:00Z", la, "2026-12-12 (2026-12-11 local)"},
+		{"2026-12-12T20:00:00Z", akl, "2026-12-12 (2026-12-13 local)"},
+		{"", la, ""},
+		{"garbage", la, ""},
+	} {
+		if got := FormatPodcastDate(c.iso, c.loc); got != c.want {
+			t.Errorf("FormatPodcastDate(%q, %v) = %q, want %q", c.iso, c.loc, got, c.want)
+		}
+	}
+}
