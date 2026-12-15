@@ -37,7 +37,9 @@ DESCRIPTION
   The two files must be different files of one recording (the same bytes, or
   the same artist, title, disc and track number) in the same album folder. An
   album folder, the same file twice, files of two albums, and two different
-  recordings are refused (exit 1, with the reason). A file that is not in the
+  recordings are refused (exit 1, with the reason), and so is a file under
+  Podcasts/ or one a podcast episode names (use "{app_name} podcast delete" or
+  "{app_name} podcast sweep"). A file that is not in the
   collection is exit 66, which is also what a second run of the same keep gets,
   because DROP_FILE is gone; a wrong command line is exit 2. To join two albums
   use "{app_name} merge".

@@ -29,6 +29,9 @@ DESCRIPTION
   satisfied. A file that cannot be moved, or whose record cannot be changed, is
   put back and reported; the others carry on, and the exit status is 74.
 
+  An album with a file under Podcasts/, or a file a podcast episode names, is
+  refused (exit 1, with the reason): the podcast commands manage those files.
+
   A pair is refused (exit 1, with the reasons) when KEEP and DROP are the same
   album, are not a likely duplicate pair, or are two releases of one album (a UK
   and an American release, a Deluxe edition): "audiobox duplicates" shows each

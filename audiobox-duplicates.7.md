@@ -28,6 +28,8 @@ DESCRIPTION
   A second list shows a recording that one album holds twice, such as
   "01 Fafa.mp3" beside "01 Fafa(1).mp3". Nothing removes it for you.
 
+  Nothing under Podcasts/ is listed: the podcast commands manage those files.
+
   With -fmt json, yaml or xml the answer has the keys "pairs" and "repeats".
 
 EXAMPLES

@@ -585,3 +585,13 @@ func TestKeepIsInTheHelpIndexAndGeneralHelp(t *testing.T) {
 		t.Error("general help does not list keep")
 	}
 }
+
+// Podcast files belong to the podcast commands; the three help guides for the
+// duplicates tools say so, so a refusal is not a surprise.
+func TestHelpGuidesSayPodcastFilesAreLeftAlone(t *testing.T) {
+	for _, topic := range []string{"duplicates", "merge", "keep"} {
+		if !strings.Contains(helpTopics[topic], "Podcasts/") {
+			t.Errorf("help %s does not mention Podcasts/", topic)
+		}
+	}
+}
