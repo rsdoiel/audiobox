@@ -370,6 +370,24 @@ type AlbumRepeat struct {
 	Reasons []string `json:"reasons"`
 }
 
+func sharesFile(a, b []string) bool {
+	for _, x := range a {
+		if containsString(b, x) {
+			return true
+		}
+	}
+	return false
+}
+
+func containsString(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
 // albumRepeats finds the repeats inside one album: files with one checksum,
 // or the same artist, title, disc and track number. The same title at
 // another disc or position is a different track.
@@ -429,12 +447,43 @@ func albumRepeats(a Album, tracks []AudioInfo) []AlbumRepeat {
 		}
 	}
 	sort.Strings(order)
-	var out []AlbumRepeat
+	// Groups that share a file are one repeat: the same pair found by position
+	// and by checksum is listed once, with both reasons.
+	var merged []*group
 	for _, k := range order {
 		g := groups[k]
+		var into *group
+		var rest []*group
+		for _, m := range merged {
+			if into == nil && sharesFile(m.files, g.files) {
+				into = m
+				continue
+			}
+			rest = append(rest, m)
+		}
+		if into == nil {
+			rest = append(rest, g)
+			merged = rest
+			continue
+		}
+		for _, f := range g.files {
+			if !containsString(into.files, f) {
+				into.files = append(into.files, f)
+			}
+		}
+		for _, r := range g.reasons {
+			if !containsString(into.reasons, r) {
+				into.reasons = append(into.reasons, r)
+			}
+		}
+		merged = append(rest, into)
+	}
+	var out []AlbumRepeat
+	for _, g := range merged {
 		sort.Strings(g.files)
 		out = append(out, AlbumRepeat{Album: a, Title: g.title, Files: g.files, Reasons: g.reasons})
 	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Files[0] < out[j].Files[0] })
 	return out
 }
 

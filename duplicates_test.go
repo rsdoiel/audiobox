@@ -250,3 +250,43 @@ func TestAPIDuplicatesOnAnEmptyLibraryIsEmptyListsNotNull(t *testing.T) {
 		t.Errorf("an empty library answered %s; want empty lists", body)
 	}
 }
+
+// Two files that are the same recording by position and also byte-identical
+// are one repeat with both reasons, not two repeats of the same pair (found on
+// the real library: Help's Ticket To Ride, MarketPlace's two July episodes).
+func TestAlbumRepeatsListASamePairOnceWithEveryReason(t *testing.T) {
+	tr := func(file, sum string) AudioInfo {
+		return AudioInfo{Name: "Ticket To Ride", DiscNumber: 1, TrackNumber: 7, Checksum: sum,
+			ContentURL: "A/Help/" + file, ByArtist: []Agent{{Name: "Beatles"}}}
+	}
+	reps := albumRepeats(Album{Name: "Help", Dir: "A/Help"}, []AudioInfo{
+		tr("07 - Ticket To Ride.mp3", "same"), tr("07 - Ticket To Ride(1).mp3", "same"),
+	})
+	if len(reps) != 1 {
+		t.Fatalf("%d repeats, want 1: %+v", len(reps), reps)
+	}
+	if len(reps[0].Files) != 2 || len(reps[0].Reasons) != 2 {
+		t.Errorf("files %v reasons %v; want both files and both reasons", reps[0].Files, reps[0].Reasons)
+	}
+}
+
+// Groups that share a file are one repeat: three files at one position, two of
+// them byte-identical, are listed once with all three files.
+func TestAlbumRepeatsMergeGroupsThatShareAFile(t *testing.T) {
+	tr := func(file, sum string) AudioInfo {
+		return AudioInfo{Name: "Fafa", DiscNumber: 1, TrackNumber: 1, Checksum: sum,
+			ContentURL: "A/x/" + file, ByArtist: []Agent{{Name: "V"}}}
+	}
+	reps := albumRepeats(Album{Name: "x", Dir: "A/x"}, []AudioInfo{tr("a.mp3", "s1"), tr("b.mp3", "s1"), tr("c.mp3", "s2")})
+	if len(reps) != 1 || len(reps[0].Files) != 3 || len(reps[0].Reasons) != 2 {
+		t.Fatalf("repeats %+v; want one with 3 files and 2 reasons", reps)
+	}
+	// and two different repeats stay two
+	two := albumRepeats(Album{Name: "x", Dir: "A/x"}, []AudioInfo{
+		{Name: "One", TrackNumber: 1, Checksum: "p", ContentURL: "A/x/1.mp3"}, {Name: "One", TrackNumber: 1, Checksum: "p", ContentURL: "A/x/1b.mp3"},
+		{Name: "Two", TrackNumber: 2, Checksum: "q", ContentURL: "A/x/2.mp3"}, {Name: "Two", TrackNumber: 2, Checksum: "q", ContentURL: "A/x/2b.mp3"},
+	})
+	if len(two) != 2 {
+		t.Errorf("%d repeats, want 2", len(two))
+	}
+}

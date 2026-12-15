@@ -443,3 +443,14 @@ Deno.test("noteDuration - long files show hours and the length is escaped text",
   v.c.noteDuration("1", 3725);
   assertEquals(v.doc().querySelector(".curate-length")?.textContent?.trim(), "1:02:05");
 });
+
+Deno.test("a repeat of three files is never a quick row, because the byte-identical reason is about two of them", async () => {
+  const three = { ...sameBytes, files: ["a/1.mp3", "a/1(1).mp3", "a/1(2).mp3"] };
+  const fake = fakeApi({ rep: () => ({ pairs: [], repeats: [three] }) });
+  let html = "";
+  const c = new CurationController(fake.api, (h) => (html = h), () => {});
+  await c.open();
+  const doc = new DOMParser().parseFromString(`<html><body>${html}</body></html>`, "text/html")!;
+  assertEquals(doc.querySelectorAll('input[type="radio"]').length, 0);
+  assertEquals(doc.querySelectorAll('button[data-action="compare-repeat"]').length, 2); // first against each other
+});

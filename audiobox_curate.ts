@@ -63,7 +63,8 @@ function repeatItems(rep: DuplicatesReport): RepeatItem[] {
         a: files[0],
         b: files[i],
         reasons: r.reasons ?? [],
-        byteIdentical: (r.reasons ?? []).some((x) => x.includes("byte-identical")),
+        // The reasons describe the whole set; with three files the reason may hold for two of them only.
+        byteIdentical: files.length === 2 && (r.reasons ?? []).some((x) => x.includes("byte-identical")),
       });
     }
   }
