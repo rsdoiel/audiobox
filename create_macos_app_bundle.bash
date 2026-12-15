@@ -18,7 +18,7 @@ APP_BUNDLE="${APP_NAME}.app"
 OUTPUT_DIR="dist"
 
 # --- Configuration ---
-GO_CMD="go build -o ${BINARY_NAME} cmd/audiobox/main.go"
+GO_CMD="go build -o ${BINARY_NAME} ./cmd/audiobox"
 
 # --- Validate codemeta.json ---
 if [ ! -f "$CODEMETA_FILE" ]; then
