@@ -33,6 +33,7 @@ About this software
 - `audiobox keep KEEP_FILE DROP_FILE` does the same for a track held twice inside one album
 - The Duplicates view: a Duplicates button in the Library panel opens a page of its own. A pair opens side by side with each file's size and checksum, a play button on every file, and a bottom bar with the title, play, next, a seek slider and the length each file measures when played. Radio buttons start unselected, choosing shows the plan, one click does it, and the list refreshes without a reload; music keeps playing. The Duplicates tab is gone
 - New routes: `GET /api/duplicates/compare`, `POST /api/merge/plan`, `POST /api/merge`, `POST /api/merge/track/plan`, `POST /api/merge/track`; a write must come from the server's own page. Markdown pages `/duplicates` and `/duplicates/compare` only read; the home page and toc.opml list Duplicates under a Library heading
+- The duplicates tools leave podcast files alone: the finder skips `Podcasts/`, and `merge` and `keep` refuse a file under `Podcasts/` or one a podcast episode names
 - The Library panel's buttons are grouped as columns (Collection, Podcasts, Playlists, Sharing, Curate)
 - Help and man pages `audiobox-duplicates.7`, `audiobox-merge.7` and `audiobox-keep.7`
 - Fixed: a feed item with no enclosure is no longer cataloged as an episode that can never download; a feed with no audio at all is reported once (exit 69)

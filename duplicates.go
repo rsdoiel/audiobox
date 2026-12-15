@@ -1,7 +1,10 @@
 package audiobox
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 	"unicode"
@@ -328,6 +331,7 @@ func (c *Collection) FindDuplicateAlbums() ([]DuplicatePair, error) {
 	if err != nil {
 		return nil, err
 	}
+	albums = withoutPodcasts(albums)
 	facts := make([]albumFacts, 0, len(albums))
 	for _, a := range albums {
 		tracks, err := c.GetTracksByAlbumDir(a.Dir)
@@ -502,6 +506,7 @@ func (c *Collection) FindAlbumRepeats() ([]AlbumRepeat, error) {
 	if err != nil {
 		return nil, err
 	}
+	albums = withoutPodcasts(albums)
 	out := []AlbumRepeat{}
 	for _, a := range albums {
 		tracks, err := c.GetTracksByAlbumDir(a.Dir)
@@ -542,4 +547,38 @@ func (c *Collection) FindDuplicates() (DuplicatesReport, error) {
 		return DuplicatesReport{}, err
 	}
 	return DuplicatesReport{Pairs: pairs, Repeats: reps}, nil
+}
+
+// inPodcasts reports whether a path relative to the audio folder is under
+// Podcasts/, where the podcast code owns the files.
+func inPodcasts(rel string) bool {
+	return rel == "Podcasts" || strings.HasPrefix(filepath.ToSlash(rel), "Podcasts/")
+}
+
+// withoutPodcasts drops the albums that are podcast shows. A repeated episode
+// is a feed or sync matter, and the podcast sweep and marks work from the
+// episode rows, so the duplicates finder does not offer those files.
+func withoutPodcasts(albums []Album) []Album {
+	out := albums[:0:0]
+	for _, a := range albums {
+		if !inPodcasts(a.Dir) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// episodeFile reports whether rel is a file a podcast episode row names or a
+// file under Podcasts/. merge and keep must not move such a file: the
+// episode row would keep pointing at the old path.
+func (c *Collection) episodeFile(rel string) (bool, error) {
+	if inPodcasts(rel) {
+		return true, nil
+	}
+	var one int
+	err := c.db.QueryRow(`SELECT 1 FROM podcast_episodes WHERE content_url = ? LIMIT 1`, rel).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
 }

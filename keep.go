@@ -114,6 +114,15 @@ func (c *Collection) pairOfFiles(aPath, bPath string) (a, b AudioInfo, why strin
 	if b, err = c.trackByPath(bPath); err != nil {
 		return
 	}
+	for _, f := range []AudioInfo{a, b} {
+		var is bool
+		if is, err = c.episodeFile(f.ContentURL); err != nil {
+			return
+		} else if is {
+			err = &KeepRefusedError{Reasons: []string{f.ContentURL + " is a podcast episode; the podcast commands manage those files (podcast delete, podcast sweep)"}}
+			return
+		}
+	}
 	switch {
 	case a.ID == b.ID:
 		err = &KeepRefusedError{Reasons: []string{"these are the same file"}}

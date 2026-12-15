@@ -32,6 +32,9 @@ Reconstructed for v0.0.1 to v0.0.5 from each tag's `codemeta.json` release notes
 
 ### Changed
 
+- **Podcast files are left alone by the duplicates tools.** The finder does not list anything under `Podcasts/`, and `merge` and
+  `keep` refuse an album or file that is under `Podcasts/` or that a podcast episode names, because the episode would keep
+  pointing at the old path. The podcast commands (`podcast delete`, `podcast sweep`) manage those files.
 - **The Library panel's buttons are grouped as columns** (Collection, Podcasts, Playlists, Sharing, Curate), each status
   below its own button.
 - **There is no Duplicates tab.** It was read only; the Library panel's Duplicates button replaces it.

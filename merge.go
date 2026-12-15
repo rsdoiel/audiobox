@@ -172,6 +172,15 @@ func (c *Collection) PlanMerge(keepName, dropName string) (MergePlan, error) {
 	if err != nil {
 		return MergePlan{}, err
 	}
+	for _, t := range append(append([]AudioInfo{}, keepTracks...), dropTracks...) {
+		is, err := c.episodeFile(t.ContentURL)
+		if err != nil {
+			return MergePlan{}, err
+		}
+		if is {
+			return MergePlan{}, refuse(t.ContentURL + " is a podcast episode; the podcast commands manage those files (podcast delete, podcast sweep)")
+		}
+	}
 	pair, ok := scoreAlbums(newAlbumFacts(keep, keepTracks), newAlbumFacts(drop, dropTracks))
 	if !ok {
 		return MergePlan{}, refuse("these albums are not a likely duplicate pair (audiobox duplicates does not list them)")
