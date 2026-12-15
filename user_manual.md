@@ -54,3 +54,40 @@ or from the command line. Both do the same things; `audiobox help podcast` is th
   period, except those marked keep. Unsubscribe (inside an open show, or `audiobox podcast remove
   LABEL`) stops syncing a show and removes its line from `subscriptions.md`; episodes already
   stored are kept until swept or deleted.
+
+
+## Finding and consolidating duplicate albums
+
+A collection grows duplicates: a folder named with "and" beside one with "&", an album added twice
+under two spellings, a track copied as `01 Song(1).mp3`. audiobox finds the likely ones and helps you
+consolidate them without losing anything. Nothing is ever deleted: what is set aside goes to a holding
+folder beside the library, the audio folder's name with `-merged` added (`~/Audio-merged`), where a scan
+does not look. You delete that folder when you are satisfied.
+
+- **Find.** `audiobox duplicates` lists pairs of albums, strongest first, and the tracks an album holds
+  twice. A pair is `duplicate` (every recording of one is in the other) or `release` (they look alike
+  but differ in track list or in a word such as Live, Deluxe or American: probably two albums you want
+  both of, and never joined). In the player, the **Duplicates** button in the Library panel opens the
+  same list as a page of its own; **Back to browsing** returns to what you were doing, and music keeps
+  playing.
+- **Compare.** Open a pair to see the two albums side by side, one row per recording, with each file's
+  size and checksum. A **▶** on every file plays it; the bar at the foot has a seek slider and shows
+  how long each file turned out to be, so a file that is cut short or encoded differently stands out.
+  `/duplicates/compare.md?a=FOLDER&b=FOLDER` shows the same table in a Markdown browser.
+- **Choose which to keep.** Only you know which name is right (`Fondo`, not `Fond`), so no choice is
+  made for you: the radio buttons start unselected. Choosing one shows the plan, including a line when
+  the two folder names differ ("the album will be called Fondo"), the recordings only one side has, and
+  the playlists affected. One click on **Merge** does it. At a terminal: `audiobox merge KEEP DROP`
+  prints the plan and changes nothing; add `--yes` to do it. **Name the album you want to keep first.**
+- **What a merge does.** Files in DROP that KEEP lacks move into KEEP and keep their records, so playlists
+  still work. Files KEEP already has go to the holding folder, and playlist entries for them are pointed
+  at the KEEP track. A file that would overwrite one in KEEP stays where it is. A `release` pair is
+  refused.
+- **A track held twice.** A repeated track (`01 Fafa.mp3` and `01 Fafa(1).mp3`) opens the same way, or is
+  a quick row if the two files are byte-identical. `audiobox keep KEEP_FILE DROP_FILE` (with `--yes`)
+  sets the other file aside the same way; the two files must be in one album folder.
+
+The Markdown pages only read; merging and keeping are done in the player or at a terminal. The routes
+are `POST /api/merge/plan`, `/api/merge`, `/api/merge/track/plan` and `/api/merge/track`, which refuse a
+request from another site like every other write. `audiobox help duplicates`, `help merge` and
+`help keep` are the references.

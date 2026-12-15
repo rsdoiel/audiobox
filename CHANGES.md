@@ -2,6 +2,46 @@
 
 Reconstructed for v0.0.1 to v0.0.5 from each tag's `codemeta.json` release notes; maintained going forward.
 
+## v0.0.7 — 2026-12-14
+
+### Added
+
+- **Finding duplicate albums** (issue #3). `audiobox duplicates` and `GET /api/duplicates` list pairs of albums that may be
+  one album twice, strongest first, with the reasons, and the tracks an album holds more than once. A pair is `duplicate`
+  (every recording of one is in the other) or `release` (a UK and an American release, a Deluxe or Live edition: never
+  joined). Names are compared without case, punctuation, diacritics or release words, "&" and "and" alike, and a `(1)` copy
+  suffix is ignored. It only reads.
+- **Consolidating them, safely.** `audiobox merge KEEP DROP` prints a plan and changes nothing; `--yes` does it. Files in DROP
+  that KEEP lacks move into KEEP and keep their records, so playlists still work. Files KEEP already has go to a holding
+  folder beside the library (`~/Audio-merged`) and their playlist entries are pointed at the KEEP track. Nothing is deleted
+  or overwritten. The plan says when the two folder names differ ("the album will be called Fondo") and which recordings each
+  side lacks, because only you know which name is right.
+- **`audiobox keep KEEP_FILE DROP_FILE`** does the same for a track held twice inside one album (`01 Fafa.mp3` and
+  `01 Fafa(1).mp3`): the other file goes to the holding folder and its playlist entries follow.
+- **The Duplicates view.** A Duplicates button in the Library panel opens a page of its own. A pair opens side by side, one
+  row per recording with each file's size and checksum, a play button on every file, and a bottom bar with the title, play,
+  next, a seek slider and the length each file measures when played (a cut-off file stands out). The radio buttons start
+  unselected; choosing one shows the plan; one plain click does it, and the list refreshes without a reload. Music keeps
+  playing throughout. `release` pairs open for information only.
+- **Routes:** `GET /api/duplicates/compare` (two albums, or two files of one repeat), `POST /api/merge/plan`,
+  `POST /api/merge`, `POST /api/merge/track/plan`, `POST /api/merge/track`. A write must come from this server's own page
+  (`Origin`, `Sec-Fetch-Site`, `Host`), as for every other write.
+- **Markdown pages:** `/duplicates` lists the findings and links each pair to `/duplicates/compare` (also `.md`), a table of
+  the two albums. They only read. The home page and `toc.opml` list Duplicates last, under a Library heading.
+- **Help and man pages** `audiobox-duplicates.7`, `audiobox-merge.7` and `audiobox-keep.7`.
+
+### Changed
+
+- **The Library panel's buttons are grouped as columns** (Collection, Podcasts, Playlists, Sharing, Curate), each status
+  below its own button.
+- **There is no Duplicates tab.** It was read only; the Library panel's Duplicates button replaces it.
+
+### Fixed
+
+- **A feed item with no enclosure** is no longer cataloged as an episode that can never download. A feed whose items have none
+  is reported once ("no audio in this feed", exit 69) and read again on the next sync.
+- A repeated pair of files found two ways (same position and same bytes) is listed once, with both reasons.
+
 ## v0.0.6 — 2026-12-14
 
 ### Changed

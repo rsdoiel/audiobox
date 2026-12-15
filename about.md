@@ -12,7 +12,7 @@ authors:
 
 
 repository_code: https://github.com/rsdoiel/audiobox
-version: 0.0.6
+version: 0.0.7
 license_url: https://www.gnu.org/licenses/agpl-3.0.txt
 
 programming_language:
@@ -26,24 +26,16 @@ date_released: 2026-12-14
 About this software
 ===================
 
-## audiobox 0.0.6
+## audiobox 0.0.7
 
-- Markdown Web service: the same server now answers Markdown clients (cmarkbrowser, BonBon, curl). `/` and `/search` return Markdown when the Accept header asks for it, and every page is always available at `/x.md`; browse pages for albums, artists and genres, `.m3u` playlists and Play all links, and OpenSearch discovery via the Link header
-- Discovery files: `/.well-known/toc.opml` (table of contents) and `/.well-known/bonbon.json` (`urlSearch`, absolute, no query); empty `count` and `startIndex` mean the default
-- Genres tab, `/api/list/genres` and a genre filter on `/api/tracks`
-- Installable web app (PWA): manifest, icons and service worker
-- Linux application-menu entry installed from the release zip; launching a second copy opens the running server instead of failing
-- Search: tab-scoped Artists and Titles results and Add All (issue #2)
-- Security: no CORS header unless `corsOrigin` names an origin (a changed default); requests whose Host does not name the server are refused; cross-site writes are refused by Origin and Sec-Fetch-Site
-- Removed the terminal player and its beep/termlib dependencies; ffmpeg is no longer required
-- A-Z jump bar fix: prefers the filed-under row and scrolls by panel rectangle
-- The web player bundle is committed, so `go install` works
-- Exit status follows the workspace convention: 0 success, 1 nothing found or no such record, 2 a wrong command line, then 65, 66, 69, 70, 74, 75, 77 and 78 for what went wrong (see EXIT STATUS in the man page). A search with no results and a delete of a missing ID now exit 1, an unknown -fmt value exits 2, and errors are one line starting "audiobox:". With -fmt json a failure is also written to standard output as {"error", "class", "code"}.
-- New command-line verbs for what the web player does: `list genres` and `list folders`; `playlist list|show|save|delete|export|import` (OPML); `podcast list|add|remove|sync|get|get-since|get-range|mark|delete|migrate|sweep`. They return the same exit classes as the other verbs, and a feed or episode that cannot be fetched is exit 69.
-- Help: `audiobox help index` lists the help topics, and each topic has its own man page (`audiobox-TOPIC.7`, built by `make man`). Help and the man pages now name the program `audiobox` rather than the path it was run by.
-- Podcasts: a sync now downloads the newest 3 of each show's fresh episodes (`podcastAutoDownload` in `audio.yaml` sets another number; a negative one turns it off). To catch up on a back catalog use `podcast get-since SHOW DATE` or `podcast get-range SHOW FROM TO`, or the slider in a show's view in the Podcasts tab. Dates are UTC, with the local date in parentheses where it differs; episode lists show size and duration (a duration estimated from the size is marked `~`)
-- Podcasts tab: one clickable row per subscription, listed before its first sync; a show's view groups Downloaded, New and Listened episodes with labeled Queue and Download buttons; Unsubscribe (`podcast remove LABEL`, `DELETE /api/podcasts/subscriptions/{label}`) takes the line out of `subscriptions.md` and keeps episodes already stored
-- Fixed: downloads from feeds that serve audio as `binary/octet-stream` (Substack) no longer fail; pressing Sync Podcasts, Sweep Podcasts, Scan or Sweep a second time no longer leaves the button disabled; the podcast API answers `[]`, not `null`, for an empty list
+- Finding duplicate albums (issue #3): `audiobox duplicates` and `GET /api/duplicates` list pairs of albums that may be one album twice, strongest first, with the reasons, and the tracks an album holds more than once. A pair is `duplicate` or `release` (a UK and an American release, a Deluxe or Live edition: never joined). Names are compared without case, punctuation, diacritics or release words, and a `(1)` copy suffix is ignored. It only reads
+- Consolidating them, safely: `audiobox merge KEEP DROP` prints a plan and changes nothing; `--yes` does it. Files KEEP lacks move into KEEP and keep their records (playlists still work); files KEEP already has go to a holding folder beside the library (`~/Audio-merged`) and their playlist entries follow. Nothing is deleted or overwritten. The plan says when the two folder names differ and which recordings each side lacks
+- `audiobox keep KEEP_FILE DROP_FILE` does the same for a track held twice inside one album
+- The Duplicates view: a Duplicates button in the Library panel opens a page of its own. A pair opens side by side with each file's size and checksum, a play button on every file, and a bottom bar with the title, play, next, a seek slider and the length each file measures when played. Radio buttons start unselected, choosing shows the plan, one click does it, and the list refreshes without a reload; music keeps playing. The Duplicates tab is gone
+- New routes: `GET /api/duplicates/compare`, `POST /api/merge/plan`, `POST /api/merge`, `POST /api/merge/track/plan`, `POST /api/merge/track`; a write must come from the server's own page. Markdown pages `/duplicates` and `/duplicates/compare` only read; the home page and toc.opml list Duplicates under a Library heading
+- The Library panel's buttons are grouped as columns (Collection, Podcasts, Playlists, Sharing, Curate)
+- Help and man pages `audiobox-duplicates.7`, `audiobox-merge.7` and `audiobox-keep.7`
+- Fixed: a feed item with no enclosure is no longer cataloged as an episode that can never download; a feed with no audio at all is reported once (exit 69)
 
 ## Authors
 

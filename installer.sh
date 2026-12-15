@@ -1,11 +1,11 @@
 #!/bin/sh
-# generated with CMTools 0.0.6 91c2c14
+# generated with CMTools 0.0.7 5a9c281
 
 #
 # Set the package name and version to install
 #
 PACKAGE="audiobox"
-VERSION="0.0.6"
+VERSION="0.0.7"
 GIT_GROUP="rsdoiel"
 RELEASE="https://github.com/$GIT_GROUP/$PACKAGE/releases/tag/v$VERSION"
 if [ "$PKG_VERSION" != "" ]; then
