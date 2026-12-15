@@ -20,8 +20,82 @@
 <h1 id="changes">Changes</h1>
 <p>Reconstructed for v0.0.1 to v0.0.5 from each tag’s
 <code>codemeta.json</code> release notes; maintained going forward.</p>
-<h2 id="v0.0.6-2026-12-14">v0.0.6 — 2026-12-14</h2>
+<h2 id="v0.0.7-2026-12-14">v0.0.7 — 2026-12-14</h2>
+<h3 id="added">Added</h3>
+<ul>
+<li><strong>Finding duplicate albums</strong> (issue #3).
+<code>audiobox duplicates</code> and <code>GET /api/duplicates</code>
+list pairs of albums that may be one album twice, strongest first, with
+the reasons, and the tracks an album holds more than once. A pair is
+<code>duplicate</code> (every recording of one is in the other) or
+<code>release</code> (a UK and an American release, a Deluxe or Live
+edition: never joined). Names are compared without case, punctuation,
+diacritics or release words, “&amp;” and “and” alike, and a
+<code>(1)</code> copy suffix is ignored. It only reads.</li>
+<li><strong>Consolidating them, safely.</strong>
+<code>audiobox merge KEEP DROP</code> prints a plan and changes nothing;
+<code>--yes</code> does it. Files in DROP that KEEP lacks move into KEEP
+and keep their records, so playlists still work. Files KEEP already has
+go to a holding folder beside the library (<code>~/Audio-merged</code>)
+and their playlist entries are pointed at the KEEP track. Nothing is
+deleted or overwritten. The plan says when the two folder names differ
+(“the album will be called Fondo”) and which recordings each side lacks,
+because only you know which name is right.</li>
+<li><strong><code>audiobox keep KEEP_FILE DROP_FILE</code></strong> does
+the same for a track held twice inside one album
+(<code>01 Fafa.mp3</code> and <code>01 Fafa(1).mp3</code>): the other
+file goes to the holding folder and its playlist entries follow.</li>
+<li><strong>The Duplicates view.</strong> A Duplicates button in the
+Library panel opens a page of its own. A pair opens side by side, one
+row per recording with each file’s size and checksum, a play button on
+every file, and a bottom bar with the title, play, next, a seek slider
+and the length each file measures when played (a cut-off file stands
+out). The radio buttons start unselected; choosing one shows the plan;
+one plain click does it, and the list refreshes without a reload. Music
+keeps playing throughout. <code>release</code> pairs open for
+information only.</li>
+<li><strong>Routes:</strong> <code>GET /api/duplicates/compare</code>
+(two albums, or two files of one repeat),
+<code>POST /api/merge/plan</code>, <code>POST /api/merge</code>,
+<code>POST /api/merge/track/plan</code>,
+<code>POST /api/merge/track</code>. A write must come from this server’s
+own page (<code>Origin</code>, <code>Sec-Fetch-Site</code>,
+<code>Host</code>), as for every other write.</li>
+<li><strong>Markdown pages:</strong> <code>/duplicates</code> lists the
+findings and links each pair to <code>/duplicates/compare</code> (also
+<code>.md</code>), a table of the two albums. They only read. The home
+page and <code>toc.opml</code> list Duplicates last, under a Library
+heading.</li>
+<li><strong>Help and man pages</strong>
+<code>audiobox-duplicates.7</code>, <code>audiobox-merge.7</code> and
+<code>audiobox-keep.7</code>.</li>
+</ul>
 <h3 id="changed">Changed</h3>
+<ul>
+<li><strong>Podcast files are left alone by the duplicates
+tools.</strong> The finder does not list anything under
+<code>Podcasts/</code>, and <code>merge</code> and <code>keep</code>
+refuse an album or file that is under <code>Podcasts/</code> or that a
+podcast episode names, because the episode would keep pointing at the
+old path. The podcast commands (<code>podcast delete</code>,
+<code>podcast sweep</code>) manage those files.</li>
+<li><strong>The Library panel’s buttons are grouped as columns</strong>
+(Collection, Podcasts, Playlists, Sharing, Curate), each status below
+its own button.</li>
+<li><strong>There is no Duplicates tab.</strong> It was read only; the
+Library panel’s Duplicates button replaces it.</li>
+</ul>
+<h3 id="fixed">Fixed</h3>
+<ul>
+<li><strong>A feed item with no enclosure</strong> is no longer
+cataloged as an episode that can never download. A feed whose items have
+none is reported once (“no audio in this feed”, exit 69) and read again
+on the next sync.</li>
+<li>A repeated pair of files found two ways (same position and same
+bytes) is listed once, with both reasons.</li>
+</ul>
+<h2 id="v0.0.6-2026-12-14">v0.0.6 — 2026-12-14</h2>
+<h3 id="changed-1">Changed</h3>
 <ul>
 <li><strong>Cross-origin defaults are closed.</strong> No
 <code>Access-Control-Allow-Origin</code> header is sent unless
@@ -59,7 +133,7 @@ only what a sync had stored.</li>
 <code>installer_launcher.block</code> back after <code>cmt</code>
 rewrites <code>installer.sh</code>, and tests guard it.</li>
 </ul>
-<h3 id="added">Added</h3>
+<h3 id="added-1">Added</h3>
 <ul>
 <li><strong>Podcasts.</strong> Subscriptions are the list items in
 <code>~/Audio/Podcasts/subscriptions.md</code>.
@@ -115,7 +189,7 @@ failing.</li>
 <li><strong>Search:</strong> tab-scoped Artists and Titles results and
 Add All.</li>
 </ul>
-<h3 id="fixed">Fixed</h3>
+<h3 id="fixed-1">Fixed</h3>
 <ul>
 <li><strong>Downloads from feeds that serve audio as
 <code>binary/octet-stream</code></strong> (Substack) no longer fail; a
@@ -131,7 +205,7 @@ the filed-under row and scrolls by panel rectangle).</li>
 before sizes were kept.</li>
 </ul>
 <h2 id="v0.0.5-2026-07-17">v0.0.5 — 2026-07-17</h2>
-<h3 id="changed-1">Changed</h3>
+<h3 id="changed-2">Changed</h3>
 <ul>
 <li><strong>Albums and Folders tabs resolve tracks by exact
 directory</strong> rather than a tag search, which fixes albums that
@@ -155,7 +229,7 @@ displayed text is unchanged.</li>
 <li><strong>Queue shuffle</strong> protects a track only once playback
 has started, so a newly built, unplayed queue reshuffles fully.</li>
 </ul>
-<h3 id="added-1">Added</h3>
+<h3 id="added-2">Added</h3>
 <ul>
 <li><strong>An A-Z jump bar</strong> on Albums, Artists and Titles that
 stays visible while scrolling; an entry is reachable from its
@@ -169,14 +243,14 @@ release year range and one-off folder exclusions.</li>
 for <code>.wav</code> files, recovering artist, title, album and genre
 when they are embedded.</li>
 </ul>
-<h3 id="fixed-1">Fixed</h3>
+<h3 id="fixed-2">Fixed</h3>
 <ul>
 <li>A library laid out as
 <code>Music/Albums/&lt;Album&gt;/track.wav</code> no longer takes the
 container folder name (“Music”) as the artist.</li>
 </ul>
 <h2 id="v0.0.4-2026-05-29">v0.0.4 — 2026-05-29</h2>
-<h3 id="added-2">Added</h3>
+<h3 id="added-3">Added</h3>
 <ul>
 <li><strong>A Folders tab:</strong> a two-level browse tree with
 per-folder ON/OFF toggles. The exclusions are saved in
@@ -197,13 +271,13 @@ queue.</li>
 <li><strong>An elapsed-time indicator</strong> during scan and
 sweep.</li>
 </ul>
-<h3 id="changed-2">Changed</h3>
+<h3 id="changed-3">Changed</h3>
 <ul>
 <li><strong><code>content_url</code> values are stored relative to
 <code>AudioDir</code>;</strong> a migration converts absolute paths when
 the database is opened.</li>
 </ul>
-<h3 id="fixed-2">Fixed</h3>
+<h3 id="fixed-3">Fixed</h3>
 <ul>
 <li>The scan, sweep and share status buttons read their DOM elements at
 click time, which removes null-reference errors in the polling
@@ -212,28 +286,28 @@ callbacks.</li>
 delivered before the connection closes.</li>
 </ul>
 <h2 id="v0.0.3-2026-05-05">v0.0.3 — 2026-05-05</h2>
-<h3 id="added-3">Added</h3>
+<h3 id="added-4">Added</h3>
 <ul>
 <li><strong>A shuffle feature</strong> and other web UI
 improvements.</li>
 <li><strong>Better deployment on macOS.</strong></li>
 </ul>
-<h3 id="fixed-3">Fixed</h3>
+<h3 id="fixed-4">Fixed</h3>
 <ul>
 <li>Bugs with missing audio file metadata.</li>
 </ul>
 <h2 id="v0.0.2-2026-05-02">v0.0.2 — 2026-05-02</h2>
-<h3 id="changed-3">Changed</h3>
+<h3 id="changed-4">Changed</h3>
 <ul>
 <li><strong>The web UI initializes the collection on first
 run.</strong></li>
 </ul>
-<h3 id="fixed-4">Fixed</h3>
+<h3 id="fixed-5">Fixed</h3>
 <ul>
 <li>Display bugs in the terminal player.</li>
 </ul>
 <h2 id="v0.0.1-2026-05-02">v0.0.1 — 2026-05-02</h2>
-<h3 id="added-4">Added</h3>
+<h3 id="added-5">Added</h3>
 <ul>
 <li><strong>Listening with <code>audiobox</code></strong> through a
 terminal player, and a web UI from the server action.</li>

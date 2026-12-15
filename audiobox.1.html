@@ -54,6 +54,14 @@ Markdown pages and playlists; see “audiobox help server” and GET
 /api/help.</p>
 <p>sweep Remove database records whose audio files are no longer present
 on disk.</p>
+<p>duplicates List albums that may be one album twice, and tracks an
+album holds twice. It only reads; see “audiobox help duplicates”.</p>
+<p>merge KEEP DROP [–yes] Merge the duplicate album DROP into album
+KEEP. Without –yes it only prints the plan; no file is ever deleted. See
+“audiobox help merge”.</p>
+<p>keep KEEP_FILE DROP_FILE [–yes] Keep one file of a track an album
+holds twice and set the other aside. Without –yes it only prints the
+plan; no file is ever deleted. See “audiobox help keep”.</p>
 <p>help [TOPIC] Display detailed help for a topic. “audiobox help index”
 lists the topics.</p>
 <p>EXAMPLES</p>

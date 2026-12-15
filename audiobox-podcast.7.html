@@ -42,24 +42,26 @@ episodes, downloads the newest 3 of each feed’s fresh episodes
 (podcastAutoDownload in audio.yaml sets another number; a negative one
 turns it off), and prints the counts. A feed that cannot be fetched or
 read, or an episode that cannot be downloaded, is reported on standard
-error; sync still does the rest and then exits 69. To fetch more of a
-show’s back catalog use get-since or get-range, or the Podcasts tab in
-the web player, which has a slider and a Download now button. get
-downloads one episode’s audio. Waits up to 30 minutes. get-since
-downloads every episode of SHOW published on or after DATE. get-range
-downloads every episode of SHOW published from FROM to TO, both days
-included. Dates are YYYY-MM-DD and read as UTC, the dates a feed uses;
-list shows the local date too where it differs. An episode already on
-disk is not fetched again; one that cannot be fetched is reported and
-the rest go on, then the exit status is 69. A range with more than 500
-episodes is refused: narrow it. mark sets an episode listened or
-unlistened, or exempts it from the sweep (keep) or puts it back under it
-(unkeep). delete removes an episode and its downloaded file. migrate
-moves a downloaded episode into the music library, under DESTINATION (a
-folder inside ~/Audio, such as Music/Podcasts), and makes it a library
-track. sweep removes listened episodes older than the retention period
-(14 days unless audio.yaml says otherwise), except those marked keep,
-and prints how many.</p>
+error; sync still does the rest and then exits 69. A feed whose items
+have no audio at all (a news or topics feed, not a podcast) is reported
+once as “no audio in this feed” and also exits 69; an item with no audio
+in a feed that has some is skipped. To fetch more of a show’s back
+catalog use get-since or get-range, or the Podcasts tab in the web
+player, which has a slider and a Download now button. get downloads one
+episode’s audio. Waits up to 30 minutes. get-since downloads every
+episode of SHOW published on or after DATE. get-range downloads every
+episode of SHOW published from FROM to TO, both days included. Dates are
+YYYY-MM-DD and read as UTC, the dates a feed uses; list shows the local
+date too where it differs. An episode already on disk is not fetched
+again; one that cannot be fetched is reported and the rest go on, then
+the exit status is 69. A range with more than 500 episodes is refused:
+narrow it. mark sets an episode listened or unlistened, or exempts it
+from the sweep (keep) or puts it back under it (unkeep). delete removes
+an episode and its downloaded file. migrate moves a downloaded episode
+into the music library, under DESTINATION (a folder inside ~/Audio, such
+as Music/Podcasts), and makes it a library track. sweep removes listened
+episodes older than the retention period (14 days unless audio.yaml says
+otherwise), except those marked keep, and prints how many.</p>
 <p>A feed request waits up to 60 seconds.</p>
 <p>OPTIONS</p>
 <p>-fmt text|json|yaml|xml output format (default: text)</p>

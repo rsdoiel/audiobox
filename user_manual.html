@@ -94,6 +94,61 @@ show, or <code>audiobox podcast remove LABEL</code>) stops syncing a
 show and removes its line from <code>subscriptions.md</code>; episodes
 already stored are kept until swept or deleted.</li>
 </ul>
+<h2 id="finding-and-consolidating-duplicate-albums">Finding and
+consolidating duplicate albums</h2>
+<p>A collection grows duplicates: a folder named with “and” beside one
+with “&amp;”, an album added twice under two spellings, a track copied
+as <code>01 Song(1).mp3</code>. audiobox finds the likely ones and helps
+you consolidate them without losing anything. Nothing is ever deleted:
+what is set aside goes to a holding folder beside the library, the audio
+folder’s name with <code>-merged</code> added
+(<code>~/Audio-merged</code>), where a scan does not look. You delete
+that folder when you are satisfied.</p>
+<ul>
+<li><strong>Find.</strong> <code>audiobox duplicates</code> lists pairs
+of albums, strongest first, and the tracks an album holds twice. A pair
+is <code>duplicate</code> (every recording of one is in the other) or
+<code>release</code> (they look alike but differ in track list or in a
+word such as Live, Deluxe or American: probably two albums you want both
+of, and never joined). In the player, the <strong>Duplicates</strong>
+button in the Library panel opens the same list as a page of its own;
+<strong>Back to browsing</strong> returns to what you were doing, and
+music keeps playing.</li>
+<li><strong>Compare.</strong> Open a pair to see the two albums side by
+side, one row per recording, with each file’s size and checksum. A
+<strong>▶</strong> on every file plays it; the bar at the foot has a
+seek slider and shows how long each file turned out to be, so a file
+that is cut short or encoded differently stands out.
+<code>/duplicates/compare.md?a=FOLDER&amp;b=FOLDER</code> shows the same
+table in a Markdown browser.</li>
+<li><strong>Choose which to keep.</strong> Only you know which name is
+right (<code>Fondo</code>, not <code>Fond</code>), so no choice is made
+for you: the radio buttons start unselected. Choosing one shows the
+plan, including a line when the two folder names differ (“the album will
+be called Fondo”), the recordings only one side has, and the playlists
+affected. One click on <strong>Merge</strong> does it. At a terminal:
+<code>audiobox merge KEEP DROP</code> prints the plan and changes
+nothing; add <code>--yes</code> to do it. <strong>Name the album you
+want to keep first.</strong></li>
+<li><strong>What a merge does.</strong> Files in DROP that KEEP lacks
+move into KEEP and keep their records, so playlists still work. Files
+KEEP already has go to the holding folder, and playlist entries for them
+are pointed at the KEEP track. A file that would overwrite one in KEEP
+stays where it is. A <code>release</code> pair is refused.</li>
+<li><strong>A track held twice.</strong> A repeated track
+(<code>01 Fafa.mp3</code> and <code>01 Fafa(1).mp3</code>) opens the
+same way, or is a quick row if the two files are byte-identical.
+<code>audiobox keep KEEP_FILE DROP_FILE</code> (with <code>--yes</code>)
+sets the other file aside the same way; the two files must be in one
+album folder.</li>
+</ul>
+<p>The Markdown pages only read; merging and keeping are done in the
+player or at a terminal. The routes are
+<code>POST /api/merge/plan</code>, <code>/api/merge</code>,
+<code>/api/merge/track/plan</code> and <code>/api/merge/track</code>,
+which refuse a request from another site like every other write.
+<code>audiobox help duplicates</code>, <code>help merge</code> and
+<code>help keep</code> are the references.</p>
 </section>
 <footer>
 <p>audiobox</p>
