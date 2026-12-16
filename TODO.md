@@ -59,6 +59,14 @@ To match the workspace standard (knowledge and opml are the models; Go 1.27.3 ac
 
 ## GitHub
 
+- [ ] issue #6 Bug, onsubscribing not working as expected
+      After unsubscribing from a Podcast the Podcast remains listsed. I think this is because
+      the directory still exists. There needs to be a means of cleanup those stale directories without
+      having to use a file manager or terminal session to remove the directory
+- [ ] issue #7 Bug, Sweep Podcast not working as expected
+      I would expect sweep podcast to remove the files I've listened too aready. This doesn't seem
+      to happen. I would also expect sweep to remove the stale Podcast directories for Podcasts I am
+      no longer subscribed to.
 - [ ] issue #4 Improved streaming support
       When I use audiobox in sharing mode the web server needs to help with the streaming while the client
       pre-fetches songs to limit buffering issues on the remote client.
