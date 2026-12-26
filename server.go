@@ -192,6 +192,8 @@ func (c *Collection) newHandler(logger *log.Logger, lm *listenerManager, ss *sha
 	mux.HandleFunc("DELETE /api/podcasts/subscriptions/{label}", c.handlePodcastRemoveSubscription(logger))
 	mux.HandleFunc("GET /api/podcasts/shows", c.handlePodcastShows(logger))
 	mux.HandleFunc("GET /api/podcasts/shows/{label}/episodes", c.handlePodcastShowEpisodes(logger))
+	mux.HandleFunc("GET /api/podcasts/shows/{label}/removal", c.handlePodcastRemoval(logger, c.PlanPodcastRemoval))
+	mux.HandleFunc("DELETE /api/podcasts/shows/{label}", c.handlePodcastRemoval(logger, c.RemovePodcast))
 	mux.HandleFunc("POST /api/podcasts/shows/{label}/download", c.handlePodcastShowDownload(podcastFetchSt, http.DefaultClient, logger))
 	mux.HandleFunc("GET /api/podcasts/download/status", c.handleAsyncStatus(podcastFetchSt))
 	mux.HandleFunc("POST /api/podcasts/episodes/{id}/download", c.handlePodcastEpisodeDownload(http.DefaultClient, logger))
@@ -683,38 +685,10 @@ func handleShareStatus(ss *shareState, port int) http.HandlerFunc {
 
 func handleShareAddresses() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		ifaces, err := net.Interfaces()
+		addrs, err := LocalIPv4Addresses()
 		if err != nil {
 			writeJSONError(w, http.StatusInternalServerError, err.Error())
 			return
-		}
-		var addrs []string
-		for _, iface := range ifaces {
-			if iface.Flags&net.FlagLoopback != 0 || iface.Flags&net.FlagUp == 0 {
-				continue
-			}
-			ifAddrs, err := iface.Addrs()
-			if err != nil {
-				continue
-			}
-			for _, a := range ifAddrs {
-				var ip net.IP
-				switch v := a.(type) {
-				case *net.IPNet:
-					ip = v.IP
-				case *net.IPAddr:
-					ip = v.IP
-				}
-				if ip == nil || ip.IsLoopback() {
-					continue
-				}
-				if ip4 := ip.To4(); ip4 != nil {
-					addrs = append(addrs, ip4.String())
-				}
-			}
-		}
-		if addrs == nil {
-			addrs = []string{}
 		}
 		writeJSON(w, addrs)
 	}
@@ -1311,6 +1285,24 @@ func (c *Collection) handlePodcastRemoveSubscription(logger *log.Logger) http.Ha
 	}
 }
 
+// handlePodcastRemoval answers both the plan of removing a show and the
+// removal itself; do is the one the route names.
+func (c *Collection) handlePodcastRemoval(logger *log.Logger, do func(string) (PodcastRemoval, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, err := do(r.PathValue("label"))
+		if errors.Is(err, ErrNoSuchSubscription) {
+			writeJSONError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		if err != nil {
+			logger.Printf("podcast removal %q: %v", r.PathValue("label"), err)
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, p)
+	}
+}
+
 func (c *Collection) handlePodcastAddSubscription(logger *log.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -1714,6 +1706,8 @@ POST /api/podcasts/sync                        — start async check of every fe
 GET  /api/podcasts/sync/status                  — poll sync progress
 GET  /api/podcasts/shows                        — subscribed shows with episode counts and last sync outcome
 GET  /api/podcasts/shows/{label}/episodes       — episodes for one show
+GET  /api/podcasts/shows/{label}/removal        — what removing the show would do: {"label", "subscribed", "delete", "kept"}; changes nothing
+DELETE /api/podcasts/shows/{label}              — unsubscribe and delete the show's episodes and files, except those marked keep; answers as removal does
 GET  /api/podcasts/episodes/{id}/audio          — stream a downloaded episode's audio (supports Range)
 POST /api/podcasts/shows/{label}/download       — body {"count": N} or {"since": D[, "until": D]}; start async download of the newest N episodes (1..500) or those in the date range
 GET  /api/podcasts/download/status               — poll that download's progress

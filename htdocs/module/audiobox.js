@@ -651,6 +651,30 @@ var AudioInfoAPI = class {
     }
     return resp.json();
   }
+  /** planPodcastRemoval says what removing a show would delete; it changes
+   * nothing.
+   */
+  async planPodcastRemoval(label) {
+    return await this._podcastRemoval(label, "/removal", "GET");
+  }
+  /** removePodcast unsubscribes and deletes the show's episodes and files,
+   * except those marked keep. Confirm first.
+   */
+  async removePodcast(label) {
+    return await this._podcastRemoval(label, "", "DELETE");
+  }
+  async _podcastRemoval(label, suffix, method) {
+    const resp = await fetch(this.baseUrl + `/api/podcasts/shows/${encodeURIComponent(label)}${suffix}`, {
+      method
+    });
+    if (!resp.ok) {
+      const body = await resp.json().catch(() => ({
+        error: resp.statusText
+      }));
+      throw new Error(body.error ?? resp.statusText);
+    }
+    return resp.json();
+  }
   /** startPodcastSync initiates an asynchronous check of every subscribed
    * feed for new episodes and downloads the newest few of each (3 by default;
    * podcastAutoDownload in audio.yaml).
@@ -1680,7 +1704,17 @@ function setStatusKind(el, kind) {
   el.classList.toggle("error", kind === "error");
 }
 function renderPodcastBackBar(label, subLabel) {
-  return `<div class="drill-back-bar"><button class="drill-back-btn" data-podcast-back>\u2190 Back</button><span class="drill-context-label">\u{1F399} ${escapeHtml(label)}</span>` + (subLabel ? `<button class="lib-btn podcast-unsubscribe-btn" data-podcast-unsubscribe="${escapeHtml(subLabel)}" title="Stop syncing this show; downloaded episodes are kept">Unsubscribe</button>` : "") + `</div>`;
+  return `<div class="drill-back-bar"><button class="drill-back-btn" data-podcast-back>\u2190 Back</button><span class="drill-context-label">\u{1F399} ${escapeHtml(label)}</span><button class="lib-btn podcast-unsubscribe-btn" data-podcast-drop="${escapeHtml(subLabel || label)}" title="Delete this show's episodes, except those marked keep">${subLabel ? "Unsubscribe" : "Delete show"}</button></div>`;
+}
+function podcastRemovalQuestion(p) {
+  const head = p.subscribed ? `Unsubscribe from "${p.label}"` : `Delete "${p.label}"`;
+  const many = p.delete === 1 ? "episode" : "episodes";
+  let q = p.delete > 0 ? `${head} and delete ${p.delete} ${many} and their files? This cannot be undone.` : `${head}?`;
+  if (p.kept > 0) q += ` Episodes marked keep are left: ${p.kept}.`;
+  return q;
+}
+function renderPodcastsTab(count, rowsHtml, formHtml) {
+  return `<div class="search-group">${formHtml}</div><div class="search-group"><div class="search-group-header"><span class="search-group-label">Podcasts (${count})</span></div>` + rowsHtml + `</div>`;
 }
 function mergePodcastShows(subs, shows) {
   shows = shows ?? [];
@@ -2711,9 +2745,8 @@ var AudioInfoPlayer = class extends _Base {
     this._setListContent(lists.map((pl) => `<div class="list-item"><div class="list-item-main"><div class="list-item-title">${this._escHtml(pl.name)}</div><div class="list-item-sub">${pl.trackCount} track${pl.trackCount !== 1 ? "s" : ""}</div></div><button class="row-add-btn" title="Load playlist into queue" data-playlist-load="${this._escAttr(pl.id)}">\u25B6</button><a class="row-add-btn" title="Export as OPML" href="${this._escAttr(this.api.opmlExportUrl(pl.id))}" download="${this._escAttr(pl.name)}.opml">\u21E9</a><button class="row-remove-btn" title="Delete playlist" data-playlist-delete="${this._escAttr(pl.id)}">\u2715</button></div>`).join(""));
   }
   /** _loadPodcastsTab fetches subscriptions and synced shows in parallel and
-   * renders them as two stacked groups in the list panel: a Subscriptions
-   * group (read-only list plus an Add Subscription form) and a Shows group
-   * (each row drills down into that show's episodes). Callable directly
+   * renders them in the list panel: the Subscribe form, then one row per
+   * podcast (each drills down into that show's episodes). Callable directly
    * (e.g. after adding a subscription) as well as from _loadTab.
    */
   async _loadPodcastsTab() {
@@ -2723,7 +2756,7 @@ var AudioInfoPlayer = class extends _Base {
         this.api.listPodcastShows()
       ]);
       const rows = mergePodcastShows(subs, shows);
-      this._setPodcastListContent(`<div class="search-group"><div class="search-group-header"><span class="search-group-label">Podcasts (${rows.length})</span></div>` + this._renderPodcastRows(rows) + `</div><div class="search-group">${this._renderPodcastSubscribeForm()}</div>`);
+      this._setPodcastListContent(renderPodcastsTab(rows.length, this._renderPodcastRows(rows), this._renderPodcastSubscribeForm()));
     } catch (e) {
       this._setListContent(`<div class="list-empty">${this._escHtml(String(e))}</div>`);
     }
@@ -2736,7 +2769,7 @@ var AudioInfoPlayer = class extends _Base {
    */
   _renderPodcastRows(rows) {
     if (rows.length === 0) {
-      return '<div class="list-empty">No podcasts yet \u2014 add a subscription below, then Sync Podcasts (Library panel).</div>';
+      return '<div class="list-empty">No podcasts yet \u2014 add a subscription above, then Sync Podcasts (Library panel).</div>';
     }
     return rows.map((r) => {
       const detail = r.synced ? `${r.episodeCount} episode${r.episodeCount !== 1 ? "s" : ""}` + (r.lastSyncedAt ? ` \xB7 synced ${this._escHtml(formatPodcastDate(r.lastSyncedAt))}` : "") : "not synced yet \u2014 press Sync Podcasts";
@@ -2922,17 +2955,18 @@ var AudioInfoPlayer = class extends _Base {
       setStatus(String(e), true);
     }
   }
-  /** _handleRemovePodcastSubscription unsubscribes after a confirmation, then
-   * redraws the Podcasts tab. Stored episodes are kept, which the question says.
+  /** _handleRemovePodcast asks, with the number of episodes that would be
+   * deleted, then removes the show and redraws the Podcasts tab.
    */
-  async _handleRemovePodcastSubscription(label) {
+  async _handleRemovePodcast(label) {
     if (!label) return;
-    if (!confirm(`Unsubscribe from "${label}"? Episodes already downloaded are kept.`)) return;
     try {
-      await this.api.removePodcastSubscription(label);
+      const plan = await this.api.planPodcastRemoval(label);
+      if (!confirm(podcastRemovalQuestion(plan))) return;
+      await this.api.removePodcast(label);
       await this._loadPodcastsTab();
     } catch (e) {
-      alert(`Could not unsubscribe: ${e}`);
+      alert(`Could not remove the show: ${e}`);
     }
   }
   /** _showDrilldown renders a track list inside the list panel with a back bar.
@@ -3170,9 +3204,9 @@ var AudioInfoPlayer = class extends _Base {
         this._loadTab("podcasts");
         return;
       }
-      const unsubEl = e.target.closest("[data-podcast-unsubscribe]");
+      const unsubEl = e.target.closest("[data-podcast-drop]");
       if (unsubEl) {
-        this._handleRemovePodcastSubscription(unsubEl.dataset.podcastUnsubscribe ?? "");
+        this._handleRemovePodcast(unsubEl.dataset.podcastDrop ?? "");
         return;
       }
       const showEl = e.target.closest("[data-podcast-show]");
@@ -4026,10 +4060,12 @@ export {
   podcastCatchUpMax,
   podcastDurationText,
   podcastEpisodeToTrack,
+  podcastRemovalQuestion,
   renderJumpBar,
   renderPodcastBackBar,
   renderPodcastCatchUp,
   renderPodcastEpisodeRow,
+  renderPodcastsTab,
   scopedSearchQuery,
   searchResultNames,
   setStatusKind,

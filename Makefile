@@ -76,11 +76,11 @@ man: $(MAN_PAGES_1) $(MAN_PAGES_7)
 
 $(MAN_PAGES_1): .FORCE
 	mkdir -p man/man1
-	pandoc $@.md --from markdown --to man -s >man/man1/$@
+	pandoc $@.md --from markdown-smart --to man -s >man/man1/$@
 
 $(MAN_PAGES_7): .FORCE
 	mkdir -p man/man7
-	pandoc $@.md --from markdown --to man -s >man/man7/$@
+	pandoc $@.md --from markdown-smart --to man -s >man/man7/$@
 
 $(PROGRAMS): $(PACKAGE) htdocs/module/audiobox.js
 	@mkdir -p bin
@@ -90,7 +90,7 @@ $(PROGRAMS): $(PACKAGE) htdocs/module/audiobox.js
 
 $(MAN_PAGES): .FORCE
 	mkdir -p man/man1
-	pandoc $@.md --from markdown --to man -s >man/man1/$@
+	pandoc $@.md --from markdown-smart --to man -s >man/man1/$@
 
 CITATION.cff: .FORCE
 	cmt codemeta.json CITATION.cff

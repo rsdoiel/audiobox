@@ -3,6 +3,7 @@
 <head>
     <title>audiobox</title>
     <link rel="stylesheet" href="/css/site.css">
+    <link rel="alternate" type="text/markdown" href="audiobox-playlist.7.md">
 </head>
 <body>
 <a href="#main-content" class="visually-hidden">skip to main content</a>
@@ -17,36 +18,67 @@
 </ul>
 </nav>
 <section id="main-content">
-<p>audiobox playlist — saved playlists</p>
-<p>SYNOPSIS</p>
-<p>audiobox playlist list audiobox playlist show ID audiobox playlist
-save NAME TRACK_ID… audiobox playlist delete ID audiobox playlist export
-ID audiobox playlist import FILE [NAME]</p>
-<p>DESCRIPTION</p>
+<h1 id="name">NAME</h1>
+<p>audiobox-playlist — saved playlists</p>
+<h1 id="synopsis">SYNOPSIS</h1>
+<pre><code>audiobox playlist list
+audiobox playlist show ID
+audiobox playlist save NAME TRACK_ID...
+audiobox playlist delete ID
+audiobox playlist export ID
+audiobox playlist import FILE [NAME]</code></pre>
+<h1 id="description">DESCRIPTION</h1>
 <p>The same playlists the web player saves and loads.</p>
-<p>list prints each playlist: its ID, name and track count. show prints
-the tracks of one playlist, in order, like search does. save saves the
-tracks with the given IDs (find them with search or show) under NAME,
-and prints the new playlist’s ID. delete removes a playlist; its tracks
-stay in the collection. export writes the playlist to standard output as
-OPML 2.0. -fmt does not apply to export. import reads an OPML file and
-creates a playlist from it. Each outline is matched back to a track by
-file path; those that match nothing are skipped and counted. NAME
-overrides the title in the file.</p>
-<p>OPTIONS</p>
-<p>-fmt text|json|yaml|xml output format (default: text)</p>
-<p>EXIT STATUS</p>
-<p>1 no playlist or track has the ID given 2 an unknown subcommand, or a
-missing NAME, ID, track or FILE 65 the file given to import is not OPML
-66 the file given to import does not exist</p>
-<p>EXAMPLES</p>
-<p>audiobox playlist list audiobox playlist save “Morning”
-550e8400-e29b-41d4-a716-446655440000 audiobox playlist export
-7c9e6679-7425-40de-944b-e07fc1f90ae7 &gt;morning.opml audiobox playlist
-import morning.opml</p>
+<dl>
+<dt>list</dt>
+<dd>
+prints each playlist: its ID, name and track count.
+</dd>
+<dt>show</dt>
+<dd>
+prints the tracks of one playlist, in order, like search does.
+</dd>
+<dt>save</dt>
+<dd>
+saves the tracks with the given IDs (find them with search or show)
+under NAME, and prints the new playlist's ID.
+</dd>
+<dt>delete</dt>
+<dd>
+removes a playlist; its tracks stay in the collection.
+</dd>
+<dt>export</dt>
+<dd>
+writes the playlist to standard output as OPML 2.0. -fmt does not apply
+to export.
+</dd>
+<dt>import</dt>
+<dd>
+reads an OPML file and creates a playlist from it. Each outline is
+matched back to a track by file path; those that match nothing are
+skipped and counted. NAME overrides the title in the file.
+</dd>
+</dl>
+<h1 id="options">OPTIONS</h1>
+<dl>
+<dt>-fmt text|json|yaml|xml</dt>
+<dd>
+output format (default: text)
+</dd>
+</dl>
+<h1 id="exit-status">EXIT STATUS</h1>
+<pre><code>1  no playlist or track has the ID given
+2  an unknown subcommand, or a missing NAME, ID, track or FILE
+65 the file given to import is not OPML
+66 the file given to import does not exist</code></pre>
+<h1 id="examples">EXAMPLES</h1>
+<pre><code>audiobox playlist list
+audiobox playlist save &quot;Morning&quot; 550e8400-e29b-41d4-a716-446655440000
+audiobox playlist export 7c9e6679-7425-40de-944b-e07fc1f90ae7 &gt;morning.opml
+audiobox playlist import morning.opml</code></pre>
 </section>
 <footer>
-<p>audiobox</p>
+<p>audiobox. This page is also published as <a href="audiobox-playlist.7.md">Markdown</a>.</p>
 </footer>
 </body>
 </html>

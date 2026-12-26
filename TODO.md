@@ -87,3 +87,11 @@ To match the workspace standard (knowledge and opml are the models; Go 1.27.3 ac
       We can re-use the elements visible, so if I search and "ablum" is active then the album is the search listing target, if "artists" then I am asking to return a list of artists, otherwise if title is active then titles are returned.
 
       I should be able to add a whole search list result set to the queue.
+- [ ] issue #8 using a different audio directory
+      I need to be able to designate where to find the audio directory used by audio box. It is not clear from the documentation how to do this.
+- [ ] issue #9 documentation missing
+      There should be documentation for each verb with corresponding man and web pages linked in on the website.
+- [ ] issue #10 podcast add podcasts location
+      Adding a podcast element should be at the top of the list.
+- [ ] issue #11 default share address
+      If the IP_ADDRESS is not provided when share is expressed on the command line then it should default to the IP address associated with the network connection and hostname 

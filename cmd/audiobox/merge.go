@@ -8,55 +8,65 @@ import (
 	audiobox "github.com/rsdoiel/audiobox"
 )
 
-const helpMerge = `
-{app_name} merge — merge one duplicate album into another
+const helpMerge = `---
+title: "{app_name}-merge"
+section: 7
+header: user manual
+footer: "version {version} {release_hash}"
+date: {release_date}
+author: R. S. Doiel
+---
 
-SYNOPSIS
+# NAME
 
-  {app_name} [-fmt FORMAT] merge KEEP DROP
-  {app_name} [-fmt FORMAT] merge KEEP DROP --yes
+{app_name}-merge — merge one duplicate album into another
 
-DESCRIPTION
+# SYNOPSIS
 
-  KEEP and DROP name two albums, each by the folder path "{app_name} duplicates"
-  prints (or by album name when only one album has it). The plan says what
-  merging DROP into KEEP does:
+    {app_name} [-fmt FORMAT] merge KEEP DROP
+    {app_name} [-fmt FORMAT] merge KEEP DROP --yes
 
-    moves      files in DROP that KEEP does not have. Each moves into KEEP and
-               keeps its record, so a playlist that names it still does.
-    skips      files in DROP that KEEP already has (the same bytes, or the same
-               recording). Each moves to a holding folder beside the library,
-               the audio folder's name with "-merged" added (~/Audio-merged),
-               where a scan does not look. Playlist entries for it are pointed
-               at the KEEP track and its record is removed.
-    blocked    files that would overwrite a file of the same name in KEEP. They
-               stay in DROP and nothing is overwritten.
-    playlists  the playlists that have entries to point at the KEEP track.
+# DESCRIPTION
 
-  Without --yes the command only prints the plan; nothing is moved, changed or
-  removed. With --yes it does what the plan says. No file is ever deleted: the
-  holding folder keeps what was redundant, and you delete it when you are
-  satisfied. A file that cannot be moved, or whose record cannot be changed, is
-  put back and reported; the others carry on, and the exit status is 74.
+KEEP and DROP name two albums, each by the folder path "{app_name} duplicates"
+prints (or by album name when only one album has it). The plan says what
+merging DROP into KEEP does:
 
-  An album with a file under Podcasts/, or a file a podcast episode names, is
-  refused (exit 1, with the reason): the podcast commands manage those files.
+      moves      files in DROP that KEEP does not have. Each moves into KEEP and
+                 keeps its record, so a playlist that names it still does.
+      skips      files in DROP that KEEP already has (the same bytes, or the same
+                 recording). Each moves to a holding folder beside the library,
+                 the audio folder's name with "-merged" added (~/Audio-merged),
+                 where a scan does not look. Playlist entries for it are pointed
+                 at the KEEP track and its record is removed.
+      blocked    files that would overwrite a file of the same name in KEEP. They
+                 stay in DROP and nothing is overwritten.
+      playlists  the playlists that have entries to point at the KEEP track.
 
-  A pair is refused (exit 1, with the reasons) when KEEP and DROP are the same
-  album, are not a likely duplicate pair, or are two releases of one album (a UK
-  and an American release, a Deluxe edition): "{app_name} duplicates" shows each
-  pair's class, and only a pair of class duplicate can be merged. An album that
-  is not in the collection is exit 66, which is also what a second run of the
-  same merge gets, because DROP is gone; a wrong command line is exit 2.
+Without --yes the command only prints the plan; nothing is moved, changed or
+removed. With --yes it does what the plan says. No file is ever deleted: the
+holding folder keeps what was redundant, and you delete it when you are
+satisfied. A file that cannot be moved, or whose record cannot be changed, is
+put back and reported; the others carry on, and the exit status is 74.
 
-  A repeat inside one album ("01 Fafa.mp3" beside "01 Fafa(1).mp3") is not
-  merged: use "{app_name} keep" to keep one file and set the other aside.
+An album with a file under Podcasts/, or a file a podcast episode names, is
+refused (exit 1, with the reason): the podcast commands manage those files.
 
-EXAMPLES
+A pair is refused (exit 1, with the reasons) when KEEP and DROP are the same
+album, are not a likely duplicate pair, or are two releases of one album (a UK
+and an American release, a Deluxe edition): "{app_name} duplicates" shows each
+pair's class, and only a pair of class duplicate can be merged. An album that
+is not in the collection is exit 66, which is also what a second run of the
+same merge gets, because DROP is gone; a wrong command line is exit 2.
 
-  {app_name} merge Music/Albums/Fondo Music/Albums/Fond
-  {app_name} merge Music/Albums/Fondo Music/Albums/Fond --yes
-  {app_name} -fmt json merge Fondo Fond
+A repeat inside one album ("01 Fafa.mp3" beside "01 Fafa(1).mp3") is not
+merged: use "{app_name} keep" to keep one file and set the other aside.
+
+# EXAMPLES
+
+    {app_name} merge Music/Albums/Fondo Music/Albums/Fond
+    {app_name} merge Music/Albums/Fondo Music/Albums/Fond --yes
+    {app_name} -fmt json merge Fondo Fond
 `
 
 // parseMergeArgs splits the arguments of merge into KEEP, DROP and the one

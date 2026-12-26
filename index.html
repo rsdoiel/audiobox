@@ -3,6 +3,7 @@
 <head>
     <title>audiobox</title>
     <link rel="stylesheet" href="/css/site.css">
+    <link rel="alternate" type="text/markdown" href="index.md">
 </head>
 <body>
 <a href="#main-content" class="visually-hidden">skip to main content</a>
@@ -22,7 +23,7 @@
 collection. It stores metadata in a SQLite3 database (using schema.org
 AudioObject / MusicRecording vocabulary), serves a web UI from an
 embedded file system, and streams audio over HTTP. It uses
-“https://github.com/dhowden/tag” to extract embedded metadata from audio
+"https://github.com/dhowden/tag" to extract embedded metadata from audio
 files.</p>
 <p>This software is for Lourdes.</p>
 <h2 id="release-notes">Release Notes</h2>
@@ -48,7 +49,7 @@ differ and which recordings each side lacks</p></li>
 <li><p><code>audiobox keep KEEP_FILE DROP_FILE</code> does the same for
 a track held twice inside one album</p></li>
 <li><p>The Duplicates view: a Duplicates button in the Library panel
-opens a page of its own. A pair opens side by side with each file’s size
+opens a page of its own. A pair opens side by side with each file's size
 and checksum, a play button on every file, and a bottom bar with the
 title, play, next, a seek slider and the length each file measures when
 played. Radio buttons start unselected, choosing shows the plan, one
@@ -57,7 +58,7 @@ playing. The Duplicates tab is gone</p></li>
 <li><p>New routes: <code>GET /api/duplicates/compare</code>,
 <code>POST /api/merge/plan</code>, <code>POST /api/merge</code>,
 <code>POST /api/merge/track/plan</code>,
-<code>POST /api/merge/track</code>; a write must come from the server’s
+<code>POST /api/merge/track</code>; a write must come from the server's
 own page. Markdown pages <code>/duplicates</code> and
 <code>/duplicates/compare</code> only read; the home page and toc.opml
 list Duplicates under a Library heading</p></li>
@@ -65,7 +66,7 @@ list Duplicates under a Library heading</p></li>
 <code>Podcasts/</code>, and <code>merge</code> and <code>keep</code>
 refuse a file under <code>Podcasts/</code> or one a podcast episode
 names</p></li>
-<li><p>The Library panel’s buttons are grouped as columns (Collection,
+<li><p>The Library panel's buttons are grouped as columns (Collection,
 Podcasts, Playlists, Sharing, Curate)</p></li>
 <li><p>Help and man pages <code>audiobox-duplicates.7</code>,
 <code>audiobox-merge.7</code> and <code>audiobox-keep.7</code></p></li>
@@ -94,7 +95,7 @@ Reporting bugs</a></li>
 </ul>
 </section>
 <footer>
-<p>audiobox</p>
+<p>audiobox. This page is also published as <a href="index.md">Markdown</a>.</p>
 </footer>
 </body>
 </html>

@@ -1,24 +1,34 @@
+---
+title: "audiobox-scan"
+section: 7
+header: user manual
+footer: "version 0.0.7 864f241"
+date: 2026-12-14
+author: R. S. Doiel
+---
 
-audiobox scan — scan ~/Audio for audio files
+# NAME
 
-SYNOPSIS
+audiobox-scan — scan ~/Audio for audio files
 
-  audiobox scan
+# SYNOPSIS
 
-DESCRIPTION
+    audiobox scan
 
-  Walks ~/Audio and ingests every recognised audio file
-  (.mp3 .flac .ogg .m4a .wma .wav).  For each file audiobox:
+# DESCRIPTION
 
-    1. Computes a SHA-256 checksum (fixity).
-    2. Reads embedded ID3/Vorbis/MP4 tags.
-    3. Inserts a new record, or updates the existing one if the file path
-       is already in the database.
+Walks ~/Audio and ingests every recognised audio file
+(.mp3 .flac .ogg .m4a .wma .wav).  For each file audiobox:
 
-  Filesystem and database errors abort the scan.  Tag-decode errors are
-  printed as warnings and the scan continues with minimal metadata.
+      1. Computes a SHA-256 checksum (fixity).
+      2. Reads embedded ID3/Vorbis/MP4 tags.
+      3. Inserts a new record, or updates the existing one if the file path
+         is already in the database.
 
-EXAMPLES
+Filesystem and database errors abort the scan.  Tag-decode errors are
+printed as warnings and the scan continues with minimal metadata.
 
-  audiobox scan
+# EXAMPLES
+
+    audiobox scan
 

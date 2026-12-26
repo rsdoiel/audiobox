@@ -400,14 +400,21 @@ func TestPodcastRemove(t *testing.T) {
 		t.Errorf("list after remove: %q", r.stdout)
 	}
 
-	// A show with episodes keeps them, and the answer says so.
+	// A show with episodes: without --yes it only says what would be deleted.
 	runAudiobox(t, home, "podcast", "sync")
 	r = runAudiobox(t, home, "podcast", "remove", "Test Show")
-	if r.code != 0 || !strings.Contains(r.stdout, "3 episodes") {
-		t.Errorf("remove a synced show: exit %d, %q", r.code, r.stdout)
+	if r.code != 0 || !strings.Contains(r.stdout, "3 episodes") || !strings.Contains(r.stdout, "--yes") {
+		t.Errorf("plan: exit %d, %q", r.code, r.stdout)
 	}
 	if r := runAudiobox(t, home, "podcast", "list", "Test Show"); r.code != 0 || !strings.Contains(r.stdout, "Episode One") {
-		t.Errorf("episodes should survive: exit %d, %q", r.code, r.stdout)
+		t.Errorf("a plan must change nothing: exit %d, %q", r.code, r.stdout)
+	}
+	r = runAudiobox(t, home, "podcast", "remove", "Test Show", "--yes")
+	if r.code != 0 || !strings.Contains(r.stdout, "3 episodes") {
+		t.Errorf("remove --yes: exit %d, %q (%s)", r.code, r.stdout, r.stderr)
+	}
+	if r := runAudiobox(t, home, "podcast", "list"); strings.Contains(r.stdout, "Test Show") {
+		t.Errorf("still listed: %q", r.stdout)
 	}
 
 	for name, c := range map[string]struct {
@@ -416,6 +423,7 @@ func TestPodcastRemove(t *testing.T) {
 	}{
 		"no label":       {[]string{"podcast", "remove"}, 2},
 		"extra argument": {[]string{"podcast", "remove", "a", "b"}, 2},
+		"unknown option": {[]string{"podcast", "remove", "a", "--force"}, 2},
 		"unknown label":  {[]string{"podcast", "remove", "No Such Show"}, 1},
 	} {
 		if r := runAudiobox(t, home, c.args...); r.code != c.want {

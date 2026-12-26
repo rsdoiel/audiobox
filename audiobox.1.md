@@ -1,129 +1,139 @@
+---
+title: "audiobox"
+section: 1
+header: user manual
+footer: "version 0.0.7 864f241"
+date: 2026-12-14
+author: R. S. Doiel
+---
 
-audiobox(1) — audio collection metadata manager
+# NAME
 
-SYNOPSIS
+audiobox — audio collection metadata manager
 
-  audiobox [OPTIONS] [ACTION [PARAMETERS]]
+# SYNOPSIS
 
-  Running audiobox with no arguments starts the web service and opens the
-  collection in the default browser.
+    audiobox [OPTIONS] [ACTION [PARAMETERS]]
 
-OPTIONS
+Running audiobox with no arguments starts the web service and opens the
+collection in the default browser.
 
-  -h, -help
-    display this help message
+# OPTIONS
 
-  -l, -license
-    display license information
+-h, -help
+: display this help message
 
-  -v, -version
-    display version information
+-l, -license
+: display license information
 
-  -fmt FORMAT
-    output format for list/search/show: text, json, yaml, xml  (default: text)
+-v, -version
+: display version information
 
-ACTIONS
+-fmt FORMAT
+: output format for list/search/show: text, json, yaml, xml  (default: text)
 
-  (default)
-    Start the web service and open the collection in the default browser.
-    Equivalent to running "audiobox server".
+# ACTIONS
 
-  init
-    Initialise (or upgrade) the standard ~/Audio audiobox installation.
+(default)
+: Start the web service and open the collection in the default browser.
+  Equivalent to running "audiobox server".
 
-  scan
-    Walk ~/Audio and ingest every audio file found.
+init
+: Initialise (or upgrade) the standard ~/Audio audiobox installation.
 
-  list [albums|artists|titles|genres|folders]
-    List distinct albums, artists, titles or genres, or the folders with their
-    track counts (default: albums).
+scan
+: Walk ~/Audio and ingest every audio file found.
 
-  search QUERY
-    Search records by title, album, or artist.
+list [albums|artists|titles|genres|folders]
+: List distinct albums, artists, titles or genres, or the folders with their
+  track counts (default: albums).
 
-  show ID
-    Display full metadata for the record with the given UUID.
+search QUERY
+: Search records by title, album, or artist.
 
-  delete ID
-    Remove the record with the given UUID from the collection.
+show ID
+: Display full metadata for the record with the given UUID.
 
-  playlist list|show|save|delete|export|import
-    Work with saved playlists, including OPML export and import; see
-    "audiobox help playlist".
+delete ID
+: Remove the record with the given UUID from the collection.
 
-  podcast list|add|remove|sync|get|get-since|get-range|mark|delete|migrate|sweep
-    Subscribe to podcasts, sync feeds and manage episodes; see
-    "audiobox help podcast".
+playlist list|show|save|delete|export|import
+: Work with saved playlists, including OPML export and import; see
+  "audiobox help playlist".
 
-  server
-    Start a localhost web server and open the default browser. The same server
-    answers a Markdown browser (BonBon, cmarkbrowser) with Markdown pages and
-    playlists; see "audiobox help server" and GET /api/help.
+podcast list|add|remove|sync|get|get-since|get-range|mark|delete|migrate|sweep
+: Subscribe to podcasts, sync feeds and manage episodes; see
+  "audiobox help podcast".
 
-  sweep
-    Remove database records whose audio files are no longer present on disk.
+server
+: Start a localhost web server and open the default browser. The same server
+  answers a Markdown browser (BonBon, cmarkbrowser) with Markdown pages and
+  playlists; see "audiobox help server" and GET /api/help.
 
-  duplicates
-    List albums that may be one album twice, and tracks an album holds twice.
-    It only reads; see "audiobox help duplicates".
+sweep
+: Remove database records whose audio files are no longer present on disk.
 
-  merge KEEP DROP [--yes]
-    Merge the duplicate album DROP into album KEEP. Without --yes it only prints
-    the plan; no file is ever deleted. See "audiobox help merge".
+duplicates
+: List albums that may be one album twice, and tracks an album holds twice.
+  It only reads; see "audiobox help duplicates".
 
-  keep KEEP_FILE DROP_FILE [--yes]
-    Keep one file of a track an album holds twice and set the other aside. Without
-    --yes it only prints the plan; no file is ever deleted. See "audiobox help keep".
+merge KEEP DROP [--yes]
+: Merge the duplicate album DROP into album KEEP. Without --yes it only prints
+  the plan; no file is ever deleted. See "audiobox help merge".
 
-  help [TOPIC]
-    Display detailed help for a topic. "audiobox help index" lists the topics.
+keep KEEP_FILE DROP_FILE [--yes]
+: Keep one file of a track an album holds twice and set the other aside. Without
+  --yes it only prints the plan; no file is ever deleted. See "audiobox help keep".
 
-EXAMPLES
+help [TOPIC]
+: Display detailed help for a topic. "audiobox help index" lists the topics.
 
-  audiobox
-  audiobox init
-  audiobox scan
-  audiobox sweep
-  audiobox list artists
-  audiobox search "Bach"
-  audiobox show 550e8400-e29b-41d4-a716-446655440000
-  audiobox delete 550e8400-e29b-41d4-a716-446655440000
+# EXAMPLES
 
-EXIT STATUS
+    audiobox
+    audiobox init
+    audiobox scan
+    audiobox sweep
+    audiobox list artists
+    audiobox search "Bach"
+    audiobox show 550e8400-e29b-41d4-a716-446655440000
+    audiobox delete 550e8400-e29b-41d4-a716-446655440000
 
-  audiobox follows the workspace exit-code convention: 0 and 1 answer the
-  question that was asked, 2 says the command line was wrong, and the numbers
-  above that say what went wrong, so a script can tell them apart.
+# EXIT STATUS
 
-  0   ok             success; a listing that matches nothing is still success
-  1   negative       the command ran and the answer is no: a search found
-                     nothing, or no record, playlist, track, podcast show or
-                     episode has the name or ID given; an episode that was
-                     never downloaded cannot be migrated
-  2   usage          the command line is wrong and nothing was attempted: an
-                     unknown option, action, subcommand, help topic, list
-                     category or -fmt value, a missing, surplus or blank
-                     argument, a bad share address, a destination outside
-                     ~/Audio
-  65  data           the database is not a database, or is corrupt; a file
-                     given to playlist import is not OPML
-  66  no_input       the collection's audio.yaml, or a file named on the
-                     command line, is missing; run "audiobox init"
-  69  unavailable    the server could not listen for connections, or a
-                     podcast feed or episode could not be fetched
-  70  internal       a bug, or an error nothing classified
-  74  io             a read or write failed part way
-  75  temp_fail      the database is locked by another process; try again
-  77  no_permission  the operating system refused access
-  78  config         audio.yaml is present but cannot be parsed
+audiobox follows the workspace exit-code convention: 0 and 1 answer the
+question that was asked, 2 says the command line was wrong, and the numbers
+above that say what went wrong, so a script can tell them apart.
 
-  An error is written to standard error as one line starting with
-  "audiobox:". With -fmt json, standard output is always valid JSON, and a
-  failure is also written there as an object, for example
-  {"error": "no record with id x", "class": "negative", "code": 1}. A warning is
-  plain text on standard error only.
+    0   ok             success; a listing that matches nothing is still success
+    1   negative       the command ran and the answer is no: a search found
+                       nothing, or no record, playlist, track, podcast show or
+                       episode has the name or ID given; an episode that was
+                       never downloaded cannot be migrated
+    2   usage          the command line is wrong and nothing was attempted: an
+                       unknown option, action, subcommand, help topic, list
+                       category or -fmt value, a missing, surplus or blank
+                       argument, a bad share address, a destination outside
+                       ~/Audio
+    65  data           the database is not a database, or is corrupt; a file
+                       given to playlist import is not OPML
+    66  no_input       the collection's audio.yaml, or a file named on the
+                       command line, is missing; run "audiobox init"
+    69  unavailable    the server could not listen for connections, or a
+                       podcast feed or episode could not be fetched
+    70  internal       a bug, or an error nothing classified
+    74  io             a read or write failed part way
+    75  temp_fail      the database is locked by another process; try again
+    77  no_permission  the operating system refused access
+    78  config         audio.yaml is present but cannot be parsed
 
-SEE ALSO
+An error is written to standard error as one line starting with
+"audiobox:". With -fmt json, standard output is always valid JSON, and a
+failure is also written there as an object, for example
+{"error": "no record with id x", "class": "negative", "code": 1}. A warning is
+plain text on standard error only.
 
-  audiobox(1) man page, https://github.com/rsdoiel/audiobox
+# SEE ALSO
+
+audiobox(1) man page, https://github.com/rsdoiel/audiobox
 

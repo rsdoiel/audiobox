@@ -9,6 +9,7 @@ import type {
   PodcastShowSummary,
   ShareStatus,
   Subscription,
+  PodcastRemoval,
 } from "./audiobox_api.ts";
 import { AudioInfoAPI } from "./audiobox_api.ts";
 import { CurationController, escapeHtml } from "./audiobox_curate.ts";
@@ -648,7 +649,8 @@ export function setStatusKind(
 }
 
 /** renderPodcastBackBar draws the bar above an open show: Back, the show's
- * name, and, for a show that has a subscription, an Unsubscribe button.
+ * name, and a button that removes the show: Unsubscribe, or Delete show when it has no
+ * subscription.
  *
  * Parameters:
  *   label    (string) — the show's name as listed
@@ -664,12 +666,22 @@ export function renderPodcastBackBar(label: string, subLabel: string): string {
   return `<div class="drill-back-bar">` +
     `<button class="drill-back-btn" data-podcast-back>← Back</button>` +
     `<span class="drill-context-label">🎙 ${escapeHtml(label)}</span>` +
-    (subLabel
-      ? `<button class="lib-btn podcast-unsubscribe-btn" data-podcast-unsubscribe="${
-        escapeHtml(subLabel)
-      }" title="Stop syncing this show; downloaded episodes are kept">Unsubscribe</button>`
-      : "") +
+    `<button class="lib-btn podcast-unsubscribe-btn" data-podcast-drop="${
+      escapeHtml(subLabel || label)
+    }" title="Delete this show's episodes, except those marked keep">` +
+    `${subLabel ? "Unsubscribe" : "Delete show"}</button>` +
     `</div>`;
+}
+
+/** podcastRemovalQuestion is what the player asks before removing a show. */
+export function podcastRemovalQuestion(p: PodcastRemoval): string {
+  const head = p.subscribed ? `Unsubscribe from "${p.label}"` : `Delete "${p.label}"`;
+  const many = p.delete === 1 ? "episode" : "episodes";
+  let q = p.delete > 0
+    ? `${head} and delete ${p.delete} ${many} and their files? This cannot be undone.`
+    : `${head}?`;
+  if (p.kept > 0) q += ` Episodes marked keep are left: ${p.kept}.`;
+  return q;
 }
 
 /** PodcastRow is one entry in the Podcasts tab: a subscription joined with
@@ -686,6 +698,23 @@ export interface PodcastRow {
   /** The label in subscriptions.md, which is what removes the subscription;
    * empty for a stored show that has no subscription. */
   subLabel: string;
+}
+
+/** renderPodcastsTab lays out the Podcasts tab: the Subscribe form first, so
+ * it is in reach however long the list is, then the list of podcasts.
+ */
+export function renderPodcastsTab(
+  count: number,
+  rowsHtml: string,
+  formHtml: string,
+): string {
+  return (
+    `<div class="search-group">${formHtml}</div>` +
+    `<div class="search-group">` +
+    `<div class="search-group-header"><span class="search-group-label">Podcasts (${count})</span></div>` +
+    rowsHtml +
+    `</div>`
+  );
 }
 
 /** mergePodcastShows joins subscriptions (what the person subscribed to) with
@@ -2106,9 +2135,8 @@ export class AudioInfoPlayer extends _Base {
   }
 
   /** _loadPodcastsTab fetches subscriptions and synced shows in parallel and
-   * renders them as two stacked groups in the list panel: a Subscriptions
-   * group (read-only list plus an Add Subscription form) and a Shows group
-   * (each row drills down into that show's episodes). Callable directly
+   * renders them in the list panel: the Subscribe form, then one row per
+   * podcast (each drills down into that show's episodes). Callable directly
    * (e.g. after adding a subscription) as well as from _loadTab.
    */
   private async _loadPodcastsTab(): Promise<void> {
@@ -2119,11 +2147,11 @@ export class AudioInfoPlayer extends _Base {
       ]);
       const rows = mergePodcastShows(subs, shows);
       this._setPodcastListContent(
-        `<div class="search-group">` +
-          `<div class="search-group-header"><span class="search-group-label">Podcasts (${rows.length})</span></div>` +
-          this._renderPodcastRows(rows) +
-          `</div>` +
-          `<div class="search-group">${this._renderPodcastSubscribeForm()}</div>`,
+        renderPodcastsTab(
+          rows.length,
+          this._renderPodcastRows(rows),
+          this._renderPodcastSubscribeForm(),
+        ),
       );
     } catch (e) {
       this._setListContent(
@@ -2149,7 +2177,7 @@ export class AudioInfoPlayer extends _Base {
    */
   private _renderPodcastRows(rows: PodcastRow[]): string {
     if (rows.length === 0) {
-      return '<div class="list-empty">No podcasts yet — add a subscription below, then Sync Podcasts (Library panel).</div>';
+      return '<div class="list-empty">No podcasts yet — add a subscription above, then Sync Podcasts (Library panel).</div>';
     }
     return rows.map((r) => {
       const detail = r.synced
@@ -2391,21 +2419,18 @@ export class AudioInfoPlayer extends _Base {
     }
   }
 
-  /** _handleRemovePodcastSubscription unsubscribes after a confirmation, then
-   * redraws the Podcasts tab. Stored episodes are kept, which the question says.
+  /** _handleRemovePodcast asks, with the number of episodes that would be
+   * deleted, then removes the show and redraws the Podcasts tab.
    */
-  private async _handleRemovePodcastSubscription(label: string): Promise<void> {
+  private async _handleRemovePodcast(label: string): Promise<void> {
     if (!label) return;
-    if (
-      !confirm(
-        `Unsubscribe from "${label}"? Episodes already downloaded are kept.`,
-      )
-    ) return;
     try {
-      await this.api.removePodcastSubscription(label);
+      const plan = await this.api.planPodcastRemoval(label);
+      if (!confirm(podcastRemovalQuestion(plan))) return;
+      await this.api.removePodcast(label);
       await this._loadPodcastsTab();
     } catch (e) {
-      alert(`Could not unsubscribe: ${e}`);
+      alert(`Could not remove the show: ${e}`);
     }
   }
 
@@ -2744,11 +2769,11 @@ export class AudioInfoPlayer extends _Base {
 
       // Unsubscribe button in an open show's bar.
       const unsubEl = (e.target as Element).closest<HTMLElement>(
-        "[data-podcast-unsubscribe]",
+        "[data-podcast-drop]",
       );
       if (unsubEl) {
-        this._handleRemovePodcastSubscription(
-          unsubEl.dataset.podcastUnsubscribe ?? "",
+        this._handleRemovePodcast(
+          unsubEl.dataset.podcastDrop ?? "",
         );
         return;
       }

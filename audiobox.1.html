@@ -3,6 +3,7 @@
 <head>
     <title>audiobox</title>
     <link rel="stylesheet" href="/css/site.css">
+    <link rel="alternate" type="text/markdown" href="audiobox.1.md">
 </head>
 <body>
 <a href="#main-content" class="visually-hidden">skip to main content</a>
@@ -17,89 +18,152 @@
 </ul>
 </nav>
 <section id="main-content">
-<p>audiobox(1) — audio collection metadata manager</p>
-<p>SYNOPSIS</p>
-<p>audiobox [OPTIONS] [ACTION [PARAMETERS]]</p>
+<h1 id="name">NAME</h1>
+<p>audiobox — audio collection metadata manager</p>
+<h1 id="synopsis">SYNOPSIS</h1>
+<pre><code>audiobox [OPTIONS] [ACTION [PARAMETERS]]</code></pre>
 <p>Running audiobox with no arguments starts the web service and opens
 the collection in the default browser.</p>
-<p>OPTIONS</p>
-<p>-h, -help display this help message</p>
-<p>-l, -license display license information</p>
-<p>-v, -version display version information</p>
-<p>-fmt FORMAT output format for list/search/show: text, json, yaml, xml
-(default: text)</p>
-<p>ACTIONS</p>
-<p>(default) Start the web service and open the collection in the
-default browser. Equivalent to running “audiobox server”.</p>
-<p>init Initialise (or upgrade) the standard ~/Audio audiobox
-installation.</p>
-<p>scan Walk ~/Audio and ingest every audio file found.</p>
-<p>list [albums|artists|titles|genres|folders] List distinct albums,
-artists, titles or genres, or the folders with their track counts
-(default: albums).</p>
-<p>search QUERY Search records by title, album, or artist.</p>
-<p>show ID Display full metadata for the record with the given UUID.</p>
-<p>delete ID Remove the record with the given UUID from the
-collection.</p>
-<p>playlist list|show|save|delete|export|import Work with saved
-playlists, including OPML export and import; see “audiobox help
-playlist”.</p>
-<p>podcast
-list|add|remove|sync|get|get-since|get-range|mark|delete|migrate|sweep
-Subscribe to podcasts, sync feeds and manage episodes; see “audiobox
-help podcast”.</p>
-<p>server Start a localhost web server and open the default browser. The
-same server answers a Markdown browser (BonBon, cmarkbrowser) with
-Markdown pages and playlists; see “audiobox help server” and GET
-/api/help.</p>
-<p>sweep Remove database records whose audio files are no longer present
-on disk.</p>
-<p>duplicates List albums that may be one album twice, and tracks an
-album holds twice. It only reads; see “audiobox help duplicates”.</p>
-<p>merge KEEP DROP [–yes] Merge the duplicate album DROP into album
-KEEP. Without –yes it only prints the plan; no file is ever deleted. See
-“audiobox help merge”.</p>
-<p>keep KEEP_FILE DROP_FILE [–yes] Keep one file of a track an album
-holds twice and set the other aside. Without –yes it only prints the
-plan; no file is ever deleted. See “audiobox help keep”.</p>
-<p>help [TOPIC] Display detailed help for a topic. “audiobox help index”
-lists the topics.</p>
-<p>EXAMPLES</p>
-<p>audiobox audiobox init audiobox scan audiobox sweep audiobox list
-artists audiobox search “Bach” audiobox show
-550e8400-e29b-41d4-a716-446655440000 audiobox delete
-550e8400-e29b-41d4-a716-446655440000</p>
-<p>EXIT STATUS</p>
+<h1 id="options">OPTIONS</h1>
+<dl>
+<dt>-h, -help</dt>
+<dd>
+display this help message
+</dd>
+<dt>-l, -license</dt>
+<dd>
+display license information
+</dd>
+<dt>-v, -version</dt>
+<dd>
+display version information
+</dd>
+<dt>-fmt FORMAT</dt>
+<dd>
+output format for list/search/show: text, json, yaml, xml (default:
+text)
+</dd>
+</dl>
+<h1 id="actions">ACTIONS</h1>
+<dl>
+<dt>(default)</dt>
+<dd>
+Start the web service and open the collection in the default browser.
+Equivalent to running "audiobox server".
+</dd>
+<dt>init</dt>
+<dd>
+Initialise (or upgrade) the standard ~/Audio audiobox installation.
+</dd>
+<dt>scan</dt>
+<dd>
+Walk ~/Audio and ingest every audio file found.
+</dd>
+<dt>list [albums|artists|titles|genres|folders]</dt>
+<dd>
+List distinct albums, artists, titles or genres, or the folders with
+their track counts (default: albums).
+</dd>
+<dt>search QUERY</dt>
+<dd>
+Search records by title, album, or artist.
+</dd>
+<dt>show ID</dt>
+<dd>
+Display full metadata for the record with the given UUID.
+</dd>
+<dt>delete ID</dt>
+<dd>
+Remove the record with the given UUID from the collection.
+</dd>
+<dt>playlist list|show|save|delete|export|import</dt>
+<dd>
+Work with saved playlists, including OPML export and import; see
+"audiobox help playlist".
+</dd>
+<dt>podcast
+list|add|remove|sync|get|get-since|get-range|mark|delete|migrate|sweep</dt>
+<dd>
+Subscribe to podcasts, sync feeds and manage episodes; see "audiobox
+help podcast".
+</dd>
+<dt>server</dt>
+<dd>
+Start a localhost web server and open the default browser. The same
+server answers a Markdown browser (BonBon, cmarkbrowser) with Markdown
+pages and playlists; see "audiobox help server" and GET /api/help.
+</dd>
+<dt>sweep</dt>
+<dd>
+Remove database records whose audio files are no longer present on disk.
+</dd>
+<dt>duplicates</dt>
+<dd>
+List albums that may be one album twice, and tracks an album holds
+twice. It only reads; see "audiobox help duplicates".
+</dd>
+<dt>merge KEEP DROP [--yes]</dt>
+<dd>
+Merge the duplicate album DROP into album KEEP. Without --yes it only
+prints the plan; no file is ever deleted. See "audiobox help merge".
+</dd>
+<dt>keep KEEP_FILE DROP_FILE [--yes]</dt>
+<dd>
+Keep one file of a track an album holds twice and set the other aside.
+Without --yes it only prints the plan; no file is ever deleted. See
+"audiobox help keep".
+</dd>
+<dt>help [TOPIC]</dt>
+<dd>
+Display detailed help for a topic. "audiobox help index" lists the
+topics.
+</dd>
+</dl>
+<h1 id="examples">EXAMPLES</h1>
+<pre><code>audiobox
+audiobox init
+audiobox scan
+audiobox sweep
+audiobox list artists
+audiobox search &quot;Bach&quot;
+audiobox show 550e8400-e29b-41d4-a716-446655440000
+audiobox delete 550e8400-e29b-41d4-a716-446655440000</code></pre>
+<h1 id="exit-status">EXIT STATUS</h1>
 <p>audiobox follows the workspace exit-code convention: 0 and 1 answer
 the question that was asked, 2 says the command line was wrong, and the
 numbers above that say what went wrong, so a script can tell them
 apart.</p>
-<p>0 ok success; a listing that matches nothing is still success 1
-negative the command ran and the answer is no: a search found nothing,
-or no record, playlist, track, podcast show or episode has the name or
-ID given; an episode that was never downloaded cannot be migrated 2
-usage the command line is wrong and nothing was attempted: an unknown
-option, action, subcommand, help topic, list category or -fmt value, a
-missing, surplus or blank argument, a bad share address, a destination
-outside ~/Audio 65 data the database is not a database, or is corrupt; a
-file given to playlist import is not OPML 66 no_input the collection’s
-audio.yaml, or a file named on the command line, is missing; run
-“audiobox init” 69 unavailable the server could not listen for
-connections, or a podcast feed or episode could not be fetched 70
-internal a bug, or an error nothing classified 74 io a read or write
-failed part way 75 temp_fail the database is locked by another process;
-try again 77 no_permission the operating system refused access 78 config
-audio.yaml is present but cannot be parsed</p>
+<pre><code>0   ok             success; a listing that matches nothing is still success
+1   negative       the command ran and the answer is no: a search found
+                   nothing, or no record, playlist, track, podcast show or
+                   episode has the name or ID given; an episode that was
+                   never downloaded cannot be migrated
+2   usage          the command line is wrong and nothing was attempted: an
+                   unknown option, action, subcommand, help topic, list
+                   category or -fmt value, a missing, surplus or blank
+                   argument, a bad share address, a destination outside
+                   ~/Audio
+65  data           the database is not a database, or is corrupt; a file
+                   given to playlist import is not OPML
+66  no_input       the collection&#39;s audio.yaml, or a file named on the
+                   command line, is missing; run &quot;audiobox init&quot;
+69  unavailable    the server could not listen for connections, or a
+                   podcast feed or episode could not be fetched
+70  internal       a bug, or an error nothing classified
+74  io             a read or write failed part way
+75  temp_fail      the database is locked by another process; try again
+77  no_permission  the operating system refused access
+78  config         audio.yaml is present but cannot be parsed</code></pre>
 <p>An error is written to standard error as one line starting with
-“audiobox:”. With -fmt json, standard output is always valid JSON, and a
-failure is also written there as an object, for example {“error”: “no
-record with id x”, “class”: “negative”, “code”: 1}. A warning is plain
+"audiobox:". With -fmt json, standard output is always valid JSON, and a
+failure is also written there as an object, for example {"error": "no
+record with id x", "class": "negative", "code": 1}. A warning is plain
 text on standard error only.</p>
-<p>SEE ALSO</p>
+<h1 id="see-also">SEE ALSO</h1>
 <p>audiobox(1) man page, https://github.com/rsdoiel/audiobox</p>
 </section>
 <footer>
-<p>audiobox</p>
+<p>audiobox. This page is also published as <a href="audiobox.1.md">Markdown</a>.</p>
 </footer>
 </body>
 </html>

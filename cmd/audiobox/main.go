@@ -37,501 +37,652 @@ const (
 // Help text constants (Pandoc man-page style, formatted with FmtHelp)
 // --------------------------------------------------------------------------
 
-const helpGeneral = `
-{app_name}(1) — audio collection metadata manager
+const helpGeneral = `---
+title: "{app_name}"
+section: 1
+header: user manual
+footer: "version {version} {release_hash}"
+date: {release_date}
+author: R. S. Doiel
+---
 
-SYNOPSIS
+# NAME
 
-  {app_name} [OPTIONS] [ACTION [PARAMETERS]]
+{app_name} — audio collection metadata manager
 
-  Running {app_name} with no arguments starts the web service and opens the
-  collection in the default browser.
+# SYNOPSIS
 
-OPTIONS
+    {app_name} [OPTIONS] [ACTION [PARAMETERS]]
 
-  -h, -help
-    display this help message
+Running {app_name} with no arguments starts the web service and opens the
+collection in the default browser.
 
-  -l, -license
-    display license information
+# OPTIONS
 
-  -v, -version
-    display version information
+-h, -help
+: display this help message
 
-  -fmt FORMAT
-    output format for list/search/show: text, json, yaml, xml  (default: text)
+-l, -license
+: display license information
 
-ACTIONS
+-v, -version
+: display version information
 
-  (default)
-    Start the web service and open the collection in the default browser.
-    Equivalent to running "{app_name} server".
+-fmt FORMAT
+: output format for list/search/show: text, json, yaml, xml  (default: text)
 
-  init
-    Initialise (or upgrade) the standard ~/Audio audiobox installation.
+# ACTIONS
 
-  scan
-    Walk ~/Audio and ingest every audio file found.
+(default)
+: Start the web service and open the collection in the default browser.
+  Equivalent to running "{app_name} server".
 
-  list [albums|artists|titles|genres|folders]
-    List distinct albums, artists, titles or genres, or the folders with their
-    track counts (default: albums).
+init
+: Initialise (or upgrade) the standard ~/Audio audiobox installation.
 
-  search QUERY
-    Search records by title, album, or artist.
+scan
+: Walk ~/Audio and ingest every audio file found.
 
-  show ID
-    Display full metadata for the record with the given UUID.
+list [albums|artists|titles|genres|folders]
+: List distinct albums, artists, titles or genres, or the folders with their
+  track counts (default: albums).
 
-  delete ID
-    Remove the record with the given UUID from the collection.
+search QUERY
+: Search records by title, album, or artist.
 
-  playlist list|show|save|delete|export|import
-    Work with saved playlists, including OPML export and import; see
-    "{app_name} help playlist".
+show ID
+: Display full metadata for the record with the given UUID.
 
-  podcast list|add|remove|sync|get|get-since|get-range|mark|delete|migrate|sweep
-    Subscribe to podcasts, sync feeds and manage episodes; see
-    "{app_name} help podcast".
+delete ID
+: Remove the record with the given UUID from the collection.
 
-  server
-    Start a localhost web server and open the default browser. The same server
-    answers a Markdown browser (BonBon, cmarkbrowser) with Markdown pages and
-    playlists; see "{app_name} help server" and GET /api/help.
+playlist list|show|save|delete|export|import
+: Work with saved playlists, including OPML export and import; see
+  "{app_name} help playlist".
 
-  sweep
-    Remove database records whose audio files are no longer present on disk.
+podcast list|add|remove|sync|get|get-since|get-range|mark|delete|migrate|sweep
+: Subscribe to podcasts, sync feeds and manage episodes; see
+  "{app_name} help podcast".
 
-  duplicates
-    List albums that may be one album twice, and tracks an album holds twice.
-    It only reads; see "{app_name} help duplicates".
+server
+: Start a localhost web server and open the default browser. The same server
+  answers a Markdown browser (BonBon, cmarkbrowser) with Markdown pages and
+  playlists; see "{app_name} help server" and GET /api/help.
 
-  merge KEEP DROP [--yes]
-    Merge the duplicate album DROP into album KEEP. Without --yes it only prints
-    the plan; no file is ever deleted. See "{app_name} help merge".
+sweep
+: Remove database records whose audio files are no longer present on disk.
 
-  keep KEEP_FILE DROP_FILE [--yes]
-    Keep one file of a track an album holds twice and set the other aside. Without
-    --yes it only prints the plan; no file is ever deleted. See "{app_name} help keep".
+duplicates
+: List albums that may be one album twice, and tracks an album holds twice.
+  It only reads; see "{app_name} help duplicates".
 
-  help [TOPIC]
-    Display detailed help for a topic. "{app_name} help index" lists the topics.
+merge KEEP DROP [--yes]
+: Merge the duplicate album DROP into album KEEP. Without --yes it only prints
+  the plan; no file is ever deleted. See "{app_name} help merge".
 
-EXAMPLES
+keep KEEP_FILE DROP_FILE [--yes]
+: Keep one file of a track an album holds twice and set the other aside. Without
+  --yes it only prints the plan; no file is ever deleted. See "{app_name} help keep".
 
-  {app_name}
-  {app_name} init
-  {app_name} scan
-  {app_name} sweep
-  {app_name} list artists
-  {app_name} search "Bach"
-  {app_name} show 550e8400-e29b-41d4-a716-446655440000
-  {app_name} delete 550e8400-e29b-41d4-a716-446655440000
+help [TOPIC]
+: Display detailed help for a topic. "{app_name} help index" lists the topics.
 
-EXIT STATUS
+# EXAMPLES
 
-  {app_name} follows the workspace exit-code convention: 0 and 1 answer the
-  question that was asked, 2 says the command line was wrong, and the numbers
-  above that say what went wrong, so a script can tell them apart.
+    {app_name}
+    {app_name} init
+    {app_name} scan
+    {app_name} sweep
+    {app_name} list artists
+    {app_name} search "Bach"
+    {app_name} show 550e8400-e29b-41d4-a716-446655440000
+    {app_name} delete 550e8400-e29b-41d4-a716-446655440000
 
-  0   ok             success; a listing that matches nothing is still success
-  1   negative       the command ran and the answer is no: a search found
-                     nothing, or no record, playlist, track, podcast show or
-                     episode has the name or ID given; an episode that was
-                     never downloaded cannot be migrated
-  2   usage          the command line is wrong and nothing was attempted: an
-                     unknown option, action, subcommand, help topic, list
-                     category or -fmt value, a missing, surplus or blank
-                     argument, a bad share address, a destination outside
-                     ~/Audio
-  65  data           the database is not a database, or is corrupt; a file
-                     given to playlist import is not OPML
-  66  no_input       the collection's audio.yaml, or a file named on the
-                     command line, is missing; run "{app_name} init"
-  69  unavailable    the server could not listen for connections, or a
-                     podcast feed or episode could not be fetched
-  70  internal       a bug, or an error nothing classified
-  74  io             a read or write failed part way
-  75  temp_fail      the database is locked by another process; try again
-  77  no_permission  the operating system refused access
-  78  config         audio.yaml is present but cannot be parsed
+# EXIT STATUS
 
-  An error is written to standard error as one line starting with
-  "audiobox:". With -fmt json, standard output is always valid JSON, and a
-  failure is also written there as an object, for example
-  {"error": "no record with id x", "class": "negative", "code": 1}. A warning is
-  plain text on standard error only.
+{app_name} follows the workspace exit-code convention: 0 and 1 answer the
+question that was asked, 2 says the command line was wrong, and the numbers
+above that say what went wrong, so a script can tell them apart.
 
-SEE ALSO
+    0   ok             success; a listing that matches nothing is still success
+    1   negative       the command ran and the answer is no: a search found
+                       nothing, or no record, playlist, track, podcast show or
+                       episode has the name or ID given; an episode that was
+                       never downloaded cannot be migrated
+    2   usage          the command line is wrong and nothing was attempted: an
+                       unknown option, action, subcommand, help topic, list
+                       category or -fmt value, a missing, surplus or blank
+                       argument, a bad share address, a destination outside
+                       ~/Audio
+    65  data           the database is not a database, or is corrupt; a file
+                       given to playlist import is not OPML
+    66  no_input       the collection's audio.yaml, or a file named on the
+                       command line, is missing; run "{app_name} init"
+    69  unavailable    the server could not listen for connections, or a
+                       podcast feed or episode could not be fetched
+    70  internal       a bug, or an error nothing classified
+    74  io             a read or write failed part way
+    75  temp_fail      the database is locked by another process; try again
+    77  no_permission  the operating system refused access
+    78  config         audio.yaml is present but cannot be parsed
 
-  {app_name}(1) man page, https://github.com/rsdoiel/audiobox
+An error is written to standard error as one line starting with
+"audiobox:". With -fmt json, standard output is always valid JSON, and a
+failure is also written there as an object, for example
+{"error": "no record with id x", "class": "negative", "code": 1}. A warning is
+plain text on standard error only.
+
+# SEE ALSO
+
+{app_name}(1) man page, https://github.com/rsdoiel/audiobox
 `
 
-const helpInit = `
-{app_name} init — initialise or upgrade the standard audiobox installation
+const helpInit = `---
+title: "{app_name}-init"
+section: 7
+header: user manual
+footer: "version {version} {release_hash}"
+date: {release_date}
+author: R. S. Doiel
+---
 
-SYNOPSIS
+# NAME
 
-  {app_name} init
+{app_name}-init — initialise or upgrade the standard audiobox installation
 
-DESCRIPTION
+# SYNOPSIS
 
-  Creates and populates ~/Audio with the standard audiobox layout.
-  Running init again is safe — it only creates what is missing.
+    {app_name} init
 
-  Files and directories created:
+# DESCRIPTION
 
-    ~/Audio/                 root audio directory
-    ~/Audio/audio.yaml       collection configuration
-    ~/Audio/audio.db         SQLite3 metadata database
-    ~/Audio/Music/           sub-directory for music
-    ~/Audio/Podcasts/        sub-directory for podcasts
-    ~/Audio/Theater/         sub-directory for theatre recordings
-    ~/Audio/Books/           sub-directory for audiobooks
+Creates and populates ~/Audio with the standard audiobox layout.
+Running init again is safe — it only creates what is missing.
 
-  The description in audio.yaml is set to "Audio collections for USER"
-  where USER is the current login name.
+Files and directories created:
 
-EXAMPLES
+      ~/Audio/                 root audio directory
+      ~/Audio/audio.yaml       collection configuration
+      ~/Audio/audio.db         SQLite3 metadata database
+      ~/Audio/Music/           sub-directory for music
+      ~/Audio/Podcasts/        sub-directory for podcasts
+      ~/Audio/Theater/         sub-directory for theatre recordings
+      ~/Audio/Books/           sub-directory for audiobooks
 
-  {app_name} init
+The description in audio.yaml is set to "Audio collections for USER"
+where USER is the current login name.
+
+# EXAMPLES
+
+    {app_name} init
 `
 
-const helpScan = `
-{app_name} scan — scan ~/Audio for audio files
+const helpScan = `---
+title: "{app_name}-scan"
+section: 7
+header: user manual
+footer: "version {version} {release_hash}"
+date: {release_date}
+author: R. S. Doiel
+---
 
-SYNOPSIS
+# NAME
 
-  {app_name} scan
+{app_name}-scan — scan ~/Audio for audio files
 
-DESCRIPTION
+# SYNOPSIS
 
-  Walks ~/Audio and ingests every recognised audio file
-  (.mp3 .flac .ogg .m4a .wma .wav).  For each file {app_name}:
+    {app_name} scan
 
-    1. Computes a SHA-256 checksum (fixity).
-    2. Reads embedded ID3/Vorbis/MP4 tags.
-    3. Inserts a new record, or updates the existing one if the file path
-       is already in the database.
+# DESCRIPTION
 
-  Filesystem and database errors abort the scan.  Tag-decode errors are
-  printed as warnings and the scan continues with minimal metadata.
+Walks ~/Audio and ingests every recognised audio file
+(.mp3 .flac .ogg .m4a .wma .wav).  For each file {app_name}:
 
-EXAMPLES
+      1. Computes a SHA-256 checksum (fixity).
+      2. Reads embedded ID3/Vorbis/MP4 tags.
+      3. Inserts a new record, or updates the existing one if the file path
+         is already in the database.
 
-  {app_name} scan
+Filesystem and database errors abort the scan.  Tag-decode errors are
+printed as warnings and the scan continues with minimal metadata.
+
+# EXAMPLES
+
+    {app_name} scan
 `
 
-const helpList = `
-{app_name} list — list albums, artists, titles, genres, or folders
+const helpList = `---
+title: "{app_name}-list"
+section: 7
+header: user manual
+footer: "version {version} {release_hash}"
+date: {release_date}
+author: R. S. Doiel
+---
 
-SYNOPSIS
+# NAME
 
-  {app_name} list [albums|artists|titles|genres|folders]
+{app_name}-list — list albums, artists, titles, genres, or folders
 
-DESCRIPTION
+# SYNOPSIS
 
-  Prints a sorted, deduplicated list of the chosen category. folders lists
-  each folder of the collection with its track count.
-  Defaults to albums when the category is omitted.
+    {app_name} list [albums|artists|titles|genres|folders]
 
-OPTIONS
+# DESCRIPTION
 
-  -fmt text|json|yaml|xml   output format (default: text)
+Prints a sorted, deduplicated list of the chosen category. folders lists
+each folder of the collection with its track count.
+Defaults to albums when the category is omitted.
 
-EXAMPLES
+# OPTIONS
 
-  {app_name} list
-  {app_name} list artists
-  {app_name} list genres
-  {app_name} list folders
-  {app_name} -fmt json list titles
+-fmt text|json|yaml|xml
+: output format (default: text)
+
+# EXAMPLES
+
+    {app_name} list
+    {app_name} list artists
+    {app_name} list genres
+    {app_name} list folders
+    {app_name} -fmt json list titles
 `
 
-const helpSearch = `
-{app_name} search — search the collection
+const helpSearch = `---
+title: "{app_name}-search"
+section: 7
+header: user manual
+footer: "version {version} {release_hash}"
+date: {release_date}
+author: R. S. Doiel
+---
 
-SYNOPSIS
+# NAME
 
-  {app_name} search QUERY
+{app_name}-search — search the collection
 
-DESCRIPTION
+# SYNOPSIS
 
-  Performs a case-insensitive substring search across recording name,
-  album, and artist fields.  Multiple words are treated as a single query
-  string joined with spaces.
+    {app_name} search QUERY
 
-OPTIONS
+# DESCRIPTION
 
-  -fmt text|json|yaml|xml   output format (default: text)
+Performs a case-insensitive substring search across recording name,
+album, and artist fields.  Multiple words are treated as a single query
+string joined with spaces.
 
-EXAMPLES
+# OPTIONS
 
-  {app_name} search "Goldberg Variations"
-  {app_name} -fmt json search Bach
+-fmt text|json|yaml|xml
+: output format (default: text)
+
+# EXAMPLES
+
+    {app_name} search "Goldberg Variations"
+    {app_name} -fmt json search Bach
 `
 
-const helpShow = `
-{app_name} show — display full metadata for a record
+const helpShow = `---
+title: "{app_name}-show"
+section: 7
+header: user manual
+footer: "version {version} {release_hash}"
+date: {release_date}
+author: R. S. Doiel
+---
 
-SYNOPSIS
+# NAME
 
-  {app_name} show ID
+{app_name}-show — display full metadata for a record
 
-DESCRIPTION
+# SYNOPSIS
 
-  Fetches and prints all stored metadata for the record identified by UUID.
+    {app_name} show ID
 
-OPTIONS
+# DESCRIPTION
 
-  -fmt text|json|yaml|xml   output format (default: text)
+Fetches and prints all stored metadata for the record identified by UUID.
 
-EXAMPLES
+# OPTIONS
 
-  {app_name} show 550e8400-e29b-41d4-a716-446655440000
-  {app_name} -fmt json show 550e8400-e29b-41d4-a716-446655440000
+-fmt text|json|yaml|xml
+: output format (default: text)
+
+# EXAMPLES
+
+    {app_name} show 550e8400-e29b-41d4-a716-446655440000
+    {app_name} -fmt json show 550e8400-e29b-41d4-a716-446655440000
 `
 
-const helpDelete = `
-{app_name} delete — remove a record from the collection
+const helpDelete = `---
+title: "{app_name}-delete"
+section: 7
+header: user manual
+footer: "version {version} {release_hash}"
+date: {release_date}
+author: R. S. Doiel
+---
 
-SYNOPSIS
+# NAME
 
-  {app_name} delete ID
+{app_name}-delete — remove a record from the collection
 
-DESCRIPTION
+# SYNOPSIS
 
-  Permanently removes the record with the given UUID from the database.
-  The audio file on disk is not affected.
+    {app_name} delete ID
 
-EXAMPLES
+# DESCRIPTION
 
-  {app_name} delete 550e8400-e29b-41d4-a716-446655440000
+Permanently removes the record with the given UUID from the database.
+The audio file on disk is not affected.
+
+# EXAMPLES
+
+    {app_name} delete 550e8400-e29b-41d4-a716-446655440000
 `
 
-const helpSweep = `
-{app_name} sweep — remove stale database records
+const helpSweep = `---
+title: "{app_name}-sweep"
+section: 7
+header: user manual
+footer: "version {version} {release_hash}"
+date: {release_date}
+author: R. S. Doiel
+---
 
-SYNOPSIS
+# NAME
 
-  {app_name} sweep
+{app_name}-sweep — remove stale database records
 
-DESCRIPTION
+# SYNOPSIS
 
-  Compares every content_url stored in the database against the filesystem.
-  Any record whose file no longer exists inside ~/Audio is permanently removed
-  from the database and the full-text search index.
+    {app_name} sweep
 
-  A summary line reports how many records were removed.
+# DESCRIPTION
 
-EXAMPLES
+Compares every content_url stored in the database against the filesystem.
+Any record whose file no longer exists inside ~/Audio is permanently removed
+from the database and the full-text search index.
 
-  {app_name} sweep
+A summary line reports how many records were removed.
+
+# EXAMPLES
+
+    {app_name} sweep
 `
 
-const helpServer = `
-{app_name} server — start a web server for the collection
+const helpServer = `---
+title: "{app_name}-server"
+section: 7
+header: user manual
+footer: "version {version} {release_hash}"
+date: {release_date}
+author: R. S. Doiel
+---
 
-SYNOPSIS
+# NAME
 
-  {app_name} [server]
-  {app_name} server share [IP_ADDRESS]
+{app_name}-server — start a web server for the collection
 
-DESCRIPTION
+# SYNOPSIS
 
-  Without arguments, starts an HTTP server bound to 127.0.0.1 (default port
-  8010) and opens the collection in the operating system's default web browser.
+    {app_name} [server]
+    {app_name} server share [IP_ADDRESS]
 
-  "server" is the default action: running {app_name} with no arguments is
-  equivalent to "{app_name} server".
+# DESCRIPTION
 
-  The port, htdocs directory, and CORS policy are set in ~/Audio/audio.yaml:
+Without arguments, starts an HTTP server bound to 127.0.0.1 (default port
+8010) and opens the collection in the operating system's default web browser.
 
-    port (int)           port to listen on (default: 8010)
-    htdocs (string)      path to static web content directory
-    corsOrigin (string)  Access-Control-Allow-Origin value: one origin
-                         (an app on that origin may use the API), or "*"
-                         (default: none; no CORS header is sent)
+"server" is the default action: running {app_name} with no arguments is
+equivalent to "{app_name} server".
 
-MARKDOWN WEB
+The port, htdocs directory, and CORS policy are set in ~/Audio/audio.yaml:
 
-  The same server answers a Markdown Web browser. Point BonBon or cmarkbrowser
-  at the server's address (http://localhost:8010/): a client that asks for
-  text/markdown is sent Markdown pages for the home page, search, albums,
-  artists and genres instead of the player. Every page also has an address that
-  always answers Markdown (/index.md, /search.md, /albums.md, ...), and the
-  player's head links to /index.md. Searches are advertised by a Link header
-  and /opensearch.xml; /.well-known/toc.opml and /.well-known/bonbon.json let
-  BonBon find the pages and the search. A search, album, artist or genre page
-  has a "Play all" link to an .m3u playlist for a player such as VLC or mpv; the
-  Markdown browsers show a track or playlist link but do not play it.
+      port (int)           port to listen on (default: 8010)
+      htdocs (string)      path to static web content directory
+      corsOrigin (string)  Access-Control-Allow-Origin value: one origin
+                           (an app on that origin may use the API), or "*"
+                           (default: none; no CORS header is sent)
 
-  The pages are read-only, apply the excluded folders and are covered by the
-  checks below. GET /api/help lists every route and its parameters.
+# MARKDOWN WEB
 
-REQUEST CHECKS
+The same server answers a Markdown Web browser. Point BonBon or cmarkbrowser
+at the server's address (http://localhost:8010/): a client that asks for
+text/markdown is sent Markdown pages for the home page, search, albums,
+artists and genres instead of the player. Every page also has an address that
+always answers Markdown (/index.md, /search.md, /albums.md, ...), and the
+player's head links to /index.md. Searches are advertised by a Link header
+and /opensearch.xml; /.well-known/toc.opml and /.well-known/bonbon.json let
+BonBon find the pages and the search. A search, album, artist or genre page
+has a "Play all" link to an .m3u playlist for a player such as VLC or mpv; the
+Markdown browsers show a track or playlist link but do not play it.
 
-  A request is served only when its Host header names the server (an IP
-  address, localhost, or, while sharing, the machine's own name and
-  NAME.local, each with the server's port). A write (POST, PUT, PATCH, DELETE)
-  from a web page on another site is refused. No CORS header is sent unless
-  corsOrigin names one.
+The pages are read-only, apply the excluded folders and are covered by the
+checks below. GET /api/help lists every route and its parameters.
 
-SHARING (LAN access)
+# REQUEST CHECKS
 
-  {app_name} server share IP_ADDRESS
-    Saves IP_ADDRESS to ~/Audio/audio.yaml and starts the server bound to
-    0.0.0.0:PORT, making it reachable from other devices on the same network.
-    LAN clients get read-only access (browse + stream); write operations
-    (scan, sweep, share toggle) are restricted to 127.0.0.1.
+A request is served only when its Host header names the server (an IP
+address, localhost, or, while sharing, the machine's own name and
+NAME.local, each with the server's port). A write (POST, PUT, PATCH, DELETE)
+from a web page on another site is refused. No CORS header is sent unless
+corsOrigin names one.
 
-  {app_name} server share
-    Uses the shareAddress saved in ~/Audio/audio.yaml. Exits with an error
-    if no address has been configured yet.
+# SHARING (LAN access)
 
-  The web UI Share button provides an equivalent in-browser flow.
+{app_name} server share IP_ADDRESS
+: Saves IP_ADDRESS to ~/Audio/audio.yaml and starts the server bound to
+  0.0.0.0:PORT, making it reachable from other devices on the same network.
+  LAN clients get read-only access (browse + stream); write operations
+  (scan, sweep, share toggle) are restricted to 127.0.0.1.
 
-EXAMPLES
+{app_name} server share
+: Without an address, shares on the one saved in ~/Audio/audio.yaml while
+  this machine still has it, and otherwise on the address of its current
+  network connection (the default route), which is then saved. The address
+  by name (NAME.local) is printed too. With no network it exits 69.
 
-  {app_name}
-  {app_name} server
-  {app_name} server share 192.168.1.5
-  {app_name} server share
+The web UI Share button provides an equivalent in-browser flow.
+
+# EXAMPLES
+
+    {app_name}
+    {app_name} server
+    {app_name} server share 192.168.1.5
+    {app_name} server share
 `
 
-const helpPlaylist = `
-{app_name} playlist — saved playlists
+const helpPlaylist = `---
+title: "{app_name}-playlist"
+section: 7
+header: user manual
+footer: "version {version} {release_hash}"
+date: {release_date}
+author: R. S. Doiel
+---
 
-SYNOPSIS
+# NAME
 
-  {app_name} playlist list
-  {app_name} playlist show ID
-  {app_name} playlist save NAME TRACK_ID...
-  {app_name} playlist delete ID
-  {app_name} playlist export ID
-  {app_name} playlist import FILE [NAME]
+{app_name}-playlist — saved playlists
 
-DESCRIPTION
+# SYNOPSIS
 
-  The same playlists the web player saves and loads.
+    {app_name} playlist list
+    {app_name} playlist show ID
+    {app_name} playlist save NAME TRACK_ID...
+    {app_name} playlist delete ID
+    {app_name} playlist export ID
+    {app_name} playlist import FILE [NAME]
 
-  list     prints each playlist: its ID, name and track count.
-  show     prints the tracks of one playlist, in order, like search does.
-  save     saves the tracks with the given IDs (find them with search or
-           show) under NAME, and prints the new playlist's ID.
-  delete   removes a playlist; its tracks stay in the collection.
-  export   writes the playlist to standard output as OPML 2.0. -fmt does not
-           apply to export.
-  import   reads an OPML file and creates a playlist from it. Each outline is
-           matched back to a track by file path; those that match nothing are
-           skipped and counted. NAME overrides the title in the file.
+# DESCRIPTION
 
-OPTIONS
+The same playlists the web player saves and loads.
 
-  -fmt text|json|yaml|xml   output format (default: text)
+list
+: prints each playlist: its ID, name and track count.
 
-EXIT STATUS
+show
+: prints the tracks of one playlist, in order, like search does.
 
-  1  no playlist or track has the ID given
-  2  an unknown subcommand, or a missing NAME, ID, track or FILE
-  65 the file given to import is not OPML
-  66 the file given to import does not exist
+save
+: saves the tracks with the given IDs (find them with search or
+  show) under NAME, and prints the new playlist's ID.
 
-EXAMPLES
+delete
+: removes a playlist; its tracks stay in the collection.
 
-  {app_name} playlist list
-  {app_name} playlist save "Morning" 550e8400-e29b-41d4-a716-446655440000
-  {app_name} playlist export 7c9e6679-7425-40de-944b-e07fc1f90ae7 >morning.opml
-  {app_name} playlist import morning.opml
+export
+: writes the playlist to standard output as OPML 2.0. -fmt does not
+  apply to export.
+
+import
+: reads an OPML file and creates a playlist from it. Each outline is
+  matched back to a track by file path; those that match nothing are
+  skipped and counted. NAME overrides the title in the file.
+
+# OPTIONS
+
+-fmt text|json|yaml|xml
+: output format (default: text)
+
+# EXIT STATUS
+
+    1  no playlist or track has the ID given
+    2  an unknown subcommand, or a missing NAME, ID, track or FILE
+    65 the file given to import is not OPML
+    66 the file given to import does not exist
+
+# EXAMPLES
+
+    {app_name} playlist list
+    {app_name} playlist save "Morning" 550e8400-e29b-41d4-a716-446655440000
+    {app_name} playlist export 7c9e6679-7425-40de-944b-e07fc1f90ae7 >morning.opml
+    {app_name} playlist import morning.opml
 `
 
-const helpPodcast = `
-{app_name} podcast — subscriptions, episodes and downloads
+const helpPodcast = `---
+title: "{app_name}-podcast"
+section: 7
+header: user manual
+footer: "version {version} {release_hash}"
+date: {release_date}
+author: R. S. Doiel
+---
 
-SYNOPSIS
+# NAME
 
-  {app_name} podcast list [SHOW]
-  {app_name} podcast add LABEL FEED_URL
-  {app_name} podcast remove LABEL
-  {app_name} podcast sync
-  {app_name} podcast get ID
-  {app_name} podcast get-since SHOW DATE
-  {app_name} podcast get-range SHOW FROM TO
-  {app_name} podcast mark ID listened|unlistened|keep|unkeep
-  {app_name} podcast delete ID
-  {app_name} podcast migrate ID DESTINATION
-  {app_name} podcast sweep
+{app_name}-podcast — subscriptions, episodes and downloads
 
-DESCRIPTION
+# SYNOPSIS
 
-  The same podcast feature the web player has.
+    {app_name} podcast list [SHOW]
+    {app_name} podcast add LABEL FEED_URL
+    {app_name} podcast remove LABEL [--yes]
+    {app_name} podcast sync
+    {app_name} podcast get ID
+    {app_name} podcast get-since SHOW DATE
+    {app_name} podcast get-range SHOW FROM TO
+    {app_name} podcast mark ID listened|unlistened|keep|unkeep
+    {app_name} podcast delete ID
+    {app_name} podcast migrate ID DESTINATION
+    {app_name} podcast sweep
 
-  list      prints the subscribed shows with their episode counts and the last
-            sync error, or, given a SHOW label, that show's episodes, newest
-            first: ID, status, listened and keep flags, date published, size,
-            duration, title. The date is UTC; when the date where you are
-            differs, it follows in parentheses. The size is what the feed
-            declares, and a duration marked ~ is a guess from the size.
-  add       subscribes to a feed under LABEL (it is added to Podcasts/
-            subscriptions.md).
-  remove    unsubscribes: it takes the LABEL's line out of subscriptions.md
-            and nothing else in the file. Syncing stops at once. Episodes
-            already catalogued, and their files, are kept (the show stays
-            listed with them); sweep or delete them to clear them.
-  sync      checks every feed for new episodes, downloads the newest 3 of each
-            feed's fresh episodes (podcastAutoDownload in audio.yaml sets
-            another number; a negative one turns it off), and prints the
-            counts. A feed that cannot be fetched or read, or an episode that
-            cannot be downloaded, is reported on standard error; sync still
-            does the rest and then exits 69. A feed whose items have no audio
-            at all (a news or topics feed, not a podcast) is reported once as
-            "no audio in this feed" and also exits 69; an item with no audio
-            in a feed that has some is skipped. To fetch more of a show's back
-            catalog use get-since or get-range, or the Podcasts tab in the
-            web player, which has a slider and a Download now button.
-  get       downloads one episode's audio. Waits up to 30 minutes.
-  get-since downloads every episode of SHOW published on or after DATE.
-  get-range downloads every episode of SHOW published from FROM to TO, both
-            days included. Dates are YYYY-MM-DD and read as UTC, the
-            dates a feed uses; list shows the local date too where it
-            differs. An episode already on disk is not fetched again; one that cannot be fetched
-            is reported and the rest go on, then the exit status is 69. A
-            range with more than 500 episodes is refused: narrow it.
-  mark      sets an episode listened or unlistened, or exempts it from the
-            sweep (keep) or puts it back under it (unkeep).
-  delete    removes an episode and its downloaded file.
-  migrate   moves a downloaded episode into the music library, under
-            DESTINATION (a folder inside ~/Audio, such as Music/Podcasts),
-            and makes it a library track.
-  sweep     removes listened episodes older than the retention period (14 days
-            unless audio.yaml says otherwise), except
-            those marked keep, and prints how many.
+# DESCRIPTION
 
-  A feed request waits up to 60 seconds.
+The same podcast feature the web player has.
 
-OPTIONS
+list
+: prints the subscribed shows with their episode counts and the last
+  sync error, or, given a SHOW label, that show's episodes, newest
+  first: ID, status, listened and keep flags, date published, size,
+  duration, title. The date is UTC; when the date where you are
+  differs, it follows in parentheses. The size is what the feed
+  declares, and a duration marked ~ is a guess from the size.
 
-  -fmt text|json|yaml|xml   output format (default: text)
+add
+: subscribes to a feed under LABEL (it is added to Podcasts/
+  subscriptions.md).
 
-EXIT STATUS
+remove
+: unsubscribes and deletes the show's episodes and files, except those
+  marked keep, and the folder left empty. Without --yes it only says how
+  many would be deleted and changes nothing; a show with no episodes is
+  removed at once. It also removes a show that has episodes but no
+  subscription. In subscriptions.md only the LABEL's line is taken out.
 
-  1  no show or episode has the name or ID given, or the episode was never
-     downloaded (migrate)
-  2  an unknown subcommand or mark, a missing or surplus argument, a blank
-     LABEL or FEED_URL, a DESTINATION outside ~/Audio, or a date that is not
-     YYYY-MM-DD or a range that ends before it starts
-  69 a feed or an episode could not be fetched, or answered with an error
-     status or something that is not audio
+sync
+: checks every feed for new episodes, downloads the newest 3 of each
+  feed's fresh episodes (podcastAutoDownload in audio.yaml sets
+  another number; a negative one turns it off), and prints the
+  counts. A feed that cannot be fetched or read, or an episode that
+  cannot be downloaded, is reported on standard error; sync still
+  does the rest and then exits 69. A feed whose items have no audio
+  at all (a news or topics feed, not a podcast) is reported once as
+  "no audio in this feed" and also exits 69; an item with no audio
+  in a feed that has some is skipped. To fetch more of a show's back
+  catalog use get-since or get-range, or the Podcasts tab in the
+  web player, which has a slider and a Download now button.
 
-EXAMPLES
+get
+: downloads one episode's audio. Waits up to 30 minutes.
 
-  {app_name} podcast add "Radiolab" https://feeds.wnyc.org/radiolab
-  {app_name} podcast sync
-  {app_name} podcast list Radiolab
-  {app_name} podcast get 7c9e6679-7425-40de-944b-e07fc1f90ae7
-  {app_name} podcast get-since Radiolab 2026-11-01
-  {app_name} podcast get-range Radiolab 2026-09-01 2026-09-30
-  {app_name} podcast mark 7c9e6679-7425-40de-944b-e07fc1f90ae7 keep
+get-since
+: downloads every episode of SHOW published on or after DATE.
+
+get-range
+: downloads every episode of SHOW published from FROM to TO, both
+  days included. Dates are YYYY-MM-DD and read as UTC, the
+  dates a feed uses; list shows the local date too where it
+  differs. An episode already on disk is not fetched again; one that cannot be fetched
+  is reported and the rest go on, then the exit status is 69. A
+  range with more than 500 episodes is refused: narrow it.
+
+mark
+: sets an episode listened or unlistened, or exempts it from the
+  sweep (keep) or puts it back under it (unkeep).
+
+delete
+: removes an episode and its downloaded file.
+
+migrate
+: moves a downloaded episode into the music library, under
+  DESTINATION (a folder inside ~/Audio, such as Music/Podcasts),
+  and makes it a library track.
+
+sweep
+: removes listened episodes older than the retention period (14 days
+  unless audio.yaml says otherwise), except
+  those marked keep, and prints how many. It also removes empty folders
+  under Podcasts/.
+
+A feed request waits up to 60 seconds.
+
+# OPTIONS
+
+-fmt text|json|yaml|xml
+: output format (default: text)
+
+# EXIT STATUS
+
+    1  no show or episode has the name or ID given, or the episode was never
+       downloaded (migrate)
+    2  an unknown subcommand or mark, a missing or surplus argument, a blank
+       LABEL or FEED_URL, a DESTINATION outside ~/Audio, or a date that is not
+       YYYY-MM-DD or a range that ends before it starts
+    69 a feed or an episode could not be fetched, or answered with an error
+       status or something that is not audio
+
+# EXAMPLES
+
+    {app_name} podcast add "Radiolab" https://feeds.wnyc.org/radiolab
+    {app_name} podcast sync
+    {app_name} podcast list Radiolab
+    {app_name} podcast get 7c9e6679-7425-40de-944b-e07fc1f90ae7
+    {app_name} podcast get-since Radiolab 2026-11-01
+    {app_name} podcast get-range Radiolab 2026-09-01 2026-09-30
+    {app_name} podcast mark 7c9e6679-7425-40de-944b-e07fc1f90ae7 keep
 `
 
 var helpTopics = map[string]string{
@@ -1016,23 +1167,30 @@ func handleServerShare(col *audiobox.Collection, args []string) error {
 			return usagef("invalid IPv4 address: %q", shareAddr)
 		}
 	} else {
-		shareAddr = cfg.ShareAddress
-		if shareAddr == "" {
-			return usagef("no share address configured; run: %s server share IP_ADDRESS", programName())
+		addr, err := audiobox.DefaultShareAddress(cfg.ShareAddress)
+		if err != nil {
+			return classErrorf(classUnavailable, "finding a share address: %w", err)
 		}
+		if addr == "" {
+			return classErrorf(classUnavailable, "no network address to share on; connect to a network, or run: %s server share IP_ADDRESS", programName())
+		}
+		shareAddr = addr
 	}
 
 	if openRunningServer(port, fmt.Sprintf("http://127.0.0.1:%d", port), logger) {
 		logger.Printf("sharing was not changed; use the Share button in the player")
 		return nil
 	}
-	if len(args) > 0 {
+	if shareAddr != cfg.ShareAddress {
 		if err := col.SetShareAddress(shareAddr); err != nil {
 			return fmt.Errorf("saving share address: %w", err)
 		}
 	}
 
 	logger.Printf("sharing on http://%s:%d (full access at http://127.0.0.1:%d)", shareAddr, port, port)
+	if byName := audiobox.ShareNameURL(port); byName != "" {
+		logger.Printf("by name, where the network resolves it: %s", byName)
+	}
 	url := fmt.Sprintf("http://127.0.0.1:%d", port)
 	go func() {
 		time.Sleep(500 * time.Millisecond)

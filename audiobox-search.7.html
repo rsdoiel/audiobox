@@ -3,6 +3,7 @@
 <head>
     <title>audiobox</title>
     <link rel="stylesheet" href="/css/site.css">
+    <link rel="alternate" type="text/markdown" href="audiobox-search.7.md">
 </head>
 <body>
 <a href="#main-content" class="visually-hidden">skip to main content</a>
@@ -17,21 +18,27 @@
 </ul>
 </nav>
 <section id="main-content">
-<p>audiobox search — search the collection</p>
-<p>SYNOPSIS</p>
-<p>audiobox search QUERY</p>
-<p>DESCRIPTION</p>
+<h1 id="name">NAME</h1>
+<p>audiobox-search — search the collection</p>
+<h1 id="synopsis">SYNOPSIS</h1>
+<pre><code>audiobox search QUERY</code></pre>
+<h1 id="description">DESCRIPTION</h1>
 <p>Performs a case-insensitive substring search across recording name,
 album, and artist fields. Multiple words are treated as a single query
 string joined with spaces.</p>
-<p>OPTIONS</p>
-<p>-fmt text|json|yaml|xml output format (default: text)</p>
-<p>EXAMPLES</p>
-<p>audiobox search “Goldberg Variations” audiobox -fmt json search
-Bach</p>
+<h1 id="options">OPTIONS</h1>
+<dl>
+<dt>-fmt text|json|yaml|xml</dt>
+<dd>
+output format (default: text)
+</dd>
+</dl>
+<h1 id="examples">EXAMPLES</h1>
+<pre><code>audiobox search &quot;Goldberg Variations&quot;
+audiobox -fmt json search Bach</code></pre>
 </section>
 <footer>
-<p>audiobox</p>
+<p>audiobox. This page is also published as <a href="audiobox-search.7.md">Markdown</a>.</p>
 </footer>
 </body>
 </html>

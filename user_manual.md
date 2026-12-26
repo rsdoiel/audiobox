@@ -4,13 +4,13 @@
 - [README](./)
 - [Man page](audiobox.1.md)
 - [Installation](INSTALL.md)
-- [To do list](TODO.md)
+- [Reference pages](#reference-pages), one for each verb
 
 
 ## Using audiobox from a Markdown browser
 
 The server that opens the player also answers Markdown browsers such as BonBon and cmarkbrowser.
-Start `audiobox` (or `audiobox server share IP_ADDRESS` to reach it from another machine) and point
+Start `audiobox` (or `audiobox server share` to reach it from another machine) and point
 the browser at its address, for example `http://localhost:8010/`. A Markdown browser is sent
 Markdown pages; a web browser is sent the player. You do not need a special address.
 
@@ -37,7 +37,7 @@ sharing, the machine's name. The list of every route and its parameters is at `/
 Podcasts are listened to in the web player, next to the music, and managed from the Podcasts tab
 or from the command line. Both do the same things; `audiobox help podcast` is the reference.
 
-- **Subscribe.** Add a show with the form at the bottom of the Podcasts tab, or `audiobox podcast add
+- **Subscribe.** Add a show with the form at the top of the Podcasts tab, or `audiobox podcast add
   LABEL FEED_URL`. Subscriptions are the list items in `~/Audio/Podcasts/subscriptions.md`, so you can
   also edit that file. A new subscription is listed at once and shows "not synced yet".
 - **Sync.** Sync Podcasts (or `audiobox podcast sync`) reads every feed, catalogs new episodes and
@@ -51,9 +51,11 @@ or from the command line. Both do the same things; `audiobox help podcast` is th
   episode's end moves on to the next queued track. Mark an episode listened, or keep it to exempt it
   from the sweep.
 - **Tidy up.** Sweep Podcasts (or `podcast sweep`) deletes listened episodes older than the retention
-  period, except those marked keep. Unsubscribe (inside an open show, or `audiobox podcast remove
-  LABEL`) stops syncing a show and removes its line from `subscriptions.md`; episodes already
-  stored are kept until swept or deleted.
+  period, except those marked keep, and removes empty podcast folders.
+- **Remove a show.** Open it and press Unsubscribe (Delete show, for one with no subscription), or run
+  `audiobox podcast remove LABEL`. Its episodes and their files are deleted, except those marked keep,
+  along with the folder left empty. The player asks first, saying how many; the command only says what
+  it would delete until you add `--yes`.
 
 
 ## Finding and consolidating duplicate albums
@@ -91,3 +93,22 @@ The Markdown pages only read; merging and keeping are done in the player or at a
 are `POST /api/merge/plan`, `/api/merge`, `/api/merge/track/plan` and `/api/merge/track`, which refuse a
 request from another site like every other write. `audiobox help duplicates`, `help merge` and
 `help keep` are the references.
+
+## Reference pages
+
+[audiobox(1)](audiobox.1.md) covers the program as a whole. Each verb has its own page, the same text
+`audiobox help VERB` prints and `man audiobox-VERB` shows once installed.
+
+- [audiobox init](audiobox-init.7.md): create the ~/Audio collection
+- [audiobox scan](audiobox-scan.7.md): ingest the audio files found under ~/Audio
+- [audiobox sweep](audiobox-sweep.7.md): remove records whose files are gone
+- [audiobox duplicates](audiobox-duplicates.7.md): find albums that may be one album twice
+- [audiobox merge](audiobox-merge.7.md): merge one duplicate album into another
+- [audiobox keep](audiobox-keep.7.md): keep one file of a repeated track
+- [audiobox list](audiobox-list.7.md): list albums, artists, titles, genres or folders
+- [audiobox search](audiobox-search.7.md): search the collection
+- [audiobox show](audiobox-show.7.md): show one record
+- [audiobox delete](audiobox-delete.7.md): remove one record
+- [audiobox playlist](audiobox-playlist.7.md): saved playlists, OPML export and import
+- [audiobox podcast](audiobox-podcast.7.md): subscriptions, episodes and downloads
+- [audiobox server](audiobox-server.7.md): start the web server, and share it on the network

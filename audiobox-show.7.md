@@ -1,20 +1,31 @@
+---
+title: "audiobox-show"
+section: 7
+header: user manual
+footer: "version 0.0.7 864f241"
+date: 2026-12-14
+author: R. S. Doiel
+---
 
-audiobox show — display full metadata for a record
+# NAME
 
-SYNOPSIS
+audiobox-show — display full metadata for a record
 
-  audiobox show ID
+# SYNOPSIS
 
-DESCRIPTION
+    audiobox show ID
 
-  Fetches and prints all stored metadata for the record identified by UUID.
+# DESCRIPTION
 
-OPTIONS
+Fetches and prints all stored metadata for the record identified by UUID.
 
-  -fmt text|json|yaml|xml   output format (default: text)
+# OPTIONS
 
-EXAMPLES
+-fmt text|json|yaml|xml
+: output format (default: text)
 
-  audiobox show 550e8400-e29b-41d4-a716-446655440000
-  audiobox -fmt json show 550e8400-e29b-41d4-a716-446655440000
+# EXAMPLES
+
+    audiobox show 550e8400-e29b-41d4-a716-446655440000
+    audiobox -fmt json show 550e8400-e29b-41d4-a716-446655440000
 

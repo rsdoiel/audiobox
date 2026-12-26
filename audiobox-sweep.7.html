@@ -3,6 +3,7 @@
 <head>
     <title>audiobox</title>
     <link rel="stylesheet" href="/css/site.css">
+    <link rel="alternate" type="text/markdown" href="audiobox-sweep.7.md">
 </head>
 <body>
 <a href="#main-content" class="visually-hidden">skip to main content</a>
@@ -17,20 +18,21 @@
 </ul>
 </nav>
 <section id="main-content">
-<p>audiobox sweep — remove stale database records</p>
-<p>SYNOPSIS</p>
-<p>audiobox sweep</p>
-<p>DESCRIPTION</p>
+<h1 id="name">NAME</h1>
+<p>audiobox-sweep — remove stale database records</p>
+<h1 id="synopsis">SYNOPSIS</h1>
+<pre><code>audiobox sweep</code></pre>
+<h1 id="description">DESCRIPTION</h1>
 <p>Compares every content_url stored in the database against the
 filesystem. Any record whose file no longer exists inside ~/Audio is
 permanently removed from the database and the full-text search
 index.</p>
 <p>A summary line reports how many records were removed.</p>
-<p>EXAMPLES</p>
-<p>audiobox sweep</p>
+<h1 id="examples">EXAMPLES</h1>
+<pre><code>audiobox sweep</code></pre>
 </section>
 <footer>
-<p>audiobox</p>
+<p>audiobox. This page is also published as <a href="audiobox-sweep.7.md">Markdown</a>.</p>
 </footer>
 </body>
 </html>

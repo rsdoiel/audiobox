@@ -1546,7 +1546,8 @@ func (c *Collection) DeletePodcastEpisode(id string) error {
 /** SweepPodcastEpisodes deletes every episode (row and downloaded file) whose
  * status is "listened", whose Keep flag is false, and whose ListenedAt is
  * older than PodcastRetentionDays. When PodcastRetentionDays reports 0 (the
- * sweep disabled via a negative config value), it does nothing and returns 0.
+ * sweep disabled via a negative config value), no episode is removed. Either
+ * way, empty folders under Podcasts/ are removed.
  *
  * Returns:
  *   int   — number of episodes removed
@@ -1560,9 +1561,10 @@ func (c *Collection) SweepPodcastEpisodes() (int, error) {
 	if !c.isOpen {
 		return 0, fmt.Errorf("collection is not open")
 	}
+	// Folders emptied by this or an earlier removal go whatever the retention.
 	retentionDays := c.PodcastRetentionDays()
 	if retentionDays <= 0 {
-		return 0, nil
+		return 0, c.removeEmptyPodcastDirs()
 	}
 
 	rows, err := c.db.Query(`
@@ -1603,7 +1605,7 @@ func (c *Collection) SweepPodcastEpisodes() (int, error) {
 		}
 		removed++
 	}
-	return removed, nil
+	return removed, c.removeEmptyPodcastDirs()
 }
 
 // resolveUnderAudioDir resolves a caller-supplied path (relative to

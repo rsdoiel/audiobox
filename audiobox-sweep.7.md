@@ -1,19 +1,29 @@
+---
+title: "audiobox-sweep"
+section: 7
+header: user manual
+footer: "version 0.0.7 864f241"
+date: 2026-12-14
+author: R. S. Doiel
+---
 
-audiobox sweep — remove stale database records
+# NAME
 
-SYNOPSIS
+audiobox-sweep — remove stale database records
 
-  audiobox sweep
+# SYNOPSIS
 
-DESCRIPTION
+    audiobox sweep
 
-  Compares every content_url stored in the database against the filesystem.
-  Any record whose file no longer exists inside ~/Audio is permanently removed
-  from the database and the full-text search index.
+# DESCRIPTION
 
-  A summary line reports how many records were removed.
+Compares every content_url stored in the database against the filesystem.
+Any record whose file no longer exists inside ~/Audio is permanently removed
+from the database and the full-text search index.
 
-EXAMPLES
+A summary line reports how many records were removed.
 
-  audiobox sweep
+# EXAMPLES
+
+    audiobox sweep
 

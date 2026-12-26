@@ -3,6 +3,7 @@
 <head>
     <title>audiobox</title>
     <link rel="stylesheet" href="/css/site.css">
+    <link rel="alternate" type="text/markdown" href="audiobox-list.7.md">
 </head>
 <body>
 <a href="#main-content" class="visually-hidden">skip to main content</a>
@@ -17,21 +18,30 @@
 </ul>
 </nav>
 <section id="main-content">
-<p>audiobox list — list albums, artists, titles, genres, or folders</p>
-<p>SYNOPSIS</p>
-<p>audiobox list [albums|artists|titles|genres|folders]</p>
-<p>DESCRIPTION</p>
+<h1 id="name">NAME</h1>
+<p>audiobox-list — list albums, artists, titles, genres, or folders</p>
+<h1 id="synopsis">SYNOPSIS</h1>
+<pre><code>audiobox list [albums|artists|titles|genres|folders]</code></pre>
+<h1 id="description">DESCRIPTION</h1>
 <p>Prints a sorted, deduplicated list of the chosen category. folders
 lists each folder of the collection with its track count. Defaults to
 albums when the category is omitted.</p>
-<p>OPTIONS</p>
-<p>-fmt text|json|yaml|xml output format (default: text)</p>
-<p>EXAMPLES</p>
-<p>audiobox list audiobox list artists audiobox list genres audiobox
-list folders audiobox -fmt json list titles</p>
+<h1 id="options">OPTIONS</h1>
+<dl>
+<dt>-fmt text|json|yaml|xml</dt>
+<dd>
+output format (default: text)
+</dd>
+</dl>
+<h1 id="examples">EXAMPLES</h1>
+<pre><code>audiobox list
+audiobox list artists
+audiobox list genres
+audiobox list folders
+audiobox -fmt json list titles</code></pre>
 </section>
 <footer>
-<p>audiobox</p>
+<p>audiobox. This page is also published as <a href="audiobox-list.7.md">Markdown</a>.</p>
 </footer>
 </body>
 </html>

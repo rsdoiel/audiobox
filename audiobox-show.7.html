@@ -3,6 +3,7 @@
 <head>
     <title>audiobox</title>
     <link rel="stylesheet" href="/css/site.css">
+    <link rel="alternate" type="text/markdown" href="audiobox-show.7.md">
 </head>
 <body>
 <a href="#main-content" class="visually-hidden">skip to main content</a>
@@ -17,20 +18,26 @@
 </ul>
 </nav>
 <section id="main-content">
-<p>audiobox show — display full metadata for a record</p>
-<p>SYNOPSIS</p>
-<p>audiobox show ID</p>
-<p>DESCRIPTION</p>
+<h1 id="name">NAME</h1>
+<p>audiobox-show — display full metadata for a record</p>
+<h1 id="synopsis">SYNOPSIS</h1>
+<pre><code>audiobox show ID</code></pre>
+<h1 id="description">DESCRIPTION</h1>
 <p>Fetches and prints all stored metadata for the record identified by
 UUID.</p>
-<p>OPTIONS</p>
-<p>-fmt text|json|yaml|xml output format (default: text)</p>
-<p>EXAMPLES</p>
-<p>audiobox show 550e8400-e29b-41d4-a716-446655440000 audiobox -fmt json
-show 550e8400-e29b-41d4-a716-446655440000</p>
+<h1 id="options">OPTIONS</h1>
+<dl>
+<dt>-fmt text|json|yaml|xml</dt>
+<dd>
+output format (default: text)
+</dd>
+</dl>
+<h1 id="examples">EXAMPLES</h1>
+<pre><code>audiobox show 550e8400-e29b-41d4-a716-446655440000
+audiobox -fmt json show 550e8400-e29b-41d4-a716-446655440000</code></pre>
 </section>
 <footer>
-<p>audiobox</p>
+<p>audiobox. This page is also published as <a href="audiobox-show.7.md">Markdown</a>.</p>
 </footer>
 </body>
 </html>

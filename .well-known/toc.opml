@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0">
+	<head>
+		<title>audiobox</title>
+		<dateModified>Mon, 14 Dec 2026 16:32:47 -0800</dateModified>
+	</head>
+	<body>
+		<outline text="Pages">
+			<outline text="audiobox" url="https://rsdoiel.github.io/audiobox/index.md"></outline>
+			<outline text="User Manual" url="https://rsdoiel.github.io/audiobox/user_manual.md"></outline>
+			<outline text="audiobox(1)" url="https://rsdoiel.github.io/audiobox/audiobox.1.md"></outline>
+			<outline text="audiobox-init(7)" url="https://rsdoiel.github.io/audiobox/audiobox-init.7.md"></outline>
+			<outline text="audiobox-scan(7)" url="https://rsdoiel.github.io/audiobox/audiobox-scan.7.md"></outline>
+			<outline text="audiobox-sweep(7)" url="https://rsdoiel.github.io/audiobox/audiobox-sweep.7.md"></outline>
+			<outline text="audiobox-duplicates(7)" url="https://rsdoiel.github.io/audiobox/audiobox-duplicates.7.md"></outline>
+			<outline text="audiobox-merge(7)" url="https://rsdoiel.github.io/audiobox/audiobox-merge.7.md"></outline>
+			<outline text="audiobox-keep(7)" url="https://rsdoiel.github.io/audiobox/audiobox-keep.7.md"></outline>
+			<outline text="audiobox-list(7)" url="https://rsdoiel.github.io/audiobox/audiobox-list.7.md"></outline>
+			<outline text="audiobox-search(7)" url="https://rsdoiel.github.io/audiobox/audiobox-search.7.md"></outline>
+			<outline text="audiobox-show(7)" url="https://rsdoiel.github.io/audiobox/audiobox-show.7.md"></outline>
+			<outline text="audiobox-delete(7)" url="https://rsdoiel.github.io/audiobox/audiobox-delete.7.md"></outline>
+			<outline text="audiobox-playlist(7)" url="https://rsdoiel.github.io/audiobox/audiobox-playlist.7.md"></outline>
+			<outline text="audiobox-podcast(7)" url="https://rsdoiel.github.io/audiobox/audiobox-podcast.7.md"></outline>
+			<outline text="audiobox-server(7)" url="https://rsdoiel.github.io/audiobox/audiobox-server.7.md"></outline>
+			<outline text="INSTALL" url="https://rsdoiel.github.io/audiobox/INSTALL.md"></outline>
+			<outline text="INSTALL_NOTES_macOS" url="https://rsdoiel.github.io/audiobox/INSTALL_NOTES_macOS.md"></outline>
+			<outline text="INSTALL_NOTES_Windows" url="https://rsdoiel.github.io/audiobox/INSTALL_NOTES_Windows.md"></outline>
+			<outline text="Changes" url="https://rsdoiel.github.io/audiobox/CHANGES.md"></outline>
+			<outline text="About audiobox" url="https://rsdoiel.github.io/audiobox/about.md"></outline>
+		</outline>
+	</body>
+</opml>

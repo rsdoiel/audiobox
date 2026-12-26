@@ -1,29 +1,39 @@
+---
+title: "audiobox-init"
+section: 7
+header: user manual
+footer: "version 0.0.7 864f241"
+date: 2026-12-14
+author: R. S. Doiel
+---
 
-audiobox init — initialise or upgrade the standard audiobox installation
+# NAME
 
-SYNOPSIS
+audiobox-init — initialise or upgrade the standard audiobox installation
 
-  audiobox init
+# SYNOPSIS
 
-DESCRIPTION
+    audiobox init
 
-  Creates and populates ~/Audio with the standard audiobox layout.
-  Running init again is safe — it only creates what is missing.
+# DESCRIPTION
 
-  Files and directories created:
+Creates and populates ~/Audio with the standard audiobox layout.
+Running init again is safe — it only creates what is missing.
 
-    ~/Audio/                 root audio directory
-    ~/Audio/audio.yaml       collection configuration
-    ~/Audio/audio.db         SQLite3 metadata database
-    ~/Audio/Music/           sub-directory for music
-    ~/Audio/Podcasts/        sub-directory for podcasts
-    ~/Audio/Theater/         sub-directory for theatre recordings
-    ~/Audio/Books/           sub-directory for audiobooks
+Files and directories created:
 
-  The description in audio.yaml is set to "Audio collections for USER"
-  where USER is the current login name.
+      ~/Audio/                 root audio directory
+      ~/Audio/audio.yaml       collection configuration
+      ~/Audio/audio.db         SQLite3 metadata database
+      ~/Audio/Music/           sub-directory for music
+      ~/Audio/Podcasts/        sub-directory for podcasts
+      ~/Audio/Theater/         sub-directory for theatre recordings
+      ~/Audio/Books/           sub-directory for audiobooks
 
-EXAMPLES
+The description in audio.yaml is set to "Audio collections for USER"
+where USER is the current login name.
 
-  audiobox init
+# EXAMPLES
+
+    audiobox init
 

@@ -36,6 +36,8 @@ import {
   setStatusKind,
   shuffleQueue,
   splitGenres,
+  renderPodcastsTab,
+  podcastRemovalQuestion,
 } from "./audiobox_player.ts";
 
 // ---------------------------------------------------------------------------
@@ -1014,13 +1016,14 @@ Deno.test("renderPodcastBackBar - a subscribed show gets an Unsubscribe button c
   assertEquals(html.includes("← Back"), true);
   assertEquals(html.includes("Old &lt;Name&gt;"), true);
   assertEquals(html.includes(">Unsubscribe</button>"), true);
-  assertEquals(html.includes('data-podcast-unsubscribe="New &quot;Name&quot;"'), true);
+  assertEquals(html.includes('data-podcast-drop="New &quot;Name&quot;"'), true);
 });
 
-Deno.test("renderPodcastBackBar - a show with no subscription has no Unsubscribe button", () => {
+Deno.test("renderPodcastBackBar - a show with no subscription gets a Delete show button", () => {
   const html = renderPodcastBackBar("Orphan", "");
-  assertEquals(html.includes("Unsubscribe"), false);
-  assertEquals(html.includes("← Back"), true);
+  assertEquals(html.includes("Unsubscribe</button>"), false);
+  assertEquals(html.includes(">Delete show</button>"), true);
+  assertEquals(html.includes('data-podcast-drop="Orphan"'), true);
 });
 
 Deno.test("podcast rows no longer carry a Remove button (it lives inside the show)", async () => {
@@ -1116,4 +1119,22 @@ Deno.test("STYLES - the Library groups sit side by side and wrap, and a status w
   assertEquals(/\.library-body\s*{[^}]*flex-wrap:\s*wrap/.test(css), true, css);
   assertEquals(/\.library-row\s*{[^}]*flex-direction:\s*column/.test(css), true, css);
   assertEquals(/\.library-group\s*{/.test(css), true, css);
+});
+
+Deno.test("renderPodcastsTab - the Subscribe form is above the list of podcasts", () => {
+  const html = renderPodcastsTab(1, "<i>rows</i>", "<i>form</i>");
+  const form = html.indexOf("<i>form</i>");
+  const rows = html.indexOf("<i>rows</i>");
+  assertEquals(form >= 0 && rows >= 0 && form < rows, true);
+  assertEquals(html.includes("Podcasts (1)"), true);
+});
+
+Deno.test("podcastRemovalQuestion - says what is deleted and what stays", () => {
+  const q = podcastRemovalQuestion({ label: "A", subscribed: true, delete: 2, kept: 1 });
+  assertEquals(q.includes('Unsubscribe from "A" and delete 2 episodes'), true);
+  assertEquals(q.includes("marked keep are left: 1"), true);
+  assertEquals(
+    podcastRemovalQuestion({ label: "B", subscribed: false, delete: 0, kept: 0 }),
+    'Delete "B"?',
+  );
 });

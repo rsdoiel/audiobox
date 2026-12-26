@@ -100,7 +100,6 @@ func TestExitStatusUsage(t *testing.T) {
 		"delete without an id":   {"delete"},
 		"bad -fmt value":         {"-fmt", "csv", "list"},
 		"bad share address":      {"server", "share", "not-an-ip"},
-		"share with none saved":  {"server", "share"},
 	}
 	for name, args := range cases {
 		t.Run(name, func(t *testing.T) {

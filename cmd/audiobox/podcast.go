@@ -127,12 +127,8 @@ func checkPodcastArgs(args []string) error {
 			return usagef("podcast add needs a LABEL and a FEED_URL that are not blank")
 		}
 	case "remove":
-		if err := exactArgs("podcast remove", rest, 1, 1, "a LABEL"); err != nil {
-			return err
-		}
-		if strings.TrimSpace(rest[0]) == "" {
-			return usagef("podcast remove needs a LABEL that is not blank")
-		}
+		_, _, err := parseRemoveArgs(rest)
+		return err
 	case "sync", "sweep":
 		return exactArgs("podcast "+sub, rest, 0, 0, "no arguments")
 	case "get", "delete":
@@ -200,7 +196,8 @@ func handlePodcast(col *audiobox.Collection, args []string, format OutputFormat)
 		fmt.Printf("Subscribed to %q; run \"podcast sync\" to fetch its episodes.\n", rest[0])
 		return nil
 	case "remove":
-		return podcastRemove(col, rest[0])
+		label, yes, _ := parseRemoveArgs(rest) // checkPodcastArgs has accepted it
+		return podcastRemove(col, label, yes, format)
 	case "sync":
 		return podcastSync(col, format)
 	case "get":
@@ -253,28 +250,57 @@ func episodeErr(what, id string, err error) error {
 	return fmt.Errorf("%s: %w", what, err)
 }
 
-// podcastRemove drops one subscription. A show with episodes keeps them, and
-// the answer says how many; an unknown label is a negative answer (exit 1).
-func podcastRemove(col *audiobox.Collection, label string) error {
-	kept := 0
-	if shows, err := col.ListPodcastShows(); err == nil {
-		for _, s := range shows {
-			if s.Label == strings.TrimSpace(label) {
-				kept = s.EpisodeCount
+// parseRemoveArgs splits the arguments of podcast remove into the LABEL and
+// the one option, --yes (or -yes), which may come first or last.
+func parseRemoveArgs(args []string) (label string, yes bool, err error) {
+	var names []string
+	for _, a := range args {
+		switch {
+		case a == "--yes" || a == "-yes":
+			if yes {
+				return "", false, usagef("podcast remove: --yes given twice")
 			}
+			yes = true
+		case strings.HasPrefix(a, "-") && len(a) > 1:
+			return "", false, usagef("podcast remove has one option, --yes (got %q)", a)
+		default:
+			names = append(names, a)
 		}
 	}
-	if err := col.RemoveSubscription(label); err != nil {
-		if errors.Is(err, audiobox.ErrNoSuchSubscription) {
-			return negativef("no subscription named %q", label)
-		}
-		return fmt.Errorf("removing subscription: %w", err)
+	if len(names) != 1 || strings.TrimSpace(names[0]) == "" {
+		return "", false, usagef("podcast remove needs one LABEL that is not blank")
 	}
-	if kept > 0 {
-		fmt.Printf("Removed %q from the subscriptions. Its %d episodes are kept; sweep or delete them to clear them.\n", label, kept)
+	return names[0], yes, nil
+}
+
+// podcastRemove removes a show. When that would delete episodes and --yes was
+// not given, it only says what would happen; an unknown label is a negative
+// answer (exit 1).
+func podcastRemove(col *audiobox.Collection, label string, yes bool, format OutputFormat) error {
+	p, err := col.PlanPodcastRemoval(label)
+	if err == nil && (yes || p.Delete == 0) {
+		p, err = col.RemovePodcast(label)
+		yes = true
+	}
+	if errors.Is(err, audiobox.ErrNoSuchSubscription) {
+		return negativef("no podcast named %q", label)
+	}
+	if err != nil {
+		return fmt.Errorf("removing podcast: %w", err)
+	}
+	var text string
+	if yes {
+		text = fmt.Sprintf("Removed %q: %d episodes deleted.", p.Label, p.Delete)
 	} else {
-		fmt.Printf("Removed %q from the subscriptions.\n", label)
+		text = fmt.Sprintf("Removing %q would delete %d episodes and their files.", p.Label, p.Delete)
 	}
+	if p.Kept > 0 {
+		text += fmt.Sprintf("\nEpisodes marked keep are left, and the show stays listed with them: %d.", p.Kept)
+	}
+	if !yes {
+		text += "\nNothing changed. Run it again with --yes to do it."
+	}
+	printResult(format, p, text)
 	return nil
 }
 

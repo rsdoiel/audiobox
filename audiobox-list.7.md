@@ -1,25 +1,36 @@
+---
+title: "audiobox-list"
+section: 7
+header: user manual
+footer: "version 0.0.7 864f241"
+date: 2026-12-14
+author: R. S. Doiel
+---
 
-audiobox list — list albums, artists, titles, genres, or folders
+# NAME
 
-SYNOPSIS
+audiobox-list — list albums, artists, titles, genres, or folders
 
-  audiobox list [albums|artists|titles|genres|folders]
+# SYNOPSIS
 
-DESCRIPTION
+    audiobox list [albums|artists|titles|genres|folders]
 
-  Prints a sorted, deduplicated list of the chosen category. folders lists
-  each folder of the collection with its track count.
-  Defaults to albums when the category is omitted.
+# DESCRIPTION
 
-OPTIONS
+Prints a sorted, deduplicated list of the chosen category. folders lists
+each folder of the collection with its track count.
+Defaults to albums when the category is omitted.
 
-  -fmt text|json|yaml|xml   output format (default: text)
+# OPTIONS
 
-EXAMPLES
+-fmt text|json|yaml|xml
+: output format (default: text)
 
-  audiobox list
-  audiobox list artists
-  audiobox list genres
-  audiobox list folders
-  audiobox -fmt json list titles
+# EXAMPLES
+
+    audiobox list
+    audiobox list artists
+    audiobox list genres
+    audiobox list folders
+    audiobox -fmt json list titles
 

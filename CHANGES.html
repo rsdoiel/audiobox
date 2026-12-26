@@ -3,6 +3,7 @@
 <head>
     <title>audiobox</title>
     <link rel="stylesheet" href="/css/site.css">
+    <link rel="alternate" type="text/markdown" href="CHANGES.md">
 </head>
 <body>
 <a href="#main-content" class="visually-hidden">skip to main content</a>
@@ -18,7 +19,7 @@
 </nav>
 <section id="main-content">
 <h1 id="changes">Changes</h1>
-<p>Reconstructed for v0.0.1 to v0.0.5 from each tag’s
+<p>Reconstructed for v0.0.1 to v0.0.5 from each tag's
 <code>codemeta.json</code> release notes; maintained going forward.</p>
 <h2 id="v0.0.7-2026-12-14">v0.0.7 — 2026-12-14</h2>
 <h3 id="added">Added</h3>
@@ -30,7 +31,7 @@ the reasons, and the tracks an album holds more than once. A pair is
 <code>duplicate</code> (every recording of one is in the other) or
 <code>release</code> (a UK and an American release, a Deluxe or Live
 edition: never joined). Names are compared without case, punctuation,
-diacritics or release words, “&amp;” and “and” alike, and a
+diacritics or release words, "&amp;" and "and" alike, and a
 <code>(1)</code> copy suffix is ignored. It only reads.</li>
 <li><strong>Consolidating them, safely.</strong>
 <code>audiobox merge KEEP DROP</code> prints a plan and changes nothing;
@@ -39,7 +40,7 @@ and keep their records, so playlists still work. Files KEEP already has
 go to a holding folder beside the library (<code>~/Audio-merged</code>)
 and their playlist entries are pointed at the KEEP track. Nothing is
 deleted or overwritten. The plan says when the two folder names differ
-(“the album will be called Fondo”) and which recordings each side lacks,
+("the album will be called Fondo") and which recordings each side lacks,
 because only you know which name is right.</li>
 <li><strong><code>audiobox keep KEEP_FILE DROP_FILE</code></strong> does
 the same for a track held twice inside one album
@@ -47,7 +48,7 @@ the same for a track held twice inside one album
 file goes to the holding folder and its playlist entries follow.</li>
 <li><strong>The Duplicates view.</strong> A Duplicates button in the
 Library panel opens a page of its own. A pair opens side by side, one
-row per recording with each file’s size and checksum, a play button on
+row per recording with each file's size and checksum, a play button on
 every file, and a bottom bar with the title, play, next, a seek slider
 and the length each file measures when played (a cut-off file stands
 out). The radio buttons start unselected; choosing one shows the plan;
@@ -58,7 +59,7 @@ information only.</li>
 (two albums, or two files of one repeat),
 <code>POST /api/merge/plan</code>, <code>POST /api/merge</code>,
 <code>POST /api/merge/track/plan</code>,
-<code>POST /api/merge/track</code>. A write must come from this server’s
+<code>POST /api/merge/track</code>. A write must come from this server's
 own page (<code>Origin</code>, <code>Sec-Fetch-Site</code>,
 <code>Host</code>), as for every other write.</li>
 <li><strong>Markdown pages:</strong> <code>/duplicates</code> lists the
@@ -79,17 +80,17 @@ refuse an album or file that is under <code>Podcasts/</code> or that a
 podcast episode names, because the episode would keep pointing at the
 old path. The podcast commands (<code>podcast delete</code>,
 <code>podcast sweep</code>) manage those files.</li>
-<li><strong>The Library panel’s buttons are grouped as columns</strong>
+<li><strong>The Library panel's buttons are grouped as columns</strong>
 (Collection, Podcasts, Playlists, Sharing, Curate), each status below
 its own button.</li>
 <li><strong>There is no Duplicates tab.</strong> It was read only; the
-Library panel’s Duplicates button replaces it.</li>
+Library panel's Duplicates button replaces it.</li>
 </ul>
 <h3 id="fixed">Fixed</h3>
 <ul>
 <li><strong>A feed item with no enclosure</strong> is no longer
 cataloged as an episode that can never download. A feed whose items have
-none is reported once (“no audio in this feed”, exit 69) and read again
+none is reported once ("no audio in this feed", exit 69) and read again
 on the next sync.</li>
 <li>A repeated pair of files found two ways (same position and same
 bytes) is listed once, with both reasons.</li>
@@ -113,7 +114,7 @@ episode; 2 a wrong command line; then 65, 66, 69, 70, 74, 75, 77 and 78
 for what went wrong (see EXIT STATUS in the man page). <strong>For
 scripts:</strong> a search with no results now exits 1 (it exited 0 and
 printed text), <code>delete</code> of a missing ID exits 1 (it printed
-“Deleted” and exited 0), and <code>-fmt csv</code> exits 2 (it fell back
+"Deleted" and exited 0), and <code>-fmt csv</code> exits 2 (it fell back
 to text). With <code>-fmt json</code> an error is also written to
 standard output as <code>{"error","class","code"}</code>.</li>
 <li><strong>The terminal player is gone</strong>, with its beep and
@@ -125,9 +126,9 @@ longer required.</li>
 <code>go install</code> works.</li>
 <li><strong><code>podcast list</code> and
 <code>/api/podcasts/shows</code> list a subscription before its first
-sync</strong>, with no episodes and “not synced yet”; both used to list
+sync</strong>, with no episodes and "not synced yet"; both used to list
 only what a sync had stored.</li>
-<li><strong>The installer’s Linux menu step survives
+<li><strong>The installer's Linux menu step survives
 <code>make generate</code></strong>:
 <code>add_launcher_block.bash</code> puts
 <code>installer_launcher.block</code> back after <code>cmt</code>
@@ -139,16 +140,16 @@ rewrites <code>installer.sh</code>, and tests guard it.</li>
 <code>~/Audio/Podcasts/subscriptions.md</code>.
 <ul>
 <li><em>Sync</em> reads every feed, catalogs new episodes and downloads
-the newest 3 of each show’s fresh episodes
+the newest 3 of each show's fresh episodes
 (<code>podcastAutoDownload</code> in <code>audio.yaml</code> sets
 another number; a negative one turns it off). A feed that cannot be read
 is reported and the rest go on.</li>
 <li><em>Catch up</em> on a back catalog with
 <code>podcast get-since SHOW DATE</code> and
 <code>podcast get-range SHOW FROM TO</code>, or the slider and Download
-now in a show’s view. Dates are UTC with the local date in parentheses
+now in a show's view. Dates are UTC with the local date in parentheses
 where it differs. A range of more than 500 episodes is refused.</li>
-<li><em>Listen</em> from the queue next to music; an episode’s end moves
+<li><em>Listen</em> from the queue next to music; an episode's end moves
 on to the next queued track. Mark an episode listened or keep it; the
 sweep deletes listened episodes older than the retention period, except
 those kept; <code>podcast migrate</code> moves an episode into the music
@@ -158,7 +159,7 @@ library.</li>
 Unsubscribe button inside an open show. It removes only that line from
 <code>subscriptions.md</code> and keeps episodes already stored.</li>
 <li><em>The Podcasts tab</em> has one clickable row per subscription; a
-show’s view groups Downloaded, New and Listened episodes with labeled
+show's view groups Downloaded, New and Listened episodes with labeled
 Queue and Download buttons, and shows size and duration (a duration
 estimated from the size is marked <code>~</code>).</li>
 </ul></li>
@@ -210,7 +211,7 @@ before sizes were kept.</li>
 <li><strong>Albums and Folders tabs resolve tracks by exact
 directory</strong> rather than a tag search, which fixes albums that
 appeared empty or pulled in tracks from a similarly named sibling
-(“Travel” and “Travels with Jack”).</li>
+("Travel" and "Travels with Jack").</li>
 <li><strong>Exact field-scoped queries</strong> (<code>album:</code>,
 <code>artist:</code>, <code>title:</code>) no longer fall back to fuzzy
 matching on zero results; only free-text queries get typo
@@ -224,7 +225,7 @@ and <code>genre:</code> prefixes are documented in the search box.</li>
 directory at every depth (it stopped at two), each selectable,
 toggleable and queueable.</li>
 <li><strong>Librarian-style sort</strong> for Albums, Artists and
-Titles: a leading “The”, “A” or “An” is ignored for filing; the
+Titles: a leading "The", "A" or "An" is ignored for filing; the
 displayed text is unchanged.</li>
 <li><strong>Queue shuffle</strong> protects a track only once playback
 has started, so a newly built, unplayed queue reshuffles fully.</li>
@@ -236,7 +237,7 @@ stays visible while scrolling; an entry is reachable from its
 filed-under letter and from its literal first-word letter.</li>
 <li><strong>Playlists import and export as OPML 2.0.</strong> Tracks are
 matched by file path, not database ID, so playlists survive a rescan.
-“Build Playlist…” makes a playlist from an artist name substring, a
+"Build Playlist…" makes a playlist from an artist name substring, a
 release year range and one-off folder exclusions.</li>
 <li><strong>WAV metadata:</strong> a RIFF
 <code>LIST</code>/<code>INFO</code> parser is the fallback tag source
@@ -247,7 +248,7 @@ when they are embedded.</li>
 <ul>
 <li>A library laid out as
 <code>Music/Albums/&lt;Album&gt;/track.wav</code> no longer takes the
-container folder name (“Music”) as the artist.</li>
+container folder name ("Music") as the artist.</li>
 </ul>
 <h2 id="v0.0.4-2026-05-29">v0.0.4 — 2026-05-29</h2>
 <h3 id="added-3">Added</h3>
@@ -314,7 +315,7 @@ terminal player, and a web UI from the server action.</li>
 </ul>
 </section>
 <footer>
-<p>audiobox</p>
+<p>audiobox. This page is also published as <a href="CHANGES.md">Markdown</a>.</p>
 </footer>
 </body>
 </html>

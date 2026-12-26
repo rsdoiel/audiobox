@@ -284,6 +284,15 @@ export interface MergeResult {
   holding: string;
 }
 
+/** PodcastRemoval says what removing a show does: how many episodes are
+ * deleted and how many, marked keep, stay. */
+export interface PodcastRemoval {
+  label: string;
+  subscribed: boolean;
+  delete: number;
+  kept: number;
+}
+
 /** AudioInfoAPI is a typed fetch wrapper for all audiobox HTTP JSON endpoints.
  *
  * Parameters:
@@ -1015,6 +1024,38 @@ export class AudioInfoAPI {
       throw new Error(body.error ?? resp.statusText);
     }
     return resp.json() as Promise<Subscription[]>;
+  }
+
+  /** planPodcastRemoval says what removing a show would delete; it changes
+   * nothing.
+   */
+  async planPodcastRemoval(label: string): Promise<PodcastRemoval> {
+    return await this._podcastRemoval(label, "/removal", "GET");
+  }
+
+  /** removePodcast unsubscribes and deletes the show's episodes and files,
+   * except those marked keep. Confirm first.
+   */
+  async removePodcast(label: string): Promise<PodcastRemoval> {
+    return await this._podcastRemoval(label, "", "DELETE");
+  }
+
+  private async _podcastRemoval(
+    label: string,
+    suffix: string,
+    method: string,
+  ): Promise<PodcastRemoval> {
+    const resp = await fetch(
+      this.baseUrl + `/api/podcasts/shows/${encodeURIComponent(label)}${suffix}`,
+      { method },
+    );
+    if (!resp.ok) {
+      const body = await resp.json().catch(() => ({
+        error: resp.statusText,
+      })) as { error?: string };
+      throw new Error(body.error ?? resp.statusText);
+    }
+    return resp.json() as Promise<PodcastRemoval>;
   }
 
   /** startPodcastSync initiates an asynchronous check of every subscribed

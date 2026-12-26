@@ -1,16 +1,26 @@
+---
+title: "audiobox-delete"
+section: 7
+header: user manual
+footer: "version 0.0.7 864f241"
+date: 2026-12-14
+author: R. S. Doiel
+---
 
-audiobox delete — remove a record from the collection
+# NAME
 
-SYNOPSIS
+audiobox-delete — remove a record from the collection
 
-  audiobox delete ID
+# SYNOPSIS
 
-DESCRIPTION
+    audiobox delete ID
 
-  Permanently removes the record with the given UUID from the database.
-  The audio file on disk is not affected.
+# DESCRIPTION
 
-EXAMPLES
+Permanently removes the record with the given UUID from the database.
+The audio file on disk is not affected.
 
-  audiobox delete 550e8400-e29b-41d4-a716-446655440000
+# EXAMPLES
+
+    audiobox delete 550e8400-e29b-41d4-a716-446655440000
 
