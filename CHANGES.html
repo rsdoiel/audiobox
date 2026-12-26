@@ -21,8 +21,44 @@
 <h1 id="changes">Changes</h1>
 <p>Reconstructed for v0.0.1 to v0.0.5 from each tag's
 <code>codemeta.json</code> release notes; maintained going forward.</p>
-<h2 id="v0.0.7-2026-12-14">v0.0.7 — 2026-12-14</h2>
+<h2 id="v0.0.8-2026-12-26">v0.0.8 — 2026-12-26</h2>
 <h3 id="added">Added</h3>
+<ul>
+<li><strong>A show left over from an earlier unsubscribe can be
+removed</strong> (issue #6): open it and press Delete show, or use
+<code>audiobox podcast remove LABEL</code>.</li>
+<li><strong>Routes:</strong>
+<code>GET /api/podcasts/shows/{label}/removal</code> says what removing
+a show would delete; <code>DELETE /api/podcasts/shows/{label}</code>
+does it.</li>
+<li><strong>A web page and man page for every verb</strong>, linked from
+the user manual (issue #9). The website also publishes the Markdown
+pages and a table of contents for Markdown browsers.</li>
+</ul>
+<h3 id="changed">Changed</h3>
+<ul>
+<li><strong>Removing a podcast deletes its episodes</strong> (issue #6),
+with their files and the empty folder, except those marked keep. The
+player asks first and says how many;
+<code>audiobox podcast remove LABEL</code> only says what it would
+delete until you add <code>--yes</code>. <strong>For scripts:</strong>
+removing a show that has episodes now needs <code>--yes</code>, and it
+no longer keeps them.</li>
+<li><strong>Sweep Podcasts also removes empty folders</strong> under
+<code>Podcasts/</code> (issue #7). Listened episodes are still removed
+only after the retention period (14 days by default).</li>
+<li><strong><code>audiobox server share</code> no longer needs an
+address</strong> (issue #11): it uses the saved one while this machine
+has it, else the address of the current network connection, and prints
+the <code>NAME.local</code> address too.</li>
+<li><strong>The Subscribe form is at the top</strong> of the Podcasts
+tab (issue #10).</li>
+<li><strong>Help text is Markdown</strong> in man page structure, so
+<code>audiobox help TOPIC</code> shows Markdown.</li>
+<li>Go 1.27.5 or later is required to build.</li>
+</ul>
+<h2 id="v0.0.7-2026-12-14">v0.0.7 — 2026-12-14</h2>
+<h3 id="added-1">Added</h3>
 <ul>
 <li><strong>Finding duplicate albums</strong> (issue #3).
 <code>audiobox duplicates</code> and <code>GET /api/duplicates</code>
@@ -71,7 +107,7 @@ heading.</li>
 <code>audiobox-duplicates.7</code>, <code>audiobox-merge.7</code> and
 <code>audiobox-keep.7</code>.</li>
 </ul>
-<h3 id="changed">Changed</h3>
+<h3 id="changed-1">Changed</h3>
 <ul>
 <li><strong>Podcast files are left alone by the duplicates
 tools.</strong> The finder does not list anything under
@@ -96,7 +132,7 @@ on the next sync.</li>
 bytes) is listed once, with both reasons.</li>
 </ul>
 <h2 id="v0.0.6-2026-12-14">v0.0.6 — 2026-12-14</h2>
-<h3 id="changed-1">Changed</h3>
+<h3 id="changed-2">Changed</h3>
 <ul>
 <li><strong>Cross-origin defaults are closed.</strong> No
 <code>Access-Control-Allow-Origin</code> header is sent unless
@@ -134,7 +170,7 @@ only what a sync had stored.</li>
 <code>installer_launcher.block</code> back after <code>cmt</code>
 rewrites <code>installer.sh</code>, and tests guard it.</li>
 </ul>
-<h3 id="added-1">Added</h3>
+<h3 id="added-2">Added</h3>
 <ul>
 <li><strong>Podcasts.</strong> Subscriptions are the list items in
 <code>~/Audio/Podcasts/subscriptions.md</code>.
@@ -206,7 +242,7 @@ the filed-under row and scrolls by panel rectangle).</li>
 before sizes were kept.</li>
 </ul>
 <h2 id="v0.0.5-2026-07-17">v0.0.5 — 2026-07-17</h2>
-<h3 id="changed-2">Changed</h3>
+<h3 id="changed-3">Changed</h3>
 <ul>
 <li><strong>Albums and Folders tabs resolve tracks by exact
 directory</strong> rather than a tag search, which fixes albums that
@@ -230,7 +266,7 @@ displayed text is unchanged.</li>
 <li><strong>Queue shuffle</strong> protects a track only once playback
 has started, so a newly built, unplayed queue reshuffles fully.</li>
 </ul>
-<h3 id="added-2">Added</h3>
+<h3 id="added-3">Added</h3>
 <ul>
 <li><strong>An A-Z jump bar</strong> on Albums, Artists and Titles that
 stays visible while scrolling; an entry is reachable from its
@@ -251,7 +287,7 @@ when they are embedded.</li>
 container folder name ("Music") as the artist.</li>
 </ul>
 <h2 id="v0.0.4-2026-05-29">v0.0.4 — 2026-05-29</h2>
-<h3 id="added-3">Added</h3>
+<h3 id="added-4">Added</h3>
 <ul>
 <li><strong>A Folders tab:</strong> a two-level browse tree with
 per-folder ON/OFF toggles. The exclusions are saved in
@@ -272,7 +308,7 @@ queue.</li>
 <li><strong>An elapsed-time indicator</strong> during scan and
 sweep.</li>
 </ul>
-<h3 id="changed-3">Changed</h3>
+<h3 id="changed-4">Changed</h3>
 <ul>
 <li><strong><code>content_url</code> values are stored relative to
 <code>AudioDir</code>;</strong> a migration converts absolute paths when
@@ -287,7 +323,7 @@ callbacks.</li>
 delivered before the connection closes.</li>
 </ul>
 <h2 id="v0.0.3-2026-05-05">v0.0.3 — 2026-05-05</h2>
-<h3 id="added-4">Added</h3>
+<h3 id="added-5">Added</h3>
 <ul>
 <li><strong>A shuffle feature</strong> and other web UI
 improvements.</li>
@@ -298,7 +334,7 @@ improvements.</li>
 <li>Bugs with missing audio file metadata.</li>
 </ul>
 <h2 id="v0.0.2-2026-05-02">v0.0.2 — 2026-05-02</h2>
-<h3 id="changed-4">Changed</h3>
+<h3 id="changed-5">Changed</h3>
 <ul>
 <li><strong>The web UI initializes the collection on first
 run.</strong></li>
@@ -308,7 +344,7 @@ run.</strong></li>
 <li>Display bugs in the terminal player.</li>
 </ul>
 <h2 id="v0.0.1-2026-05-02">v0.0.1 — 2026-05-02</h2>
-<h3 id="added-5">Added</h3>
+<h3 id="added-6">Added</h3>
 <ul>
 <li><strong>Listening with <code>audiobox</code></strong> through a
 terminal player, and a web UI from the server action.</li>

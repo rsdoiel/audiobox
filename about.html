@@ -19,50 +19,33 @@
 </nav>
 <section id="main-content">
 <h1 id="about-this-software">About this software</h1>
-<h2 id="audiobox-0.0.7">audiobox 0.0.7</h2>
+<h2 id="audiobox-0.0.8">audiobox 0.0.8</h2>
 <ul>
-<li>Finding duplicate albums (issue #3):
-<code>audiobox duplicates</code> and <code>GET /api/duplicates</code>
-list pairs of albums that may be one album twice, strongest first, with
-the reasons, and the tracks an album holds more than once. A pair is
-<code>duplicate</code> or <code>release</code> (a UK and an American
-release, a Deluxe or Live edition: never joined). Names are compared
-without case, punctuation, diacritics or release words, and a
-<code>(1)</code> copy suffix is ignored. It only reads</li>
-<li>Consolidating them, safely: <code>audiobox merge KEEP DROP</code>
-prints a plan and changes nothing; <code>--yes</code> does it. Files
-KEEP lacks move into KEEP and keep their records (playlists still work);
-files KEEP already has go to a holding folder beside the library
-(<code>~/Audio-merged</code>) and their playlist entries follow. Nothing
-is deleted or overwritten. The plan says when the two folder names
-differ and which recordings each side lacks</li>
-<li><code>audiobox keep KEEP_FILE DROP_FILE</code> does the same for a
-track held twice inside one album</li>
-<li>The Duplicates view: a Duplicates button in the Library panel opens
-a page of its own. A pair opens side by side with each file's size and
-checksum, a play button on every file, and a bottom bar with the title,
-play, next, a seek slider and the length each file measures when played.
-Radio buttons start unselected, choosing shows the plan, one click does
-it, and the list refreshes without a reload; music keeps playing. The
-Duplicates tab is gone</li>
-<li>New routes: <code>GET /api/duplicates/compare</code>,
-<code>POST /api/merge/plan</code>, <code>POST /api/merge</code>,
-<code>POST /api/merge/track/plan</code>,
-<code>POST /api/merge/track</code>; a write must come from the server's
-own page. Markdown pages <code>/duplicates</code> and
-<code>/duplicates/compare</code> only read; the home page and toc.opml
-list Duplicates under a Library heading</li>
-<li>The duplicates tools leave podcast files alone: the finder skips
-<code>Podcasts/</code>, and <code>merge</code> and <code>keep</code>
-refuse a file under <code>Podcasts/</code> or one a podcast episode
-names</li>
-<li>The Library panel's buttons are grouped as columns (Collection,
-Podcasts, Playlists, Sharing, Curate)</li>
-<li>Help and man pages <code>audiobox-duplicates.7</code>,
-<code>audiobox-merge.7</code> and <code>audiobox-keep.7</code></li>
-<li>Fixed: a feed item with no enclosure is no longer cataloged as an
-episode that can never download; a feed with no audio at all is reported
-once (exit 69)</li>
+<li>Removing a podcast now deletes its episodes, their files and the
+empty folder, except episodes marked keep (issue #6). The player asks
+first and says how many; <code>audiobox podcast remove LABEL</code> only
+says what it would delete until you add <code>--yes</code>. For scripts:
+removing a show that has episodes now needs <code>--yes</code>, and it
+no longer keeps them</li>
+<li>A show left over from an earlier unsubscribe can be removed: open it
+and press Delete show, or use <code>podcast remove</code></li>
+<li>Sweep Podcasts and <code>podcast sweep</code> also remove empty
+folders under <code>Podcasts/</code> (issue #7). Listened episodes are
+still removed only after the retention period (14 days by default)</li>
+<li>New routes: <code>GET /api/podcasts/shows/{label}/removal</code> and
+<code>DELETE /api/podcasts/shows/{label}</code></li>
+<li><code>audiobox server share</code> no longer needs an address (issue
+#11): it uses the saved one while this machine has it, else the address
+of the current network connection, and prints the NAME.local address
+too</li>
+<li>The Subscribe form is at the top of the Podcasts tab (issue
+#10)</li>
+<li>Every verb has a web page and man page linked from the user manual
+(issue #9). Help text is now Markdown in man page structure, so
+<code>audiobox help TOPIC</code> shows Markdown. The website also
+publishes the Markdown pages and a table of contents for Markdown
+browsers</li>
+<li>Go 1.27.5 or later is required to build</li>
 </ul>
 <h2 id="authors">Authors</h2>
 <ul>
@@ -85,12 +68,12 @@ Tracker</a></li>
 </ul>
 <h2 id="programming-languages">Programming languages</h2>
 <ul>
-<li>Go &gt;= 1.27.4</li>
+<li>Go &gt;= 1.27.5</li>
 <li>TypeScript</li>
 </ul>
 <h2 id="software-requirements">Software Requirements</h2>
 <ul>
-<li>Go &gt;= 1.27.4</li>
+<li>Go &gt;= 1.27.5</li>
 <li>github.com/rsdoiel/opml &gt;= 0.0.12</li>
 </ul>
 <h2 id="software-suggestions">Software Suggestions</h2>

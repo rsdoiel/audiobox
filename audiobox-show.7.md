@@ -2,8 +2,8 @@
 title: "audiobox-show"
 section: 7
 header: user manual
-footer: "version 0.0.7 864f241"
-date: 2026-12-14
+footer: "version 0.0.8 f662a55"
+date: 2026-12-26
 author: R. S. Doiel
 ---
 

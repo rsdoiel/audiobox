@@ -12,31 +12,30 @@ authors:
 
 
 repository_code: https://github.com/rsdoiel/audiobox
-version: 0.0.7
+version: 0.0.8
 license_url: https://www.gnu.org/licenses/agpl-3.0.txt
 
 programming_language:
-  - Go >= 1.27.4
+  - Go >= 1.27.5
   - TypeScript
 
 
-date_released: 2026-12-14
+date_released: 2026-12-26
 ---
 
 About this software
 ===================
 
-## audiobox 0.0.7
+## audiobox 0.0.8
 
-- Finding duplicate albums (issue #3): `audiobox duplicates` and `GET /api/duplicates` list pairs of albums that may be one album twice, strongest first, with the reasons, and the tracks an album holds more than once. A pair is `duplicate` or `release` (a UK and an American release, a Deluxe or Live edition: never joined). Names are compared without case, punctuation, diacritics or release words, and a `(1)` copy suffix is ignored. It only reads
-- Consolidating them, safely: `audiobox merge KEEP DROP` prints a plan and changes nothing; `--yes` does it. Files KEEP lacks move into KEEP and keep their records (playlists still work); files KEEP already has go to a holding folder beside the library (`~/Audio-merged`) and their playlist entries follow. Nothing is deleted or overwritten. The plan says when the two folder names differ and which recordings each side lacks
-- `audiobox keep KEEP_FILE DROP_FILE` does the same for a track held twice inside one album
-- The Duplicates view: a Duplicates button in the Library panel opens a page of its own. A pair opens side by side with each file's size and checksum, a play button on every file, and a bottom bar with the title, play, next, a seek slider and the length each file measures when played. Radio buttons start unselected, choosing shows the plan, one click does it, and the list refreshes without a reload; music keeps playing. The Duplicates tab is gone
-- New routes: `GET /api/duplicates/compare`, `POST /api/merge/plan`, `POST /api/merge`, `POST /api/merge/track/plan`, `POST /api/merge/track`; a write must come from the server's own page. Markdown pages `/duplicates` and `/duplicates/compare` only read; the home page and toc.opml list Duplicates under a Library heading
-- The duplicates tools leave podcast files alone: the finder skips `Podcasts/`, and `merge` and `keep` refuse a file under `Podcasts/` or one a podcast episode names
-- The Library panel's buttons are grouped as columns (Collection, Podcasts, Playlists, Sharing, Curate)
-- Help and man pages `audiobox-duplicates.7`, `audiobox-merge.7` and `audiobox-keep.7`
-- Fixed: a feed item with no enclosure is no longer cataloged as an episode that can never download; a feed with no audio at all is reported once (exit 69)
+- Removing a podcast now deletes its episodes, their files and the empty folder, except episodes marked keep (issue #6). The player asks first and says how many; `audiobox podcast remove LABEL` only says what it would delete until you add `--yes`. For scripts: removing a show that has episodes now needs `--yes`, and it no longer keeps them
+- A show left over from an earlier unsubscribe can be removed: open it and press Delete show, or use `podcast remove`
+- Sweep Podcasts and `podcast sweep` also remove empty folders under `Podcasts/` (issue #7). Listened episodes are still removed only after the retention period (14 days by default)
+- New routes: `GET /api/podcasts/shows/{label}/removal` and `DELETE /api/podcasts/shows/{label}`
+- `audiobox server share` no longer needs an address (issue #11): it uses the saved one while this machine has it, else the address of the current network connection, and prints the NAME.local address too
+- The Subscribe form is at the top of the Podcasts tab (issue #10)
+- Every verb has a web page and man page linked from the user manual (issue #9). Help text is now Markdown in man page structure, so `audiobox help TOPIC` shows Markdown. The website also publishes the Markdown pages and a table of contents for Markdown browsers
+- Go 1.27.5 or later is required to build
 
 ## Authors
 
@@ -57,7 +56,7 @@ This software is for Lourdes.
 
 ## Programming languages
 
-- Go >= 1.27.4
+- Go >= 1.27.5
 - TypeScript
 
 
@@ -65,7 +64,7 @@ This software is for Lourdes.
 
 ## Software Requirements
 
-- Go >= 1.27.4
+- Go >= 1.27.5
 - github.com/rsdoiel/opml >= 0.0.12
 
 
