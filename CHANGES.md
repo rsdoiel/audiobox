@@ -2,6 +2,30 @@
 
 Reconstructed for v0.0.1 to v0.0.5 from each tag's `codemeta.json` release notes; maintained going forward.
 
+## v0.0.8 — 2026-12-26
+
+### Added
+
+- **A show left over from an earlier unsubscribe can be removed** (issue #6): open it and press Delete show, or use
+  `audiobox podcast remove LABEL`.
+- **Routes:** `GET /api/podcasts/shows/{label}/removal` says what removing a show would delete;
+  `DELETE /api/podcasts/shows/{label}` does it.
+- **A web page and man page for every verb**, linked from the user manual (issue #9). The website also publishes the
+  Markdown pages and a table of contents for Markdown browsers.
+
+### Changed
+
+- **Removing a podcast deletes its episodes** (issue #6), with their files and the empty folder, except those marked keep.
+  The player asks first and says how many; `audiobox podcast remove LABEL` only says what it would delete until you add
+  `--yes`. **For scripts:** removing a show that has episodes now needs `--yes`, and it no longer keeps them.
+- **Sweep Podcasts also removes empty folders** under `Podcasts/` (issue #7). Listened episodes are still removed only after
+  the retention period (14 days by default).
+- **`audiobox server share` no longer needs an address** (issue #11): it uses the saved one while this machine has it, else
+  the address of the current network connection, and prints the `NAME.local` address too.
+- **The Subscribe form is at the top** of the Podcasts tab (issue #10).
+- **Help text is Markdown** in man page structure, so `audiobox help TOPIC` shows Markdown.
+- Go 1.27.5 or later is required to build.
+
 ## v0.0.7 — 2026-12-14
 
 ### Added
