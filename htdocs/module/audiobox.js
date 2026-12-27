@@ -4,8 +4,10 @@ var AudioInfoAPI = class {
   constructor(baseUrl = "") {
     this.baseUrl = baseUrl.replace(/\/$/, "");
   }
-  async getJSON(path) {
-    const resp = await fetch(this.baseUrl + path);
+  async getJSON(path, signal) {
+    const resp = await fetch(this.baseUrl + path, signal ? {
+      signal
+    } : void 0);
     if (!resp.ok) {
       const body = await resp.json().catch(() => ({
         error: resp.statusText
@@ -52,7 +54,7 @@ var AudioInfoAPI = class {
    *   if (s.track_count === 0) { ... }
    */
   async status() {
-    return this.getJSON("/api/status");
+    return this.getJSON("/api/status", AbortSignal.timeout(8e3));
   }
   /** init initialises or upgrades the standard ~/Audio collection on the server.
    *
@@ -2471,6 +2473,7 @@ var STYLES = `
 }
 .lib-status.error { color: var(--error-text); }
 .lib-status.ok    { color: var(--ok-bright); }
+.offline-note { padding: 6px 10px; margin-bottom: 8px; border: 1px solid var(--border); border-radius: 4px; font-size: 13px; color: var(--text-soft); }
 .share-url-text { display: block; white-space: nowrap; font-family: monospace; font-size: 11px; color: var(--ok-bright); }
 .share-addr-select {
   font-size: 11px; padding: 2px 4px; border: 1px solid var(--border);
@@ -2786,6 +2789,7 @@ var AudioInfoPlayer = class extends _Base {
     try {
       const s = await this.api.status();
       this.writable = s.writable !== false;
+      this.shadow.querySelector(".offline-note")?.remove();
       this.qs(".header-version").textContent = s.version ? `v${s.version}` : "";
       if (!this.writable) {
         removeOwnerControls(this.shadow);
@@ -2794,14 +2798,29 @@ var AudioInfoPlayer = class extends _Base {
       if (!s.initialized) {
         this._showInitScreen();
       } else {
-        this._initPlayer();
+        if (this.queue.length === 0) this._initPlayer();
         await this._loadFolderEnabledFromServer();
         if (this.writable) this._initShareStatus();
         this._loadTab("albums");
       }
-    } catch (_e) {
-      this._showOfflineScreen();
+    } catch (e) {
+      if (isUnreachable(e) && !isOwnerHost(location.hostname)) {
+        await this._goOffline();
+      } else {
+        this._showOfflineScreen();
+      }
     }
+  }
+  async _goOffline() {
+    this.writable = false;
+    removeOwnerControls(this.shadow);
+    await this._readSaved();
+    if (this.queue.length === 0) this._initPlayer();
+    if (!this.shadow.querySelector(".offline-note")) {
+      this.qs(".browse-panel").insertAdjacentHTML("beforebegin", renderOfflineNote());
+      this.shadow.querySelector(".offline-retry-btn")?.addEventListener("click", () => this._checkStatus());
+    }
+    this._loadTab(this.currentBrowseTab);
   }
   _showOfflineScreen() {
     this._overlayHTML(`
@@ -2900,7 +2919,8 @@ var AudioInfoPlayer = class extends _Base {
         this._renderStringList(items, tab);
       }
     } catch (e) {
-      this._setListContent(`<div class="list-empty">${this._escHtml(String(e))}</div>`);
+      const why = isUnreachable(e) && !this.writable ? "Not available offline." : String(e);
+      this._setListContent(`<div class="list-empty">${this._escHtml(why)}</div>`);
     }
   }
   /** _runSearch dispatches a search-box query to the right handler for the
@@ -4605,6 +4625,15 @@ function renderShareStatus(s) {
 function escapeText(s) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
+function isOwnerHost(hostname) {
+  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
+}
+function isUnreachable(e) {
+  return e instanceof TypeError || e instanceof DOMException && (e.name === "TimeoutError" || e.name === "AbortError");
+}
+function renderOfflineNote() {
+  return `<div class="offline-note">Offline: the server can't be reached. <button class="offline-retry-btn lib-btn">Retry</button></div>`;
+}
 if (typeof customElements !== "undefined") {
   customElements.define("audiobox-player", AudioInfoPlayer);
 }
@@ -4623,6 +4652,8 @@ export {
   formatPodcastSize,
   groupPodcastEpisodes,
   isFieldScopedQuery,
+  isOwnerHost,
+  isUnreachable,
   jumpAttrs,
   jumpLetter,
   jumpLetters,
@@ -4637,6 +4668,7 @@ export {
   podcastRemovalQuestion,
   removeOwnerControls,
   renderJumpBar,
+  renderOfflineNote,
   renderPlaylistList,
   renderPodcastBackBar,
   renderPodcastCatchUp,

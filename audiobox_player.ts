@@ -1414,6 +1414,7 @@ const STYLES = `
 }
 .lib-status.error { color: var(--error-text); }
 .lib-status.ok    { color: var(--ok-bright); }
+.offline-note { padding: 6px 10px; margin-bottom: 8px; border: 1px solid var(--border); border-radius: 4px; font-size: 13px; color: var(--text-soft); }
 .share-url-text { display: block; white-space: nowrap; font-family: monospace; font-size: 11px; color: var(--ok-bright); }
 .share-addr-select {
   font-size: 11px; padding: 2px 4px; border: 1px solid var(--border);
@@ -1869,6 +1870,7 @@ export class AudioInfoPlayer extends _Base {
     try {
       const s: CollectionStatus = await this.api.status();
       this.writable = s.writable !== false;
+      this.shadow.querySelector(".offline-note")?.remove();
       this.qs(".header-version").textContent = s.version ? `v${s.version}` : "";
       if (!this.writable) {
         removeOwnerControls(this.shadow);
@@ -1877,14 +1879,35 @@ export class AudioInfoPlayer extends _Base {
       if (!s.initialized) {
         this._showInitScreen();
       } else {
-        this._initPlayer();
+        // Coming back from offline, what is queued stays on show.
+        if (this.queue.length === 0) this._initPlayer();
         await this._loadFolderEnabledFromServer();
         if (this.writable) this._initShareStatus();
         this._loadTab("albums");
       }
-    } catch (_e) {
-      this._showOfflineScreen();
+    } catch (e) {
+      // A listener on another device may have things saved here to play.
+      if (isUnreachable(e) && !isOwnerHost(location.hostname)) {
+        await this._goOffline();
+      } else {
+        this._showOfflineScreen();
+      }
     }
+  }
+
+  private async _goOffline(): Promise<void> {
+    this.writable = false;
+    removeOwnerControls(this.shadow);
+    await this._readSaved();
+    if (this.queue.length === 0) this._initPlayer();
+    if (!this.shadow.querySelector(".offline-note")) {
+      this.qs(".browse-panel").insertAdjacentHTML("beforebegin", renderOfflineNote());
+      this.shadow.querySelector(".offline-retry-btn")?.addEventListener(
+        "click",
+        () => this._checkStatus(),
+      );
+    }
+    this._loadTab(this.currentBrowseTab);
   }
 
   private _showOfflineScreen(): void {
@@ -2007,9 +2030,8 @@ export class AudioInfoPlayer extends _Base {
         this._renderStringList(items, tab);
       }
     } catch (e) {
-      this._setListContent(
-        `<div class="list-empty">${this._escHtml(String(e))}</div>`,
-      );
+      const why = isUnreachable(e) && !this.writable ? "Not available offline." : String(e);
+      this._setListContent(`<div class="list-empty">${this._escHtml(why)}</div>`);
     }
   }
 
@@ -4385,6 +4407,53 @@ export function renderShareStatus(s: ShareStatus): string {
 
 function escapeText(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+/** isOwnerHost reports whether a page's host name is this computer's own, so
+ * whoever sees it is the owner.
+ *
+ * Parameters:
+ *   hostname (string) — location.hostname
+ *
+ * Returns:
+ *   boolean — true for localhost, 127.0.0.1 and [::1]
+ *
+ * Example:
+ *   isOwnerHost("harvey.local"); // false
+ */
+export function isOwnerHost(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
+}
+
+/** isUnreachable reports whether a request failed because no answer came, as
+ * against the server answering with an error.
+ *
+ * Parameters:
+ *   e (unknown) — what fetch, or the API client, threw
+ *
+ * Returns:
+ *   boolean — true for a network failure or a time out
+ *
+ * Example:
+ *   isUnreachable(new TypeError("NetworkError")); // true
+ */
+export function isUnreachable(e: unknown): boolean {
+  return e instanceof TypeError ||
+    (e instanceof DOMException && (e.name === "TimeoutError" || e.name === "AbortError"));
+}
+
+/** renderOfflineNote is the line shown over the player while the server is out
+ * of reach.
+ *
+ * Returns:
+ *   string — HTML
+ *
+ * Example:
+ *   element.innerHTML = renderOfflineNote();
+ */
+export function renderOfflineNote(): string {
+  return `<div class="offline-note">Offline: the server can't be reached. ` +
+    `<button class="offline-retry-btn lib-btn">Retry</button></div>`;
 }
 
 // Register the element only in browser environments.

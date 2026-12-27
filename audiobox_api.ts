@@ -315,8 +315,8 @@ export class AudioInfoAPI {
     this.baseUrl = baseUrl.replace(/\/$/, "");
   }
 
-  private async getJSON<T>(path: string): Promise<T> {
-    const resp = await fetch(this.baseUrl + path);
+  private async getJSON<T>(path: string, signal?: AbortSignal): Promise<T> {
+    const resp = await fetch(this.baseUrl + path, signal ? { signal } : undefined);
     if (!resp.ok) {
       const body = await resp.json().catch(() => ({
         error: resp.statusText,
@@ -364,7 +364,8 @@ export class AudioInfoAPI {
    *   if (s.track_count === 0) { ... }
    */
   async status(): Promise<CollectionStatus> {
-    return this.getJSON<CollectionStatus>("/api/status");
+    // A phone away from its network can wait a long time for no answer.
+    return this.getJSON<CollectionStatus>("/api/status", AbortSignal.timeout(8000));
   }
 
   /** init initialises or upgrades the standard ~/Audio collection on the server.

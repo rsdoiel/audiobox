@@ -25,6 +25,9 @@ import {
   podcastActionMessage,
   renderPodcastEpisodeRow,
   renderShareStatus,
+  isOwnerHost,
+  isUnreachable,
+  renderOfflineNote,
   shareCopyAddress,
   mergePodcastShows,
   podcastDurationText,
@@ -1308,4 +1311,25 @@ Deno.test("renderShareStatus - with no name, the IP address alone, and Copy give
 Deno.test("renderShareStatus - an address is text, not markup", () => {
   const doc = parseHtml(renderShareStatus({ ...shared, https_name_url: "<img src=x>" }));
   assertEquals(doc.querySelector("img"), null);
+});
+
+// ---------------------------------------------------------------------------
+// The server out of reach (issue 17)
+// ---------------------------------------------------------------------------
+
+Deno.test("isOwnerHost - only a loopback name is the owner's", () => {
+  for (const h of ["localhost", "127.0.0.1", "[::1]"]) assertEquals(isOwnerHost(h), true, h);
+  for (const h of ["harvey.local", "192.168.1.5", "harvey"]) assertEquals(isOwnerHost(h), false, h);
+});
+
+Deno.test("isUnreachable - no answer is unreachable, an error answer is not", () => {
+  assertEquals(isUnreachable(new TypeError("NetworkError when attempting to fetch resource.")), true);
+  assertEquals(isUnreachable(new DOMException("timed out", "TimeoutError")), true);
+  assertEquals(isUnreachable(new Error("host not allowed")), false);
+});
+
+Deno.test("renderOfflineNote - says it is offline and offers Retry", () => {
+  const doc = parseHtml(renderOfflineNote());
+  assert(doc.querySelector(".offline-note")?.textContent?.includes("Offline"));
+  assert(doc.querySelector(".offline-retry-btn"));
 });

@@ -315,16 +315,18 @@ func (c *Collection) newHandler(logger *log.Logger, lm *listenerManager, ss *sha
 	mux.HandleFunc("GET /api/playlists/{id}/opml", c.handleExportPlaylistOPML(logger))
 	mux.HandleFunc("POST /api/playlists/import-opml", c.handleImportPlaylistOPML(logger))
 
-	var player http.Handler
+	var files fs.FS
 	if c.cfg.Htdocs != "" {
-		player = http.FileServer(http.Dir(c.cfg.Htdocs))
+		files = os.DirFS(c.cfg.Htdocs)
 	} else {
 		sub, err := fs.Sub(embeddedHtdocs, "htdocs")
 		if err != nil {
 			return nil, fmt.Errorf("embedded htdocs: %w", err)
 		}
-		player = http.FileServer(http.FS(sub))
+		files = sub
 	}
+	player := http.FileServer(http.FS(files))
+	mux.HandleFunc("GET /sw.js", handleServiceWorker(files))
 	c.registerMarkdownRoutes(mux, logger, player)
 	mux.Handle("/", player)
 
@@ -562,6 +564,21 @@ func remoteAccessMiddleware(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// handleServiceWorker serves the player's sw.js with the server's version
+// written into it, so the browser takes a new release's worker as new.
+func handleServiceWorker(files fs.FS) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		src, err := fs.ReadFile(files, "sw.js")
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		io.WriteString(w, strings.ReplaceAll(string(src), "__AUDIOBOX_VERSION__", Version)) //nolint:errcheck
+	}
 }
 
 // baseURL is the address a request was made to, for the links a page gives.
