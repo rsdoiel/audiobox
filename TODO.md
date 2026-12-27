@@ -67,6 +67,11 @@ To match the workspace standard (knowledge and opml are the models; Go 1.27.3 ac
       I would expect sweep podcast to remove the files I've listened too aready. This doesn't seem
       to happen. I would also expect sweep to remove the stale Podcast directories for Podcasts I am
       no longer subscribed to.
+
+      Still to fix after v0.0.8 (which removes empty podcast folders and, when a show is removed, its episodes):
+
+          1. A swept episode comes back. Sweep deletes the episode's record, so a later sync that reads the feed lists it again as new (it is not downloaded again automatically). Sweeping should remove the file and remember that the episode was listened to. `podcast delete` removes the record the same way.
+          2. Listened episodes are only swept after podcastRetentionDays (14 by default). Decide whether that is what is wanted.
 - [ ] issue #4 Improved streaming support
       When I use audiobox in sharing mode the web server needs to help with the streaming while the client
       pre-fetches songs to limit buffering issues on the remote client.
