@@ -1561,6 +1561,85 @@ var BrowserPlaylists = class {
   }
 };
 
+// audiobox_prefetch.ts
+var browserIO = {
+  fetch: async (url, signal) => {
+    const resp = await fetch(url, {
+      signal
+    });
+    if (!resp.ok) throw new Error(resp.statusText);
+    return resp.blob();
+  },
+  create: (blob) => URL.createObjectURL(blob),
+  revoke: (objectUrl) => URL.revokeObjectURL(objectUrl)
+};
+var NextTrack = class {
+  io;
+  /** The track after the current one, and its copy once downloaded. */
+  url;
+  copy;
+  abort;
+  /** The track now playing from a copy. */
+  playing;
+  constructor(io = browserIO) {
+    this.io = io;
+    this.url = null;
+    this.copy = null;
+    this.abort = null;
+    this.playing = null;
+  }
+  /** want says which track is next.
+   *
+   * Parameters:
+   *   url   (string|null) — its audio address; null when nothing follows
+   *   start (boolean)     — whether a download may begin now
+   *
+   * Example:
+   *   next.want("/api/audio/1234", audio.readyState === 4);
+   */
+  want(url, start) {
+    if (url === this.url) return;
+    this.drop();
+    if (!url || !start) return;
+    this.url = url;
+    const abort = this.abort = new AbortController();
+    this.io.fetch(url, abort.signal).then((blob) => {
+      if (!abort.signal.aborted) this.copy = this.io.create(blob);
+    }).catch((e) => {
+      if (!abort.signal.aborted) console.warn("pre-fetch:", String(e));
+    });
+  }
+  /** take is called when url is about to play.
+   *
+   * Returns:
+   *   string — the address to give the audio element: the downloaded copy,
+   *            or url itself to stream it
+   *
+   * Example:
+   *   audio.src = next.take("/api/audio/1234");
+   */
+  take(url) {
+    if (this.playing?.url === url) return this.playing.copy;
+    if (this.playing) this.io.revoke(this.playing.copy);
+    this.playing = null;
+    if (url !== this.url) return url;
+    if (this.copy) {
+      this.playing = {
+        url,
+        copy: this.copy
+      };
+      this.copy = null;
+    }
+    this.drop();
+    return this.playing?.copy ?? url;
+  }
+  drop() {
+    this.abort?.abort();
+    if (this.copy) this.io.revoke(this.copy);
+    this.url = this.copy = this.abort = null;
+  }
+};
+
 // audiobox_player.ts
 function formatArtists(artists) {
   if (!artists || artists.length === 0) return "";
@@ -2416,6 +2495,8 @@ var AudioInfoPlayer = class extends _Base {
   /** False when the server refuses this listener's changes. */
   writable = true;
   browserPlaylists = new BrowserPlaylists(indexedDBBackend());
+  /** A remote listener's copy of the next track. */
+  nextTrack = new NextTrack();
   queue = [];
   currentIndex = -1;
   /** True once playback has actually started (play() called) for the
@@ -3153,7 +3234,19 @@ var AudioInfoPlayer = class extends _Base {
    * endpoint for everything else. See podcastEpisodeToTrack/QueueTrack.
    */
   _audioSrcFor(info) {
+    const url = this._audioUrlFor(info);
+    return this.writable ? url : this.nextTrack.take(url);
+  }
+  _audioUrlFor(info) {
     return info.SourceType === "podcast" ? this.api.podcastEpisodeAudioUrl(info.ID) : this.api.audioUrl(info.ID);
+  }
+  /** _prefetchNext keeps a remote listener's copy matched to the queue. A
+   * download begins only when the current track has all it needs to play.
+   */
+  _prefetchNext() {
+    if (this.writable) return;
+    const next = this.currentIndex < 0 ? void 0 : this.queue[this.currentIndex + 1];
+    this.nextTrack.want(next ? this._audioUrlFor(next) : null, this.hasPlaybackStarted && this.audioEl.readyState === 4);
   }
   /** _addToQueue appends tracks to the playback queue without starting playback.
    * When the queue was empty the first track is primed in the player but not played.
@@ -3231,6 +3324,7 @@ var AudioInfoPlayer = class extends _Base {
     const shuffleBtn = this.qs(".shuffle-btn");
     const clearBtn = this.qs(".clear-queue-btn");
     const savePlaylistBtn = this.qs(".save-playlist-btn");
+    this._prefetchNext();
     shuffleBtn.disabled = this.queue.length === 0;
     clearBtn.disabled = this.queue.length === 0;
     savePlaylistBtn.disabled = this.queue.length === 0;
@@ -3254,6 +3348,12 @@ var AudioInfoPlayer = class extends _Base {
       this._refreshPlayState(true);
     });
     this.audioEl.addEventListener("pause", () => this._refreshPlayState(false));
+    for (const event of [
+      "playing",
+      "canplaythrough"
+    ]) {
+      this.audioEl.addEventListener(event, () => this._prefetchNext());
+    }
     this.audioEl.addEventListener("ended", () => {
       const finished = this.queue[this.currentIndex];
       if (finished?.SourceType === "podcast" && this.writable) {

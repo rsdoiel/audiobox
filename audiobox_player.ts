@@ -14,6 +14,7 @@ import type {
 import { AudioInfoAPI } from "./audiobox_api.ts";
 import { CurationController, escapeHtml } from "./audiobox_curate.ts";
 import { BrowserPlaylists, indexedDBBackend } from "./audiobox_playlists.ts";
+import { NextTrack } from "./audiobox_prefetch.ts";
 
 // ---------------------------------------------------------------------------
 // Pure utility functions — exported for testing without a DOM environment
@@ -1609,6 +1610,8 @@ export class AudioInfoPlayer extends _Base {
   /** False when the server refuses this listener's changes. */
   private writable = true;
   private browserPlaylists = new BrowserPlaylists(indexedDBBackend());
+  /** A remote listener's copy of the next track. */
+  private nextTrack = new NextTrack();
   private queue: QueueTrack[] = [];
   private currentIndex = -1;
   /** True once playback has actually started (play() called) for the
@@ -2666,9 +2669,28 @@ export class AudioInfoPlayer extends _Base {
    * endpoint for everything else. See podcastEpisodeToTrack/QueueTrack.
    */
   private _audioSrcFor(info: QueueTrack): string {
+    const url = this._audioUrlFor(info);
+    return this.writable ? url : this.nextTrack.take(url);
+  }
+
+  private _audioUrlFor(info: QueueTrack): string {
     return info.SourceType === "podcast"
       ? this.api.podcastEpisodeAudioUrl(info.ID)
       : this.api.audioUrl(info.ID);
+  }
+
+  /** _prefetchNext keeps a remote listener's copy matched to the queue. A
+   * download begins only when the current track has all it needs to play.
+   */
+  private _prefetchNext(): void {
+    if (this.writable) return;
+    const next = this.currentIndex < 0
+      ? undefined
+      : this.queue[this.currentIndex + 1];
+    this.nextTrack.want(
+      next ? this._audioUrlFor(next) : null,
+      this.hasPlaybackStarted && this.audioEl.readyState === 4,
+    );
   }
 
   /** _addToQueue appends tracks to the playback queue without starting playback.
@@ -2748,6 +2770,8 @@ export class AudioInfoPlayer extends _Base {
     const shuffleBtn = this.qs<HTMLButtonElement>(".shuffle-btn");
     const clearBtn = this.qs<HTMLButtonElement>(".clear-queue-btn");
     const savePlaylistBtn = this.qs<HTMLButtonElement>(".save-playlist-btn");
+    // Every change to the queue redraws this panel.
+    this._prefetchNext();
     shuffleBtn.disabled = this.queue.length === 0;
     clearBtn.disabled = this.queue.length === 0;
     savePlaylistBtn.disabled = this.queue.length === 0;
@@ -2787,6 +2811,9 @@ export class AudioInfoPlayer extends _Base {
       this._refreshPlayState(true);
     });
     this.audioEl.addEventListener("pause", () => this._refreshPlayState(false));
+    for (const event of ["playing", "canplaythrough"]) {
+      this.audioEl.addEventListener(event, () => this._prefetchNext());
+    }
     this.audioEl.addEventListener("ended", () => {
       const finished = this.queue[this.currentIndex];
       if (finished?.SourceType === "podcast" && this.writable) {
