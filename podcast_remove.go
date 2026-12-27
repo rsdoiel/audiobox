@@ -198,5 +198,5 @@ func (c *Collection) removeEmptyPodcastDirs() error {
 		}
 		return nil
 	}
-	return prune(filepath.Join(c.cfg.AudioDir, "Podcasts"))
+	return prune(c.podcastDir())
 }

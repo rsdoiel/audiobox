@@ -329,6 +329,7 @@ func (c *Collection) ScanDirectories() error {
 /** ScanDirectoriesWithProcessor walks the collection's audioDir and calls processor for every
  * recognised audio file.  This variant is primarily useful for testing with a mock processor.
  *
+ * Podcasts/ at the top of audioDir is skipped.
  * The walk follows symbolic links and detects cycles via canonical path tracking.
  * An unreadable subdirectory is logged as a warning and skipped; only database errors
  * returned by processor stop the walk.
@@ -391,6 +392,11 @@ func (c *Collection) walkDir(
 			continue
 		}
 		if info.IsDir() {
+			// Podcast episodes are managed by the podcast actions, not the
+			// library. This covers every instance's podcastFolder.
+			if path == filepath.Join(c.cfg.AudioDir, "Podcasts") {
+				continue
+			}
 			if err := c.walkDir(path, visited, processor, logger); err != nil {
 				return err
 			}
@@ -992,6 +998,24 @@ func (c *Collection) Delete(id string) error {
  *   fmt.Printf("removed %d stale records\n", n)
  */
 func (c *Collection) Sweep() (int, error) {
+	return c.sweep(false)
+}
+
+/** ForceSweep is Sweep without the refusal to remove every record when none
+ * of their files are there.
+ *
+ * Returns:
+ *   int   — number of records removed
+ *   error — as Sweep
+ *
+ * Example:
+ *   n, err := col.ForceSweep()
+ */
+func (c *Collection) ForceSweep() (int, error) {
+	return c.sweep(true)
+}
+
+func (c *Collection) sweep(force bool) (int, error) {
 	if !c.isOpen {
 		return 0, fmt.Errorf("collection is not open")
 	}
@@ -1001,12 +1025,14 @@ func (c *Collection) Sweep() (int, error) {
 	}
 	type record struct{ id, path string }
 	var stale []record
+	total := 0
 	for rows.Next() {
 		var r record
 		if err := rows.Scan(&r.id, &r.path); err != nil {
 			rows.Close()
 			return 0, fmt.Errorf("sweep: scanning row: %w", err)
 		}
+		total++
 		if _, err := os.Stat(filepath.Join(c.cfg.AudioDir, r.path)); os.IsNotExist(err) {
 			stale = append(stale, r)
 		}
@@ -1014,6 +1040,10 @@ func (c *Collection) Sweep() (int, error) {
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return 0, fmt.Errorf("sweep: iterating rows: %w", err)
+	}
+	// Not one file there looks like an unmounted drive, not a tidied library.
+	if !force && total > 0 && len(stale) == total {
+		return 0, &StateError{Err: fmt.Errorf("none of the %d cataloged file(s) are in %s; is the drive mounted? \"sweep --yes\" removes their records", total, c.cfg.AudioDir)}
 	}
 	for _, r := range stale {
 		if err := c.Delete(r.id); err != nil {

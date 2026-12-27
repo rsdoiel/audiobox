@@ -21,8 +21,11 @@
 <h1 id="name">NAME</h1>
 <p>audiobox-sweep — remove stale database records</p>
 <h1 id="synopsis">SYNOPSIS</h1>
-<pre><code>audiobox sweep</code></pre>
+<pre><code>audiobox sweep [--yes]</code></pre>
 <h1 id="description">DESCRIPTION</h1>
+<p>When none of the cataloged files are there, as with an unmounted
+drive or an empty mount point, sweep removes nothing and exits 1. --yes
+removes the records anyway.</p>
 <p>Compares every content_url stored in the database against the
 filesystem. Any record whose file no longer exists inside ~/Audio is
 permanently removed from the database and the full-text search

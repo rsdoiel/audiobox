@@ -9,31 +9,43 @@ author: R. S. Doiel
 
 # NAME
 
-audiobox-init — initialise or upgrade the standard audiobox installation
+audiobox-init — set up or upgrade an audiobox
 
 # SYNOPSIS
 
-    audiobox init
+    audiobox init [AUDIO_DIR]
 
 # DESCRIPTION
 
-Creates and populates ~/Audio with the standard audiobox layout.
-Running init again is safe — it only creates what is missing.
+An audiobox has a home folder holding its audio.yaml and database. The home
+is ~/Audio, or the folder AUDIOBOX_HOME names. The audio files are in the
+folder audioDir names, which is the home itself unless you say otherwise.
 
-Files and directories created:
+"init" makes whatever is missing: the home, audio.yaml, audio.db, and in the
+audio folder Music, Podcasts, Theater, Books and a starter subscriptions.md.
+Running it again is safe.
 
-      ~/Audio/                 root audio directory
-      ~/Audio/audio.yaml       collection configuration
-      ~/Audio/audio.db         SQLite3 metadata database
-      ~/Audio/Music/           sub-directory for music
-      ~/Audio/Podcasts/        sub-directory for podcasts
-      ~/Audio/Theater/         sub-directory for theatre recordings
-      ~/Audio/Books/           sub-directory for audiobooks
+With AUDIO_DIR, the audio folder is set to it, without asking. It must exist.
+On an audiobox already set up, init prints the old and new folders; run
+"audiobox scan" to catalog what is there. The database records paths
+relative to the audio folder, so a library moved to a new drive keeps its
+records and playlists. Pointed at a different library, the old records list
+files that are not there until "audiobox sweep --yes" removes them.
 
-The description in audio.yaml is set to "Audio collections for USER"
-where USER is the current login name.
+Without AUDIO_DIR the setting is kept. A configured folder that is missing,
+such as an unmounted drive, is not created.
+
+Only "init" makes a home named by AUDIOBOX_HOME. "server" sets up ~/Audio
+by itself the first time.
+
+# EXIT STATUS
+
+    2   more than one folder was given
+    66  AUDIO_DIR is not a folder
 
 # EXAMPLES
 
     audiobox init
+    audiobox init /media/alice/drive/Audio
+    AUDIOBOX_HOME=~/audiobox-lan audiobox init ~/Audio
 

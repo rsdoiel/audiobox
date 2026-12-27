@@ -97,7 +97,7 @@ func ParseSubscriptions(data []byte) []Subscription {
  *   fmt.Println(col.SubscriptionsPath()) // "/home/alice/Audio/Podcasts/subscriptions.md"
  */
 func (c *Collection) SubscriptionsPath() string {
-	return filepath.Join(c.cfg.AudioDir, "Podcasts", "subscriptions.md")
+	return filepath.Join(c.podcastDir(), "subscriptions.md")
 }
 
 // defaultPodcastSubscriptions seeds a freshly-initialised collection's
@@ -110,11 +110,11 @@ const defaultPodcastSubscriptions = `# Podcast Subscriptions
 `
 
 // seedPodcastSubscriptions writes defaultPodcastSubscriptions to
-// audioDir/Podcasts/subscriptions.md if that file does not already exist.
+// dir/subscriptions.md if that file does not already exist.
 // It never overwrites an existing file, hand-edited or otherwise — this is
 // only ever a starting point for a brand-new collection.
-func seedPodcastSubscriptions(audioDir string) error {
-	path := filepath.Join(audioDir, "Podcasts", "subscriptions.md")
+func seedPodcastSubscriptions(dir string) error {
+	path := filepath.Join(dir, "subscriptions.md")
 	if _, err := os.Stat(path); err == nil {
 		return nil
 	} else if !errors.Is(err, fs.ErrNotExist) {
@@ -1219,7 +1219,7 @@ func (c *Collection) DownloadPodcastEpisodeWithClient(client *http.Client, id st
 		return PodcastEpisode{}, &FetchError{Err: fmt.Errorf("fetching %s: unexpected content type %q, expected audio/*", ep.EnclosureURL, contentType)}
 	}
 
-	destDir := filepath.Join(c.cfg.AudioDir, "Podcasts", slugifyFilename(ep.ShowLabel))
+	destDir := filepath.Join(c.podcastDir(), slugifyFilename(ep.ShowLabel))
 	if err := os.MkdirAll(destDir, 0755); err != nil {
 		return PodcastEpisode{}, fmt.Errorf("creating %s: %w", destDir, err)
 	}

@@ -153,6 +153,9 @@ func classify(err error) (exitClass, bool) {
 	if errors.As(err, &ce) {
 		return ce.class, true
 	}
+	if errors.Is(err, audiobox.ErrNoAudioFolder) && !errors.As(err, new(*audiobox.ArgError)) {
+		return classNoInput, true
+	}
 	var cfg *audiobox.ConfigError
 	if errors.As(err, &cfg) {
 		return classConfig, true

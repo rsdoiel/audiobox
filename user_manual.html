@@ -26,6 +26,19 @@
 <li><a href="#reference-pages">Reference pages</a>, one for each
 verb</li>
 </ul>
+<h2 id="where-things-are-kept">Where things are kept</h2>
+<p>audiobox keeps its settings and database in its home folder,
+<code>~/Audio</code>, or the folder the <code>AUDIOBOX_HOME</code>
+environment variable names. To keep the audio files somewhere else, such
+as a USB drive:</p>
+<pre><code>audiobox init /media/alice/drive/Audio
+audiobox scan</code></pre>
+<p><code>audiobox config</code> shows the settings and
+<code>audiobox config set KEY VALUE</code> changes one. When the audio
+folder is missing (the drive is not mounted), commands that use the
+library stop and say so.</p>
+<p>To serve your home network from a second audiobox running as a
+service, see <a href="audiobox-server.7.html">audiobox server</a>.</p>
 <h2 id="using-audiobox-from-a-markdown-browser">Using audiobox from a
 Markdown browser</h2>
 <p>The server that opens the player also answers Markdown browsers such
@@ -90,9 +103,10 @@ play in the same queue as music, so an episode's end moves on to the
 next queued track. Mark an episode listened, or keep it to exempt it
 from the sweep.</li>
 <li><strong>Tidy up.</strong> Sweep Podcasts (or
-<code>podcast sweep</code>) deletes listened episodes older than the
-retention period, except those marked keep, and removes empty podcast
-folders.</li>
+<code>podcast sweep</code>) deletes listened episodes, except those
+marked keep, and removes empty podcast folders. An episode that is
+swept, deleted or moved into the library is not listed again by a later
+sync.</li>
 <li><strong>Remove a show.</strong> Open it and press Unsubscribe
 (Delete show, for one with no subscription), or run
 <code>audiobox podcast remove LABEL</code>. Its episodes and their files
@@ -161,8 +175,10 @@ whole. Each verb has its own page, the same text
 <code>audiobox help VERB</code> prints and
 <code>man audiobox-VERB</code> shows once installed.</p>
 <ul>
-<li><a href="audiobox-init.7.html">audiobox init</a>: create the ~/Audio
-collection</li>
+<li><a href="audiobox-init.7.html">audiobox init</a>: set up an audiobox
+and choose its audio folder</li>
+<li><a href="audiobox-config.7.html">audiobox config</a>: show or change
+the settings</li>
 <li><a href="audiobox-scan.7.html">audiobox scan</a>: ingest the audio
 files found under ~/Audio</li>
 <li><a href="audiobox-sweep.7.html">audiobox sweep</a>: remove records

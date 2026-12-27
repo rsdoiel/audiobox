@@ -78,10 +78,15 @@ collection in the default browser.
   Equivalent to running "{app_name} server".
 
 init
-: Initialise (or upgrade) the standard ~/Audio audiobox installation.
+: "init [AUDIO_DIR]" sets up (or upgrades) an audiobox in ~/Audio, or in
+  AUDIOBOX_HOME, and chooses the folder of audio files; see
+  "{app_name} help init".
+
+config [set KEY VALUE]
+: Show or change the settings; see "{app_name} help config".
 
 scan
-: Walk ~/Audio and ingest every audio file found.
+: Walk the audio folder and ingest every audio file found.
 
 list [albums|artists|titles|genres|folders]
 : List distinct albums, artists, titles or genres, or the folders with their
@@ -111,6 +116,7 @@ server
 
 sweep
 : Remove database records whose audio files are no longer present on disk.
+  It refuses, unless given --yes, when none of them are there.
 
 duplicates
 : List albums that may be one album twice, and tracks an album holds twice.
@@ -156,8 +162,8 @@ above that say what went wrong, so a script can tell them apart.
                        ~/Audio
     65  data           the database is not a database, or is corrupt; a file
                        given to playlist import is not OPML
-    66  no_input       the collection's audio.yaml, or a file named on the
-                       command line, is missing; run "{app_name} init"
+    66  no_input       audio.yaml, the audio folder, or a file or folder named
+                       on the command line is missing
     69  unavailable    the server could not listen for connections, or a
                        podcast feed or episode could not be fetched
     70  internal       a bug, or an error nothing classified
@@ -188,33 +194,111 @@ author: R. S. Doiel
 
 # NAME
 
-{app_name}-init — initialise or upgrade the standard audiobox installation
+{app_name}-init — set up or upgrade an audiobox
 
 # SYNOPSIS
 
-    {app_name} init
+    {app_name} init [AUDIO_DIR]
 
 # DESCRIPTION
 
-Creates and populates ~/Audio with the standard audiobox layout.
-Running init again is safe — it only creates what is missing.
+An audiobox has a home folder holding its audio.yaml and database. The home
+is ~/Audio, or the folder AUDIOBOX_HOME names. The audio files are in the
+folder audioDir names, which is the home itself unless you say otherwise.
 
-Files and directories created:
+"init" makes whatever is missing: the home, audio.yaml, audio.db, and in the
+audio folder Music, Podcasts, Theater, Books and a starter subscriptions.md.
+Running it again is safe.
 
-      ~/Audio/                 root audio directory
-      ~/Audio/audio.yaml       collection configuration
-      ~/Audio/audio.db         SQLite3 metadata database
-      ~/Audio/Music/           sub-directory for music
-      ~/Audio/Podcasts/        sub-directory for podcasts
-      ~/Audio/Theater/         sub-directory for theatre recordings
-      ~/Audio/Books/           sub-directory for audiobooks
+With AUDIO_DIR, the audio folder is set to it, without asking. It must exist.
+On an audiobox already set up, init prints the old and new folders; run
+"{app_name} scan" to catalog what is there. The database records paths
+relative to the audio folder, so a library moved to a new drive keeps its
+records and playlists. Pointed at a different library, the old records list
+files that are not there until "{app_name} sweep --yes" removes them.
 
-The description in audio.yaml is set to "Audio collections for USER"
-where USER is the current login name.
+Without AUDIO_DIR the setting is kept. A configured folder that is missing,
+such as an unmounted drive, is not created.
+
+Only "init" makes a home named by AUDIOBOX_HOME. "server" sets up ~/Audio
+by itself the first time.
+
+# EXIT STATUS
+
+    2   more than one folder was given
+    66  AUDIO_DIR is not a folder
 
 # EXAMPLES
 
     {app_name} init
+    {app_name} init /media/alice/drive/Audio
+    AUDIOBOX_HOME=~/audiobox-lan {app_name} init ~/Audio
+`
+
+const helpConfig = `---
+title: "{app_name}-config"
+section: 7
+header: user manual
+footer: "version {version} {release_hash}"
+date: {release_date}
+author: R. S. Doiel
+---
+
+# NAME
+
+{app_name}-config — show or change the settings
+
+# SYNOPSIS
+
+    {app_name} config
+    {app_name} config set KEY VALUE
+
+# DESCRIPTION
+
+"config" prints the home folder (~/Audio, or AUDIOBOX_HOME) and the settings
+in effect. "config set" checks VALUE and writes it to the home's audio.yaml;
+a refused value changes nothing. Comments in audio.yaml are not kept. Neither
+needs the audio folder to be there. Restart a running server afterwards.
+
+audioDir
+: the folder of audio files; it must exist
+
+port
+: the server's port (default 8010)
+
+podcastFolder
+: where subscriptions and downloads are kept, inside the audio folder:
+  Podcasts (the default) or a folder inside it, such as Podcasts/lan
+
+openBrowser
+: true (default) or false; false is for a service
+
+shareAddress
+: the IPv4 address "server share" uses
+
+corsOrigin
+: one origin whose pages may use the API, or "*" (default: none)
+
+description
+: a description of the collection
+
+podcastRetentionDays
+: days a listened episode is kept before sweep may remove it (default 0);
+  negative turns podcast sweep off
+
+podcastAutoDownload
+: episodes of each feed a sync downloads (default 3); negative turns it off
+
+# EXIT STATUS
+
+    2   an unknown KEY or a bad VALUE
+    66  the home has no audio.yaml
+
+# EXAMPLES
+
+    {app_name} config
+    {app_name} config set port 8011
+    {app_name} config set podcastFolder Podcasts/lan
 `
 
 const helpScan = `---
@@ -228,7 +312,7 @@ author: R. S. Doiel
 
 # NAME
 
-{app_name}-scan — scan ~/Audio for audio files
+{app_name}-scan — scan the audio folder for audio files
 
 # SYNOPSIS
 
@@ -236,8 +320,9 @@ author: R. S. Doiel
 
 # DESCRIPTION
 
-Walks ~/Audio and ingests every recognised audio file
-(.mp3 .flac .ogg .m4a .wma .wav).  For each file {app_name}:
+Walks the audio folder and ingests every recognised audio file
+(.mp3 .flac .ogg .m4a .wma .wav), except under Podcasts/, whose episodes are
+managed by "{app_name} podcast".  For each file {app_name}:
 
       1. Computes a SHA-256 checksum (fixity).
       2. Reads embedded ID3/Vorbis/MP4 tags.
@@ -397,9 +482,13 @@ author: R. S. Doiel
 
 # SYNOPSIS
 
-    {app_name} sweep
+    {app_name} sweep [--yes]
 
 # DESCRIPTION
+
+When none of the cataloged files are there, as with an unmounted drive or an
+empty mount point, sweep removes nothing and exits 1. --yes removes the
+records anyway.
 
 Compares every content_url stored in the database against the filesystem.
 Any record whose file no longer exists inside ~/Audio is permanently removed
@@ -438,13 +527,63 @@ Without arguments, starts an HTTP server bound to 127.0.0.1 (default port
 "server" is the default action: running {app_name} with no arguments is
 equivalent to "{app_name} server".
 
-The port, htdocs directory, and CORS policy are set in ~/Audio/audio.yaml:
+The home folder is ~/Audio, or the one AUDIOBOX_HOME names. The port, htdocs
+directory, CORS policy and openBrowser are set in its audio.yaml (see
+"{app_name} help config"):
 
       port (int)           port to listen on (default: 8010)
       htdocs (string)      path to static web content directory
       corsOrigin (string)  Access-Control-Allow-Origin value: one origin
                            (an app on that origin may use the API), or "*"
                            (default: none; no CORS header is sent)
+      openBrowser (bool)   false: do not open a browser, and fail (exit 69)
+                           when audiobox is already on the port
+
+# RUNNING AS A SERVICE (Linux)
+
+A second audiobox can serve the home network while you use your own. Give it
+its own home, port and podcast folder:
+
+    export AUDIOBOX_HOME=~/audiobox-lan
+    {app_name} init ~/Audio
+    {app_name} config set port 8011
+    {app_name} config set podcastFolder Podcasts/lan
+    {app_name} config set openBrowser false
+
+Save this as ~/.config/systemd/user/audiobox.service, with the path where
+{app_name} is installed:
+
+    [Unit]
+    Description=audiobox on the home network
+
+    [Service]
+    Environment=AUDIOBOX_HOME=%h/audiobox-lan
+    ExecStart=%h/bin/{app_name} server share
+    Restart=on-failure
+    RestartSec=10
+
+    [Install]
+    WantedBy=default.target
+
+Then enable it, and let your services run without a login:
+
+    systemctl --user daemon-reload
+    systemctl --user enable --now audiobox
+    loginctl enable-linger
+
+A removable drive is often mounted only when you log in to the desktop. For a
+service that starts at boot, add the drive to /etc/fstab, using the UUID and
+type that "lsblk -f" shows, for example:
+
+    UUID=1234-ABCD /media/alice/drive exfat defaults,nofail,uid=1000,gid=1000 0 0
+
+Until the drive is there the server stops with "audio folder not found" and
+systemd starts it again.
+
+Two audioboxes may share music files, but each has its own database. After
+"merge" or "keep" in one, run "scan" and "sweep" in the other. With one
+podcast folder between them, a sweep in one removes files the other may not
+have played.
 
 # MARKDOWN WEB
 
@@ -473,13 +612,13 @@ corsOrigin names one.
 # SHARING (LAN access)
 
 {app_name} server share IP_ADDRESS
-: Saves IP_ADDRESS to ~/Audio/audio.yaml and starts the server bound to
+: Saves IP_ADDRESS to audio.yaml and starts the server bound to
   0.0.0.0:PORT, making it reachable from other devices on the same network.
   LAN clients get read-only access (browse + stream); write operations
   (scan, sweep, share toggle) are restricted to 127.0.0.1.
 
 {app_name} server share
-: Without an address, shares on the one saved in ~/Audio/audio.yaml while
+: Without an address, shares on the one saved in audio.yaml while
   this machine still has it, and otherwise on the address of its current
   network connection (the default route), which is then saved. The address
   by name (NAME.local) is printed too. With no network it exits 69.
@@ -602,8 +741,8 @@ list
   declares, and a duration marked ~ is a guess from the size.
 
 add
-: subscribes to a feed under LABEL (it is added to Podcasts/
-  subscriptions.md).
+: subscribes to a feed under LABEL (it is added to subscriptions.md in
+  the podcast folder: Podcasts, or podcastFolder in audio.yaml).
 
 remove
 : unsubscribes and deletes the show's episodes and files, except those
@@ -690,6 +829,7 @@ var helpTopics = map[string]string{
 	"podcast":    helpPodcast,
 	"playlist":   helpPlaylist,
 	"init":       helpInit,
+	"config":     helpConfig,
 	"scan":       helpScan,
 	"sweep":      helpSweep,
 	"duplicates": helpDuplicates,
@@ -780,6 +920,8 @@ func dispatch(appName string, args []string, format OutputFormat) error {
 	switch action {
 	case "init":
 		return handleInit(args)
+	case "config":
+		return handleConfig(args, format)
 	case "help":
 		return handleHelp(appName, args)
 	case "server":
@@ -808,7 +950,7 @@ func dispatch(appName string, args []string, format OutputFormat) error {
 		case "scan":
 			return handleScan(col)
 		case "sweep":
-			return handleSweep(col)
+			return handleSweep(col, len(args) > 0)
 		case "duplicates":
 			return handleDuplicates(col, format)
 		case "merge":
@@ -852,6 +994,10 @@ func checkArgs(action string, args []string, format OutputFormat) error {
 		if _, _, _, err := parseKeepArgs(args); err != nil {
 			return err
 		}
+	case "sweep":
+		if len(args) > 1 || (len(args) == 1 && args[0] != "--yes") {
+			return usagef("sweep takes only --yes (got %q)", strings.Join(args, " "))
+		}
 	case "duplicates":
 		if len(args) > 0 {
 			return usagef("duplicates takes no arguments (got %q)", args[0])
@@ -889,7 +1035,8 @@ func loadOrInit() (*audiobox.Collection, error) {
 	// Only a missing config or directory is a reason to initialise. A config
 	// that is wrong, a database that is not one, or a file the OS refuses is
 	// reported as it is, not papered over by a second try.
-	if !errors.Is(err, fs.ErrNotExist) {
+	// A home named by AUDIOBOX_HOME is only made by "init".
+	if !errors.Is(err, fs.ErrNotExist) || os.Getenv(audiobox.HomeEnv) != "" {
 		return nil, err
 	}
 	col, err = audiobox.InitAudiobox()
@@ -922,7 +1069,12 @@ func handleHelp(appName string, args []string) error {
 }
 
 func handleInit(args []string) error {
-	col, err := audiobox.InitAudiobox()
+	if len(args) > 1 {
+		return usagef("init takes one folder (got %d arguments)", len(args))
+	}
+	// What the setting was, to say what changed; a new home has none.
+	before := configuredAudioDir()
+	col, err := audiobox.InitAudiobox(args...)
 	if err != nil {
 		return fmt.Errorf("initialising audiobox: %w", err)
 	}
@@ -931,6 +1083,9 @@ func handleInit(args []string) error {
 	cfg := col.Config()
 	fmt.Printf("Initialised audiobox\n  config:   %s\n  database: %s\n  audioDir: %s\n",
 		col.ConfigPath(), cfg.Database, cfg.AudioDir)
+	if before != "" && len(args) == 1 && before != configuredAudioDir() {
+		fmt.Printf("audioDir: %s -> %s\nRun \"%s scan\" to catalog what is there.\n", before, cfg.AudioDir, programName())
+	}
 	return nil
 }
 
@@ -943,8 +1098,12 @@ func handleScan(col *audiobox.Collection) error {
 	return nil
 }
 
-func handleSweep(col *audiobox.Collection) error {
-	n, err := col.Sweep()
+func handleSweep(col *audiobox.Collection, yes bool) error {
+	sweep := col.Sweep
+	if yes {
+		sweep = col.ForceSweep
+	}
+	n, err := sweep()
 	if err != nil {
 		return fmt.Errorf("sweep failed: %w", err)
 	}
@@ -1120,8 +1279,34 @@ func handleServer(col *audiobox.Collection) error {
 		port = 8010
 	}
 	url := fmt.Sprintf("http://127.0.0.1:%d", port)
-	if openRunningServer(port, url, logger) {
+	if err := checkPortFree(cfg, port); err != nil {
+		return err
+	}
+	if cfg.OpensBrowser() && openRunningServer(port, url, logger) {
 		return nil
+	}
+	openWhenServing(cfg, url, logger)
+	if err := col.Serve(logger); err != nil {
+		return fmt.Errorf("server: %w", err)
+	}
+	return nil
+}
+
+// checkPortFree fails when a server without a browser (a service) finds
+// audiobox already on its port: opening that one and exiting 0 would leave
+// the service quietly not running.
+func checkPortFree(cfg audiobox.CollectionConfig, port int) error {
+	if cfg.OpensBrowser() || !audiobox.ServerRunning(port) {
+		return nil
+	}
+	return classErrorf(classUnavailable, "audiobox is already running on port %d; set another with: %s config set port N", port, programName())
+}
+
+// openWhenServing opens the browser once the server has had time to start,
+// unless the configuration says not to.
+func openWhenServing(cfg audiobox.CollectionConfig, url string, logger *log.Logger) {
+	if !cfg.OpensBrowser() {
+		return
 	}
 	go func() {
 		time.Sleep(500 * time.Millisecond)
@@ -1129,10 +1314,6 @@ func handleServer(col *audiobox.Collection) error {
 			logger.Printf("could not open browser: %v", err)
 		}
 	}()
-	if err := col.Serve(logger); err != nil {
-		return fmt.Errorf("server: %w", err)
-	}
-	return nil
 }
 
 // openRunningServer handles a launch while audiobox is already running (a
@@ -1178,7 +1359,10 @@ func handleServerShare(col *audiobox.Collection, args []string) error {
 		shareAddr = addr
 	}
 
-	if openRunningServer(port, fmt.Sprintf("http://127.0.0.1:%d", port), logger) {
+	if err := checkPortFree(cfg, port); err != nil {
+		return err
+	}
+	if cfg.OpensBrowser() && openRunningServer(port, fmt.Sprintf("http://127.0.0.1:%d", port), logger) {
 		logger.Printf("sharing was not changed; use the Share button in the player")
 		return nil
 	}
@@ -1193,12 +1377,7 @@ func handleServerShare(col *audiobox.Collection, args []string) error {
 		logger.Printf("by name, where the network resolves it: %s", byName)
 	}
 	url := fmt.Sprintf("http://127.0.0.1:%d", port)
-	go func() {
-		time.Sleep(500 * time.Millisecond)
-		if err := openBrowser(url); err != nil {
-			logger.Printf("could not open browser: %v", err)
-		}
-	}()
+	openWhenServing(cfg, url, logger)
 	if err := col.Serve(logger); err != nil {
 		return fmt.Errorf("server: %w", err)
 	}
@@ -1337,7 +1516,8 @@ type helpTopic struct {
 // are built. Every key of helpTopics is listed here (a test checks), and the
 // Makefile's TOPICS names the same (a test checks that too).
 var topicList = []helpTopic{
-	{"init", "create the ~/Audio collection"},
+	{"init", "set up an audiobox and choose its audio folder"},
+	{"config", "show or change the settings"},
 	{"scan", "ingest the audio files found under ~/Audio"},
 	{"sweep", "remove records whose files are gone"},
 	{"duplicates", "find albums that may be one album twice"},

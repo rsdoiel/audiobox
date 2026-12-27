@@ -22,7 +22,7 @@ PROGRAMS = audiobox
 
 # Every published page, in the order of the table of contents, README.md first:
 # it is the home page. TODO.md and index.md (a copy of README.md) are not pages.
-PAGE_ORDER = README.md user_manual.md audiobox.1.md audiobox-init.7.md audiobox-scan.7.md audiobox-sweep.7.md audiobox-duplicates.7.md audiobox-merge.7.md audiobox-keep.7.md audiobox-list.7.md audiobox-search.7.md audiobox-show.7.md audiobox-delete.7.md audiobox-playlist.7.md audiobox-podcast.7.md audiobox-server.7.md INSTALL.md INSTALL_NOTES_macOS.md INSTALL_NOTES_Windows.md CHANGES.md about.md
+PAGE_ORDER = README.md user_manual.md audiobox.1.md audiobox-init.7.md audiobox-config.7.md audiobox-scan.7.md audiobox-sweep.7.md audiobox-duplicates.7.md audiobox-merge.7.md audiobox-keep.7.md audiobox-list.7.md audiobox-search.7.md audiobox-show.7.md audiobox-delete.7.md audiobox-playlist.7.md audiobox-podcast.7.md audiobox-server.7.md INSTALL.md INSTALL_NOTES_macOS.md INSTALL_NOTES_Windows.md CHANGES.md about.md
 
 NO_PUBLISH = TODO.md index.md
 

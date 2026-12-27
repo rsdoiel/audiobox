@@ -60,8 +60,14 @@ type runResult struct {
 // and both streams.
 func runAudiobox(t *testing.T, home string, args ...string) runResult {
 	t.Helper()
+	return runWithEnv(t, []string{"HOME=" + home, "USERPROFILE=" + home, "AUDIOBOX_HOME="}, args...)
+}
+
+// runWithEnv runs the binary with env added to this process's environment.
+func runWithEnv(t *testing.T, env []string, args ...string) runResult {
+	t.Helper()
 	cmd := exec.Command(binPath, args...)
-	cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home)
+	cmd.Env = append(os.Environ(), env...)
 	var so, se bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &so, &se
 	err := cmd.Run()

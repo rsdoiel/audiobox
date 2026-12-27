@@ -46,8 +46,8 @@ is a guess from the size.
 </dd>
 <dt>add</dt>
 <dd>
-subscribes to a feed under LABEL (it is added to Podcasts/
-subscriptions.md).
+subscribes to a feed under LABEL (it is added to subscriptions.md in the
+podcast folder: Podcasts, or podcastFolder in audio.yaml).
 </dd>
 <dt>remove</dt>
 <dd>
@@ -94,7 +94,8 @@ sets an episode listened or unlistened, or exempts it from the sweep
 </dd>
 <dt>delete</dt>
 <dd>
-removes an episode and its downloaded file.
+removes an episode and its downloaded file. A later sync does not list
+it again.
 </dd>
 <dt>migrate</dt>
 <dd>
@@ -104,9 +105,11 @@ track.
 </dd>
 <dt>sweep</dt>
 <dd>
-removes listened episodes older than the retention period (14 days
-unless audio.yaml says otherwise), except those marked keep, and prints
-how many. It also removes empty folders under Podcasts/.
+removes listened episodes, except those marked keep, and prints how
+many. With podcastRetentionDays in audio.yaml it waits that many days
+after an episode was listened to; a negative number turns sweep off. A
+later sync does not list them again. It also removes empty folders under
+Podcasts/.
 </dd>
 </dl>
 <p>A feed request waits up to 60 seconds.</p>

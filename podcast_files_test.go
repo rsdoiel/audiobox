@@ -2,6 +2,7 @@ package audiobox
 
 import (
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,12 +20,14 @@ func writePodcastRepeat(t *testing.T, col *Collection) {
 		t.Fatal(err)
 	}
 	for _, f := range []string{"July 3.wav", "July 3(1).wav"} {
-		if err := os.WriteFile(filepath.Join(dir, f), tinyWAV("Marketplace", "MarketPlace", "July 3", "same"), 0644); err != nil {
+		path := filepath.Join(dir, f)
+		if err := os.WriteFile(path, tinyWAV("Marketplace", "MarketPlace", "July 3", "same"), 0644); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if err := col.ScanDirectories(); err != nil {
-		t.Fatal(err)
+		// Scan skips Podcasts/, but a library may hold records from before.
+		if err := col.ProcessAudioFile(path, log.Default()); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

@@ -53,11 +53,17 @@ Equivalent to running "audiobox server".
 </dd>
 <dt>init</dt>
 <dd>
-Initialise (or upgrade) the standard ~/Audio audiobox installation.
+"init [AUDIO_DIR]" sets up (or upgrades) an audiobox in ~/Audio, or in
+AUDIOBOX_HOME, and chooses the folder of audio files; see "audiobox help
+init".
+</dd>
+<dt>config [set KEY VALUE]</dt>
+<dd>
+Show or change the settings; see "audiobox help config".
 </dd>
 <dt>scan</dt>
 <dd>
-Walk ~/Audio and ingest every audio file found.
+Walk the audio folder and ingest every audio file found.
 </dd>
 <dt>list [albums|artists|titles|genres|folders]</dt>
 <dd>
@@ -96,6 +102,7 @@ pages and playlists; see "audiobox help server" and GET /api/help.
 <dt>sweep</dt>
 <dd>
 Remove database records whose audio files are no longer present on disk.
+It refuses, unless given --yes, when none of them are there.
 </dd>
 <dt>duplicates</dt>
 <dd>
@@ -145,8 +152,8 @@ apart.</p>
                    ~/Audio
 65  data           the database is not a database, or is corrupt; a file
                    given to playlist import is not OPML
-66  no_input       the collection&#39;s audio.yaml, or a file named on the
-                   command line, is missing; run &quot;audiobox init&quot;
+66  no_input       audio.yaml, the audio folder, or a file or folder named
+                   on the command line is missing
 69  unavailable    the server could not listen for connections, or a
                    podcast feed or episode could not be fetched
 70  internal       a bug, or an error nothing classified

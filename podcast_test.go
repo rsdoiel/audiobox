@@ -822,7 +822,7 @@ func TestSeedPodcastSubscriptionsCreatesFile(t *testing.T) {
 		t.Fatalf("mkdir: %v", err)
 	}
 
-	if err := seedPodcastSubscriptions(audioDir); err != nil {
+	if err := seedPodcastSubscriptions(filepath.Join(audioDir, "Podcasts")); err != nil {
 		t.Fatalf("seedPodcastSubscriptions: %v", err)
 	}
 
@@ -847,7 +847,7 @@ func TestSeedPodcastSubscriptionsDoesNotOverwriteExisting(t *testing.T) {
 		t.Fatalf("write existing subscriptions.md: %v", err)
 	}
 
-	if err := seedPodcastSubscriptions(audioDir); err != nil {
+	if err := seedPodcastSubscriptions(filepath.Join(audioDir, "Podcasts")); err != nil {
 		t.Fatalf("seedPodcastSubscriptions: %v", err)
 	}
 

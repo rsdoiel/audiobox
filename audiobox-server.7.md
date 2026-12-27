@@ -24,13 +24,63 @@ Without arguments, starts an HTTP server bound to 127.0.0.1 (default port
 "server" is the default action: running audiobox with no arguments is
 equivalent to "audiobox server".
 
-The port, htdocs directory, and CORS policy are set in ~/Audio/audio.yaml:
+The home folder is ~/Audio, or the one AUDIOBOX_HOME names. The port, htdocs
+directory, CORS policy and openBrowser are set in its audio.yaml (see
+"audiobox help config"):
 
       port (int)           port to listen on (default: 8010)
       htdocs (string)      path to static web content directory
       corsOrigin (string)  Access-Control-Allow-Origin value: one origin
                            (an app on that origin may use the API), or "*"
                            (default: none; no CORS header is sent)
+      openBrowser (bool)   false: do not open a browser, and fail (exit 69)
+                           when audiobox is already on the port
+
+# RUNNING AS A SERVICE (Linux)
+
+A second audiobox can serve the home network while you use your own. Give it
+its own home, port and podcast folder:
+
+    export AUDIOBOX_HOME=~/audiobox-lan
+    audiobox init ~/Audio
+    audiobox config set port 8011
+    audiobox config set podcastFolder Podcasts/lan
+    audiobox config set openBrowser false
+
+Save this as ~/.config/systemd/user/audiobox.service, with the path where
+audiobox is installed:
+
+    [Unit]
+    Description=audiobox on the home network
+
+    [Service]
+    Environment=AUDIOBOX_HOME=%h/audiobox-lan
+    ExecStart=%h/bin/audiobox server share
+    Restart=on-failure
+    RestartSec=10
+
+    [Install]
+    WantedBy=default.target
+
+Then enable it, and let your services run without a login:
+
+    systemctl --user daemon-reload
+    systemctl --user enable --now audiobox
+    loginctl enable-linger
+
+A removable drive is often mounted only when you log in to the desktop. For a
+service that starts at boot, add the drive to /etc/fstab, using the UUID and
+type that "lsblk -f" shows, for example:
+
+    UUID=1234-ABCD /media/alice/drive exfat defaults,nofail,uid=1000,gid=1000 0 0
+
+Until the drive is there the server stops with "audio folder not found" and
+systemd starts it again.
+
+Two audioboxes may share music files, but each has its own database. After
+"merge" or "keep" in one, run "scan" and "sweep" in the other. With one
+podcast folder between them, a sweep in one removes files the other may not
+have played.
 
 # MARKDOWN WEB
 
@@ -59,13 +109,13 @@ corsOrigin names one.
 # SHARING (LAN access)
 
 audiobox server share IP_ADDRESS
-: Saves IP_ADDRESS to ~/Audio/audio.yaml and starts the server bound to
+: Saves IP_ADDRESS to audio.yaml and starts the server bound to
   0.0.0.0:PORT, making it reachable from other devices on the same network.
   LAN clients get read-only access (browse + stream); write operations
   (scan, sweep, share toggle) are restricted to 127.0.0.1.
 
 audiobox server share
-: Without an address, shares on the one saved in ~/Audio/audio.yaml while
+: Without an address, shares on the one saved in audio.yaml while
   this machine still has it, and otherwise on the address of its current
   network connection (the default route), which is then saved. The address
   by name (NAME.local) is printed too. With no network it exits 69.

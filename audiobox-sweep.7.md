@@ -13,9 +13,13 @@ audiobox-sweep — remove stale database records
 
 # SYNOPSIS
 
-    audiobox sweep
+    audiobox sweep [--yes]
 
 # DESCRIPTION
+
+When none of the cataloged files are there, as with an unmounted drive or an
+empty mount point, sweep removes nothing and exits 1. --yes removes the
+records anyway.
 
 Compares every content_url stored in the database against the filesystem.
 Any record whose file no longer exists inside ~/Audio is permanently removed

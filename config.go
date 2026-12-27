@@ -2,7 +2,9 @@ package audiobox
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -66,6 +68,11 @@ type CollectionConfig struct {
 	CORSOrigin   string `yaml:"corsOrigin,omitempty"`
 	ShareAddress    string   `yaml:"shareAddress,omitempty"`
 	ExcludedFolders []string `yaml:"excludedFolders,omitempty"`
+	// PodcastFolder is where subscriptions and downloads are kept, relative
+	// to AudioDir; "" means "Podcasts". See Collection.PodcastFolder().
+	PodcastFolder string `yaml:"podcastFolder,omitempty"`
+	// OpenBrowser false stops "server" opening a web browser. See OpensBrowser().
+	OpenBrowser *bool `yaml:"openBrowser,omitempty"`
 	// PodcastRetentionDays is how many days a listened podcast episode is
 	// kept before a sweep may delete it. 0 (unset) means no wait; a negative
 	// value turns the sweep off. See PodcastRetentionDays().
@@ -325,46 +332,52 @@ func (c *Collection) ConfigPath() string {
 	return c.cfgPath
 }
 
-/** InitAudiobox initialises (or upgrades) the standard ~/Audio audiobox installation.
- * It is idempotent: running it again fixes missing directories, files, or schema.
+/** InitAudiobox initialises (or upgrades) the audiobox in AudioboxHome(). It
+ * is idempotent: running it again fixes missing folders, files, or schema.
  *
  * Steps:
- *   1. Creates ~/Audio if it does not exist.
- *   2. Creates ~/Audio/Music, ~/Audio/Podcasts, ~/Audio/Theater, ~/Audio/Books.
- *   3. Writes ~/Audio/audio.yaml if it does not exist, with AudioDir set to ~/Audio
- *      and Description set to "Audio collections for $USER".
- *   4. Opens (or creates) ~/Audio/audio.db and applies the schema.
+ *   1. Creates the home folder if it does not exist.
+ *   2. Writes audio.yaml if it does not exist, with AudioDir set to audioDir,
+ *      or to the home itself.
+ *   3. In the audio folder, creates Music, Podcasts, Theater, Books, the
+ *      podcast folder and a starter subscriptions.md. A configured audio
+ *      folder that is missing (an unmounted drive) is left alone.
+ *   4. Opens (or creates) the database and applies the schema.
+ *
+ * Parameters:
+ *   audioDir (...string) — at most one: the folder to use for the audio. It
+ *                          must exist. Without it the configured one is kept.
  *
  * Returns:
  *   *Collection — open, ready-to-use collection
- *   error       — non-nil on any filesystem or database failure
+ *   error       — ErrNoAudioFolder (wrapped) for an audioDir that is not a
+ *                 folder; else a filesystem or database failure
  *
  * Example:
- *   col, err := audiobox.InitAudiobox()
+ *   col, err := audiobox.InitAudiobox("/media/alice/drive/Audio")
  *   if err != nil { log.Fatal(err) }
  *   defer col.Close()
  */
-func InitAudiobox() (*Collection, error) {
-	home, err := os.UserHomeDir()
+func InitAudiobox(audioDir ...string) (*Collection, error) {
+	home, err := AudioboxHome()
 	if err != nil {
-		return nil, fmt.Errorf("resolving home directory: %w", err)
-	}
-
-	audioDir := filepath.Join(home, "Audio")
-	for _, sub := range []string{"", "Music", "Podcasts", "Theater", "Books"} {
-		if err := os.MkdirAll(filepath.Join(audioDir, sub), 0755); err != nil {
-			return nil, fmt.Errorf("creating directory %s: %w", filepath.Join(audioDir, sub), err)
-		}
-	}
-	if err := seedPodcastSubscriptions(audioDir); err != nil {
 		return nil, err
 	}
+	given := ""
+	if len(audioDir) > 0 && audioDir[0] != "" {
+		// Checked first, so a mistyped folder creates nothing.
+		if given, err = existingDir(audioDir[0]); err != nil {
+			return nil, err
+		}
+	}
+	if err := os.MkdirAll(home, 0755); err != nil {
+		return nil, fmt.Errorf("creating directory %s: %w", home, err)
+	}
 
-	yamlFile := filepath.Join(audioDir, "audio.yaml")
-	dbFile := filepath.Join(audioDir, "audio.db")
-
-	var cfg CollectionConfig
-	if _, err := os.Stat(yamlFile); os.IsNotExist(err) {
+	yamlFile := filepath.Join(home, "audio.yaml")
+	cfg, err := LoadConfig(yamlFile)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
 		userName := os.Getenv("USER")
 		if userName == "" {
 			if u, uerr := user.Current(); uerr == nil {
@@ -375,25 +388,48 @@ func InitAudiobox() (*Collection, error) {
 			Name:        "audio",
 			Description: "Audio collections for " + userName,
 			Database:    "audio.db",
-			AudioDir:    audioDir,
+			AudioDir:    home,
+		}
+		if given != "" {
+			cfg.AudioDir = given
 		}
 		if err := SaveConfig(yamlFile, cfg); err != nil {
 			return nil, err
 		}
-	} else {
-		cfg, err = LoadConfig(yamlFile)
-		if err != nil {
+	case err != nil:
+		return nil, err
+	case given != "":
+		cfg.AudioDir = given
+		if err := SaveConfig(yamlFile, cfg); err != nil {
 			return nil, err
 		}
-		cfg.AudioDir, err = expandHome(cfg.AudioDir)
-		if err != nil {
-			return nil, err
+	}
+	if cfg.PodcastFolder != "" {
+		if err := checkPodcastFolder(cfg.PodcastFolder); err != nil {
+			return nil, &ConfigError{Path: yamlFile, Err: err}
 		}
-		if !filepath.IsAbs(cfg.AudioDir) {
-			cfg.AudioDir = filepath.Join(filepath.Dir(yamlFile), cfg.AudioDir)
+	}
+	if cfg.AudioDir, err = resolveFrom(home, cfg.AudioDir); err != nil {
+		return nil, err
+	}
+
+	if _, err := existingDir(cfg.AudioDir); err == nil {
+		podcasts := (&Collection{cfg: cfg}).PodcastFolder()
+		for _, sub := range []string{"Music", "Podcasts", "Theater", "Books", podcasts} {
+			dir := filepath.Join(cfg.AudioDir, filepath.FromSlash(sub))
+			if err := os.MkdirAll(dir, 0755); err != nil {
+				return nil, fmt.Errorf("creating directory %s: %w", dir, err)
+			}
+		}
+		if err := seedPodcastSubscriptions(filepath.Join(cfg.AudioDir, filepath.FromSlash(podcasts))); err != nil {
+			return nil, err
 		}
 	}
 
+	dbFile, err := resolveFrom(home, cfg.Database)
+	if err != nil {
+		return nil, err
+	}
 	db, err := openDB(dbFile)
 	if err != nil {
 		return nil, err
@@ -409,13 +445,15 @@ func InitAudiobox() (*Collection, error) {
 	return &Collection{db: db, cfg: cfg, cfgPath: yamlFile, isOpen: true}, nil
 }
 
-/** LoadAudiobox opens the standard ~/Audio audiobox installation.
- * It is the read-only counterpart to InitAudiobox: it loads ~/Audio/audio.yaml
- * and the database it references without creating any files or directories.
+/** LoadAudiobox opens the audiobox in AudioboxHome(). Unlike InitAudiobox it
+ * creates no files or folders, and it refuses when the audio folder is
+ * missing.
  *
  * Returns:
  *   *Collection — open, ready-to-use collection
- *   error       — non-nil if ~/Audio/audio.yaml does not exist or cannot be opened
+ *   error       — fs.ErrNotExist (wrapped) when the home has no audio.yaml;
+ *                 ErrNoAudioFolder (wrapped); a *ConfigError; or a database
+ *                 failure
  *
  * Example:
  *   col, err := audiobox.LoadAudiobox()
@@ -423,11 +461,22 @@ func InitAudiobox() (*Collection, error) {
  *   defer col.Close()
  */
 func LoadAudiobox() (*Collection, error) {
-	home, err := os.UserHomeDir()
+	home, yamlFile, cfg, err := homeConfig()
 	if err != nil {
-		return nil, fmt.Errorf("resolving home directory: %w", err)
+		return nil, err
 	}
-	yamlFile := filepath.Join(home, "Audio", "audio.yaml")
+	if cfg.PodcastFolder != "" {
+		if err := checkPodcastFolder(cfg.PodcastFolder); err != nil {
+			return nil, &ConfigError{Path: yamlFile, Err: err}
+		}
+	}
+	dir, err := resolveFrom(home, cfg.AudioDir)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := existingDir(dir); err != nil {
+		return nil, err
+	}
 	return LoadCollection(yamlFile)
 }
 

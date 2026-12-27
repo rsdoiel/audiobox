@@ -38,8 +38,8 @@ list
   declares, and a duration marked ~ is a guess from the size.
 
 add
-: subscribes to a feed under LABEL (it is added to Podcasts/
-  subscriptions.md).
+: subscribes to a feed under LABEL (it is added to subscriptions.md in
+  the podcast folder: Podcasts, or podcastFolder in audio.yaml).
 
 remove
 : unsubscribes and deletes the show's episodes and files, except those

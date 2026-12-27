@@ -19,12 +19,13 @@
 </nav>
 <section id="main-content">
 <h1 id="name">NAME</h1>
-<p>audiobox-scan — scan ~/Audio for audio files</p>
+<p>audiobox-scan — scan the audio folder for audio files</p>
 <h1 id="synopsis">SYNOPSIS</h1>
 <pre><code>audiobox scan</code></pre>
 <h1 id="description">DESCRIPTION</h1>
-<p>Walks ~/Audio and ingests every recognised audio file (.mp3 .flac
-.ogg .m4a .wma .wav). For each file audiobox:</p>
+<p>Walks the audio folder and ingests every recognised audio file (.mp3
+.flac .ogg .m4a .wma .wav), except under Podcasts/, whose episodes are
+managed by "audiobox podcast". For each file audiobox:</p>
 <pre><code>  1. Computes a SHA-256 checksum (fixity).
   2. Reads embedded ID3/Vorbis/MP4 tags.
   3. Inserts a new record, or updates the existing one if the file path

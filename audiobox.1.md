@@ -39,10 +39,15 @@ collection in the default browser.
   Equivalent to running "audiobox server".
 
 init
-: Initialise (or upgrade) the standard ~/Audio audiobox installation.
+: "init [AUDIO_DIR]" sets up (or upgrades) an audiobox in ~/Audio, or in
+  AUDIOBOX_HOME, and chooses the folder of audio files; see
+  "audiobox help init".
+
+config [set KEY VALUE]
+: Show or change the settings; see "audiobox help config".
 
 scan
-: Walk ~/Audio and ingest every audio file found.
+: Walk the audio folder and ingest every audio file found.
 
 list [albums|artists|titles|genres|folders]
 : List distinct albums, artists, titles or genres, or the folders with their
@@ -72,6 +77,7 @@ server
 
 sweep
 : Remove database records whose audio files are no longer present on disk.
+  It refuses, unless given --yes, when none of them are there.
 
 duplicates
 : List albums that may be one album twice, and tracks an album holds twice.
@@ -117,8 +123,8 @@ above that say what went wrong, so a script can tell them apart.
                        ~/Audio
     65  data           the database is not a database, or is corrupt; a file
                        given to playlist import is not OPML
-    66  no_input       the collection's audio.yaml, or a file named on the
-                       command line, is missing; run "audiobox init"
+    66  no_input       audio.yaml, the audio folder, or a file or folder named
+                       on the command line is missing
     69  unavailable    the server could not listen for connections, or a
                        podcast feed or episode could not be fetched
     70  internal       a bug, or an error nothing classified

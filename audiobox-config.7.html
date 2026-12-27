@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+    <title>audiobox</title>
+    <link rel="stylesheet" href="/css/site.css">
+    <link rel="alternate" type="text/markdown" href="audiobox-config.7.md">
+</head>
+<body>
+<a href="#main-content" class="visually-hidden">skip to main content</a>
+<nav>
+<ul>
+    <li><a href="index.html">Home</a></li>
+    <li><a href="LICENSE">LICENSE</a></li>
+    <li><a href="INSTALL.html">INSTALL</a></li>
+    <li><a href="user_manual.html">User Manual</a></li>
+    <li><a href="about.html">About</a></li>
+    <li><a href="https://github.com/rsdoiel/audiobox">Code Repository</a></li>
+</ul>
+</nav>
+<section id="main-content">
+<h1 id="name">NAME</h1>
+<p>audiobox-config — show or change the settings</p>
+<h1 id="synopsis">SYNOPSIS</h1>
+<pre><code>audiobox config
+audiobox config set KEY VALUE</code></pre>
+<h1 id="description">DESCRIPTION</h1>
+<p>"config" prints the home folder (~/Audio, or AUDIOBOX_HOME) and the
+settings in effect. "config set" checks VALUE and writes it to the
+home's audio.yaml; a refused value changes nothing. Comments in
+audio.yaml are not kept. Neither needs the audio folder to be there.
+Restart a running server afterwards.</p>
+<dl>
+<dt>audioDir</dt>
+<dd>
+the folder of audio files; it must exist
+</dd>
+<dt>port</dt>
+<dd>
+the server's port (default 8010)
+</dd>
+<dt>podcastFolder</dt>
+<dd>
+where subscriptions and downloads are kept, inside the audio folder:
+Podcasts (the default) or a folder inside it, such as Podcasts/lan
+</dd>
+<dt>openBrowser</dt>
+<dd>
+true (default) or false; false is for a service
+</dd>
+<dt>shareAddress</dt>
+<dd>
+the IPv4 address "server share" uses
+</dd>
+<dt>corsOrigin</dt>
+<dd>
+one origin whose pages may use the API, or "*" (default: none)
+</dd>
+<dt>description</dt>
+<dd>
+a description of the collection
+</dd>
+<dt>podcastRetentionDays</dt>
+<dd>
+days a listened episode is kept before sweep may remove it (default 0);
+negative turns podcast sweep off
+</dd>
+<dt>podcastAutoDownload</dt>
+<dd>
+episodes of each feed a sync downloads (default 3); negative turns it
+off
+</dd>
+</dl>
+<h1 id="exit-status">EXIT STATUS</h1>
+<pre><code>2   an unknown KEY or a bad VALUE
+66  the home has no audio.yaml</code></pre>
+<h1 id="examples">EXAMPLES</h1>
+<pre><code>audiobox config
+audiobox config set port 8011
+audiobox config set podcastFolder Podcasts/lan</code></pre>
+</section>
+<footer>
+<p>audiobox. This page is also published as <a href="audiobox-config.7.md">Markdown</a>.</p>
+</footer>
+</body>
+</html>

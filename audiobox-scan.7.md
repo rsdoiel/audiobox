@@ -9,7 +9,7 @@ author: R. S. Doiel
 
 # NAME
 
-audiobox-scan — scan ~/Audio for audio files
+audiobox-scan — scan the audio folder for audio files
 
 # SYNOPSIS
 
@@ -17,8 +17,9 @@ audiobox-scan — scan ~/Audio for audio files
 
 # DESCRIPTION
 
-Walks ~/Audio and ingests every recognised audio file
-(.mp3 .flac .ogg .m4a .wma .wav).  For each file audiobox:
+Walks the audio folder and ingests every recognised audio file
+(.mp3 .flac .ogg .m4a .wma .wav), except under Podcasts/, whose episodes are
+managed by "audiobox podcast".  For each file audiobox:
 
       1. Computes a SHA-256 checksum (fixity).
       2. Reads embedded ID3/Vorbis/MP4 tags.

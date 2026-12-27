@@ -7,6 +7,21 @@
 - [Reference pages](#reference-pages), one for each verb
 
 
+## Where things are kept
+
+audiobox keeps its settings and database in its home folder, `~/Audio`, or the folder the
+`AUDIOBOX_HOME` environment variable names. To keep the audio files somewhere else, such as a
+USB drive:
+
+    audiobox init /media/alice/drive/Audio
+    audiobox scan
+
+`audiobox config` shows the settings and `audiobox config set KEY VALUE` changes one. When the audio
+folder is missing (the drive is not mounted), commands that use the library stop and say so.
+
+To serve your home network from a second audiobox running as a service, see
+[audiobox server](audiobox-server.7.md).
+
 ## Using audiobox from a Markdown browser
 
 The server that opens the player also answers Markdown browsers such as BonBon and cmarkbrowser.
@@ -99,7 +114,8 @@ request from another site like every other write. `audiobox help duplicates`, `h
 [audiobox(1)](audiobox.1.md) covers the program as a whole. Each verb has its own page, the same text
 `audiobox help VERB` prints and `man audiobox-VERB` shows once installed.
 
-- [audiobox init](audiobox-init.7.md): create the ~/Audio collection
+- [audiobox init](audiobox-init.7.md): set up an audiobox and choose its audio folder
+- [audiobox config](audiobox-config.7.md): show or change the settings
 - [audiobox scan](audiobox-scan.7.md): ingest the audio files found under ~/Audio
 - [audiobox sweep](audiobox-sweep.7.md): remove records whose files are gone
 - [audiobox duplicates](audiobox-duplicates.7.md): find albums that may be one album twice
