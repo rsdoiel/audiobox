@@ -2456,6 +2456,7 @@ var STYLES = `
 }
 .library-body { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-start; }
 .library-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 0 1 150px; }
+.library-group:has(.share-url-text) { flex-basis: auto; }
 .library-group-title { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-label); }
 .library-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
 .library-row .lib-status { overflow-wrap: anywhere; }
@@ -2470,7 +2471,7 @@ var STYLES = `
 }
 .lib-status.error { color: var(--error-text); }
 .lib-status.ok    { color: var(--ok-bright); }
-.share-url-text { font-family: monospace; font-size: 11px; color: var(--ok-bright); }
+.share-url-text { display: block; white-space: nowrap; font-family: monospace; font-size: 11px; color: var(--ok-bright); }
 .share-addr-select {
   font-size: 11px; padding: 2px 4px; border: 1px solid var(--border);
   border-radius: 3px; background: var(--surface);

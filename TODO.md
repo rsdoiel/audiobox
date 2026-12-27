@@ -72,6 +72,9 @@ To match the workspace standard (knowledge and opml are the models; Go 1.27.3 ac
       storage playlists, albums and podcasts for listening. That way
       I could run a remote listener on my phone and listen to the music
       or podcast even if I am not logged into my local network.
+
+      Documentation must say that offline listening is experimental, that we
+      expect Firefox, and that Chrome or other browsers may work.
 - [ ] issue #14 podcast list should include the id
       Right now podcast list shows name, episode count and URL.
       Is the URL the id or is there something shorter? Does
