@@ -2,6 +2,39 @@
 
 Reconstructed for v0.0.1 to v0.0.5 from each tag's `codemeta.json` release notes; maintained going forward.
 
+## v0.0.9 — 2026-12-26
+
+### Added
+
+- **Choosing the audio folder** (issue #8): `audiobox init AUDIO_DIR` sets it, `audiobox config` and `config set` show and
+  change settings, and `AUDIOBOX_HOME` runs a second instance. New settings `podcastFolder` and `openBrowser`, and a
+  documented systemd user service.
+- **Server sub-verbs** (issue #5): `server start`, `start share`, `share`, `unshare`, `status` and `stop`. `server share`
+  switches sharing on in a running server. New `version` and `license` verbs.
+- **Pre-fetching for a listener on another device** (issue #4): the next track is downloaded while the current one plays,
+  to limit buffering.
+- **Keeping podcast episodes on another device** (issue #13): a downloaded episode can be saved in the browser, played from
+  there, and swept once listened to.
+- **`GET /api/status` reports `writable`:** whether the request may make changes.
+
+### Changed
+
+- **`audiobox server` and plain `audiobox` are never shared** (issue #5), even with a `shareAddress` saved. Use
+  `audiobox server share` or `server start share`. **A systemd unit that should share must run `server start share`.**
+- **Sweep Podcasts and `podcast sweep` remove listened episodes at once** (issue #7). Set `podcastRetentionDays` to wait
+  that many days; a negative value turns the sweep off.
+- **Scan skips the `Podcasts/` folder** (issue #8).
+- **A listener on another device sees only the controls that work there** (issue #12), and playlists saved there are kept in
+  that browser. Every control is still there at `localhost`; the share or `.local` address counts as another device, even
+  on the server's own computer.
+
+### Fixed
+
+- A swept, deleted or migrated episode stays gone; a later sync no longer lists it as new (issue #7).
+- Sweep refuses to run without `--yes` when none of the cataloged files are there, so an unplugged drive no longer empties
+  the catalog. A missing audio folder stops every library command (issue #8).
+- A port held by another program is an error (exit 69), not a server running with nothing listening.
+
 ## v0.0.8 — 2026-12-26
 
 ### Added

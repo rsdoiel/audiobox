@@ -2,7 +2,7 @@
 title: "audiobox-playlist"
 section: 7
 header: user manual
-footer: "version 0.0.8 f662a55"
+footer: "version 0.0.9 8e4331e"
 date: 2026-12-26
 author: R. S. Doiel
 ---

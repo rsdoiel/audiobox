@@ -12,7 +12,7 @@ authors:
 
 
 repository_code: https://github.com/rsdoiel/audiobox
-version: 0.0.8
+version: 0.0.9
 license_url: https://www.gnu.org/licenses/agpl-3.0.txt
 
 programming_language:
@@ -26,16 +26,20 @@ date_released: 2026-12-26
 About this software
 ===================
 
-## audiobox 0.0.8
+## audiobox 0.0.9
 
-- Removing a podcast now deletes its episodes, their files and the empty folder, except episodes marked keep (issue #6). The player asks first and says how many; `audiobox podcast remove LABEL` only says what it would delete until you add `--yes`. For scripts: removing a show that has episodes now needs `--yes`, and it no longer keeps them
-- A show left over from an earlier unsubscribe can be removed: open it and press Delete show, or use `podcast remove`
-- Sweep Podcasts and `podcast sweep` also remove empty folders under `Podcasts/` (issue #7). Listened episodes are still removed only after the retention period (14 days by default)
-- New routes: `GET /api/podcasts/shows/{label}/removal` and `DELETE /api/podcasts/shows/{label}`
-- `audiobox server share` no longer needs an address (issue #11): it uses the saved one while this machine has it, else the address of the current network connection, and prints the NAME.local address too
-- The Subscribe form is at the top of the Podcasts tab (issue #10)
-- Every verb has a web page and man page linked from the user manual (issue #9). Help text is now Markdown in man page structure, so `audiobox help TOPIC` shows Markdown. The website also publishes the Markdown pages and a table of contents for Markdown browsers
-- Go 1.27.5 or later is required to build
+- Changed: `audiobox server` and plain `audiobox` are never shared, even with a `shareAddress` saved. Use `audiobox server share` or `server start share`; a systemd unit that should share must run `server start share` (issue #5)
+- Changed: Sweep Podcasts and `podcast sweep` remove listened episodes at once. Set `podcastRetentionDays` to wait that many days; a negative value turns the sweep off (issue #7)
+- Changed: an episode that is swept, deleted or moved to the library stays gone; a later sync no longer lists it as new (issue #7)
+- Changed: Sweep refuses to run without `--yes` when none of the cataloged files are there, so an unplugged drive no longer empties the catalog. A missing audio folder stops every library command (issue #8)
+- Changed: Scan skips the `Podcasts/` folder (issue #8)
+- Changed: a port held by another program is an error (exit 69), not a server running with nothing listening
+- Choose your audio folder with `audiobox init AUDIO_DIR`, show and change settings with `config` and `config set`, and run a second instance with `AUDIOBOX_HOME`. New settings `podcastFolder` and `openBrowser`, and a documented systemd user service (issue #8)
+- New `server start`, `start share`, `share`, `unshare`, `status` and `stop`; `server share` switches sharing on in a running server. New `version` and `license` verbs (issue #5)
+- On another device the player shows only the controls that work there, and playlists saved there are kept in that browser. Every control is still there at `localhost`; the share or `.local` address counts as another device, even on the server's own computer (issue #12)
+- On another device the next track is downloaded while the current one plays, to limit buffering (issue #4)
+- On another device a downloaded podcast episode can be saved in the browser, played from there and swept once listened to (issue #13)
+- `GET /api/status` reports `writable`: whether the request may make changes
 
 ## Authors
 
