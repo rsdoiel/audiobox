@@ -1416,6 +1416,7 @@ const STYLES = `
 }
 .lib-status.error { color: var(--error-text); }
 .lib-status.ok    { color: var(--ok-bright); }
+.tab[hidden], .search-bar[hidden], .library-panel[hidden] { display: none; }
 .offline-note { padding: 6px 10px; margin-bottom: 8px; border: 1px solid var(--border); border-radius: 4px; font-size: 13px; color: var(--text-soft); }
 .share-url-text { display: block; white-space: nowrap; font-family: monospace; font-size: 11px; color: var(--ok-bright); }
 .share-addr-select {
@@ -1792,6 +1793,8 @@ export class AudioInfoPlayer extends _Base {
   private saveFailed = new Set<string>();
   private saveError = "";
   private sweptSaved = false;
+  /** True while the server is out of reach, for a listener on another device. */
+  private offline = false;
   /** The address of the saved copy now in the player. */
   private savedUrl = "";
   private queue: QueueTrack[] = [];
@@ -1858,6 +1861,21 @@ export class AudioInfoPlayer extends _Base {
   }
 
   connectedCallback(): void {
+    // A listener's network can go and come while the player is open. The
+    // server is asked, since a network with no internet may still reach it.
+    if (!isOwnerHost(location.hostname)) {
+      globalThis.addEventListener("offline", () => {
+        if (!this.offline) this._checkStatus();
+      });
+      globalThis.addEventListener("online", () => {
+        if (!this.offline) return;
+        this._checkStatus();
+        // The server is not always reachable as soon as the network is.
+        setTimeout(() => {
+          if (this.offline) this._checkStatus();
+        }, 5000);
+      });
+    }
     this._applyTheme(readTheme());
     this._checkStatus();
   }
@@ -1889,6 +1907,8 @@ export class AudioInfoPlayer extends _Base {
       const s: CollectionStatus = await this.api.status();
       this.writable = s.writable !== false;
       this.shadow.querySelector(".offline-note")?.remove();
+      this.offline = false;
+      applyOfflineView(this.shadow, false);
       this.qs(".header-version").textContent = s.version ? `v${s.version}` : "";
       if (!this.writable) {
         removeOwnerControls(this.shadow);
@@ -1901,7 +1921,7 @@ export class AudioInfoPlayer extends _Base {
         if (this.queue.length === 0) this._initPlayer();
         await this._loadFolderEnabledFromServer();
         if (this.writable) this._initShareStatus();
-        this._loadTab("albums");
+        this._loadTab(this.currentBrowseTab);
       }
     } catch (e) {
       // A listener on another device may have things saved here to play.
@@ -1914,8 +1934,13 @@ export class AudioInfoPlayer extends _Base {
   }
 
   private async _goOffline(): Promise<void> {
+    this.offline = true;
     this.writable = false;
     removeOwnerControls(this.shadow);
+    applyOfflineView(this.shadow, true);
+    if (!["albums", "playlists", "podcasts"].includes(this.currentBrowseTab)) {
+      this.currentBrowseTab = "albums";
+    }
     await this._readSaved();
     if (this.queue.length === 0) this._initPlayer();
     if (!this.shadow.querySelector(".offline-note")) {
@@ -2012,6 +2037,10 @@ export class AudioInfoPlayer extends _Base {
     this.shadow.querySelectorAll<HTMLButtonElement>(".tab").forEach((b) => {
       b.classList.toggle("active", b.dataset.tab === tab);
     });
+    if (this.offline) {
+      await this._loadOfflineTab(tab);
+      return;
+    }
     this._setListContent('<div class="list-empty">Loading…</div>');
     try {
       const excl = this._getExcludedFolderPaths();
@@ -2051,14 +2080,39 @@ export class AudioInfoPlayer extends _Base {
         this._renderStringList(items, tab);
       }
     } catch (e) {
-      const why = isUnreachable(e) && !this.writable ? "Not available offline." : String(e);
-      // What is saved here needs no server.
-      const head = tab === "albums"
-        ? this._savedSection("album")
-        : tab === "playlists"
-        ? this._savedSection("playlist")
-        : "";
-      this._setListContent(`${head}<div class="list-empty">${this._escHtml(why)}</div>`);
+      // The server has gone since the player started.
+      if (isUnreachable(e) && !this.writable) {
+        await this._goOffline();
+        return;
+      }
+      this._setListContent(`<div class="list-empty">${this._escHtml(String(e))}</div>`);
+    }
+  }
+
+  /** _loadOfflineTab lists what a tab has saved in this browser. */
+  private async _loadOfflineTab(tab: string): Promise<void> {
+    await this._readSaved();
+    let playable: PlaylistInfo[] = [];
+    if (tab === "playlists") {
+      // A playlist made here plays when all of its tracks are held, saved as a
+      // list or not; one already under "Saved" is not listed twice.
+      const saved = new Set(this.offlineLists.map((l) => l.id));
+      playable = (await this.browserPlaylists.playable((id) => this.offlineAudio.has(id)).catch((e) => {
+        console.warn("list browser playlists:", e);
+        return [];
+      })).filter((p) => !saved.has(`local:${p.id}`));
+    }
+    // The listener may have moved on while the browser was read.
+    if (tab !== this.currentBrowseTab || !this.offline) return;
+    if (tab === "podcasts") {
+      this._setPodcastListContent(renderOfflineList(renderSavedEpisodes([...this.saved.values()])));
+    } else if (tab === "playlists") {
+      this._setListContent(renderOfflineList(
+        this._savedSectionBody("playlist"),
+        playable.length > 0 ? renderPlaylistList([], playable, false, () => "") : "",
+      ));
+    } else {
+      this._setListContent(renderOfflineList(this._savedSectionBody("album")));
     }
   }
 
@@ -2499,6 +2553,10 @@ export class AudioInfoPlayer extends _Base {
         ),
       );
     } catch (e) {
+      if (isUnreachable(e) && !this.writable) {
+        await this._goOffline();
+        return;
+      }
       this._setPodcastListContent(
         renderSavedEpisodes([...this.saved.values()]) +
           `<div class="list-empty">${this._escHtml(String(e))}</div>`,
@@ -2804,7 +2862,8 @@ export class AudioInfoPlayer extends _Base {
         this.saveError = `Could not remove it: ${String(e)}`;
       }
       await this._readSavedLists();
-      this._refreshSaved();
+      if (this.offline) await this._loadOfflineTab(this.currentBrowseTab);
+      else this._refreshSaved();
     }
   }
 
@@ -2846,6 +2905,10 @@ export class AudioInfoPlayer extends _Base {
    * list of shows is what is on screen. */
   private async _savedChanged(): Promise<void> {
     await this._readSaved();
+    if (this.offline) {
+      if (this.currentBrowseTab === "podcasts") await this._loadOfflineTab("podcasts");
+      return;
+    }
     if (
       this.currentBrowseTab === "podcasts" &&
       this.shadow.querySelector("[data-saved-queue], [data-podcast-show]")
@@ -4662,6 +4725,49 @@ export function renderSavedLists(lists: SavedList[], size: number): string {
     })</span></div>` +
     rows +
     `</div>`;
+}
+
+/** applyOfflineView hides what needs the server: the Artists, Genres, Titles
+ * and Folders tabs, the search box and the Library panel. With offline false it
+ * shows them again.
+ *
+ * Parameters:
+ *   root    (ParentNode) — the player's shadow root
+ *   offline (boolean)    — whether the server is out of reach
+ *
+ * Example:
+ *   applyOfflineView(this.shadowRoot!, true);
+ */
+export function applyOfflineView(root: ParentNode, offline: boolean): void {
+  const needsServer = [
+    '.tab[data-tab="artists"]',
+    '.tab[data-tab="genres"]',
+    '.tab[data-tab="titles"]',
+    '.tab[data-tab="folders"]',
+    ".search-bar",
+    ".library-panel",
+  ];
+  for (const sel of needsServer) {
+    const el = root.querySelector(sel);
+    if (offline) el?.setAttribute("hidden", "");
+    else el?.removeAttribute("hidden");
+  }
+}
+
+/** renderOfflineList is a tab with no server: its sections of saved things, or
+ * that there are none.
+ *
+ * Parameters:
+ *   sections (...string) — HTML, "" for an empty one
+ *
+ * Returns:
+ *   string — HTML
+ *
+ * Example:
+ *   this._setListContent(renderOfflineList(savedAlbums));
+ */
+export function renderOfflineList(...sections: string[]): string {
+  return sections.join("") || '<div class="list-empty">Nothing is saved in this browser</div>';
 }
 
 // Register the element only in browser environments.

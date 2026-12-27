@@ -31,3 +31,13 @@ Deno.test("BrowserPlaylists - delete removes only that playlist; a missing one c
   assertEquals((await lists.list()).map((p) => p.id), [stays]);
   await assertRejects(() => lists.load(gone));
 });
+
+Deno.test("BrowserPlaylists - playable lists only those whose every track is held", async () => {
+  const lists = new BrowserPlaylists(memoryBackend());
+  const t = (ID: string) => ({ ID } as AudioInfo);
+  await lists.save("all held", [t("a"), t("b")]);
+  await lists.save("one missing", [t("a"), t("z")]);
+  await lists.save("empty", []);
+  const held = new Set(["a", "b"]);
+  assertEquals((await lists.playable((id) => held.has(id))).map((p) => p.name), ["all held"]);
+});

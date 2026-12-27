@@ -1685,6 +1685,22 @@ var BrowserPlaylists = class {
     });
     return id;
   }
+  /** playable returns the playlists, newest first, whose every track has a
+   * copy of its audio here, so they play with no server.
+   *
+   * Parameters:
+   *   has (function) — whether a track's audio is held
+   *
+   * Returns:
+   *   Promise<PlaylistInfo[]> — the playlists; an empty one is left out
+   *
+   * Example:
+   *   await lists.playable((id) => audio.has(id));
+   */
+  async playable(has) {
+    const held = new Set((await this.backend.all()).filter((p) => p.tracks.length > 0 && p.tracks.every((t) => has(t.ID))).map((p) => p.id));
+    return (await this.list()).filter((p) => held.has(p.id));
+  }
   /** load returns a playlist's tracks; it rejects when there is no such list. */
   async load(id) {
     const p = await this.backend.get(id);
@@ -2588,6 +2604,7 @@ var STYLES = `
 }
 .lib-status.error { color: var(--error-text); }
 .lib-status.ok    { color: var(--ok-bright); }
+.tab[hidden], .search-bar[hidden], .library-panel[hidden] { display: none; }
 .offline-note { padding: 6px 10px; margin-bottom: 8px; border: 1px solid var(--border); border-radius: 4px; font-size: 13px; color: var(--text-soft); }
 .share-url-text { display: block; white-space: nowrap; font-family: monospace; font-size: 11px; color: var(--ok-bright); }
 .share-addr-select {
@@ -2831,6 +2848,8 @@ var AudioInfoPlayer = class extends _Base {
   saveFailed = /* @__PURE__ */ new Set();
   saveError = "";
   sweptSaved = false;
+  /** True while the server is out of reach, for a listener on another device. */
+  offline = false;
   /** The address of the saved copy now in the player. */
   savedUrl = "";
   queue = [];
@@ -2892,6 +2911,18 @@ var AudioInfoPlayer = class extends _Base {
     }
   }
   connectedCallback() {
+    if (!isOwnerHost(location.hostname)) {
+      globalThis.addEventListener("offline", () => {
+        if (!this.offline) this._checkStatus();
+      });
+      globalThis.addEventListener("online", () => {
+        if (!this.offline) return;
+        this._checkStatus();
+        setTimeout(() => {
+          if (this.offline) this._checkStatus();
+        }, 5e3);
+      });
+    }
     this._applyTheme(readTheme());
     this._checkStatus();
   }
@@ -2914,6 +2945,8 @@ var AudioInfoPlayer = class extends _Base {
       const s = await this.api.status();
       this.writable = s.writable !== false;
       this.shadow.querySelector(".offline-note")?.remove();
+      this.offline = false;
+      applyOfflineView(this.shadow, false);
       this.qs(".header-version").textContent = s.version ? `v${s.version}` : "";
       if (!this.writable) {
         removeOwnerControls(this.shadow);
@@ -2925,7 +2958,7 @@ var AudioInfoPlayer = class extends _Base {
         if (this.queue.length === 0) this._initPlayer();
         await this._loadFolderEnabledFromServer();
         if (this.writable) this._initShareStatus();
-        this._loadTab("albums");
+        this._loadTab(this.currentBrowseTab);
       }
     } catch (e) {
       if (isUnreachable(e) && !isOwnerHost(location.hostname)) {
@@ -2936,8 +2969,17 @@ var AudioInfoPlayer = class extends _Base {
     }
   }
   async _goOffline() {
+    this.offline = true;
     this.writable = false;
     removeOwnerControls(this.shadow);
+    applyOfflineView(this.shadow, true);
+    if (![
+      "albums",
+      "playlists",
+      "podcasts"
+    ].includes(this.currentBrowseTab)) {
+      this.currentBrowseTab = "albums";
+    }
     await this._readSaved();
     if (this.queue.length === 0) this._initPlayer();
     if (!this.shadow.querySelector(".offline-note")) {
@@ -3019,6 +3061,10 @@ var AudioInfoPlayer = class extends _Base {
     this.shadow.querySelectorAll(".tab").forEach((b) => {
       b.classList.toggle("active", b.dataset.tab === tab);
     });
+    if (this.offline) {
+      await this._loadOfflineTab(tab);
+      return;
+    }
     this._setListContent('<div class="list-empty">Loading\u2026</div>');
     try {
       const excl = this._getExcludedFolderPaths();
@@ -3043,9 +3089,33 @@ var AudioInfoPlayer = class extends _Base {
         this._renderStringList(items, tab);
       }
     } catch (e) {
-      const why = isUnreachable(e) && !this.writable ? "Not available offline." : String(e);
-      const head = tab === "albums" ? this._savedSection("album") : tab === "playlists" ? this._savedSection("playlist") : "";
-      this._setListContent(`${head}<div class="list-empty">${this._escHtml(why)}</div>`);
+      if (isUnreachable(e) && !this.writable) {
+        await this._goOffline();
+        return;
+      }
+      this._setListContent(`<div class="list-empty">${this._escHtml(String(e))}</div>`);
+    }
+  }
+  /** _loadOfflineTab lists what a tab has saved in this browser. */
+  async _loadOfflineTab(tab) {
+    await this._readSaved();
+    let playable = [];
+    if (tab === "playlists") {
+      const saved = new Set(this.offlineLists.map((l) => l.id));
+      playable = (await this.browserPlaylists.playable((id) => this.offlineAudio.has(id)).catch((e) => {
+        console.warn("list browser playlists:", e);
+        return [];
+      })).filter((p) => !saved.has(`local:${p.id}`));
+    }
+    if (tab !== this.currentBrowseTab || !this.offline) return;
+    if (tab === "podcasts") {
+      this._setPodcastListContent(renderOfflineList(renderSavedEpisodes([
+        ...this.saved.values()
+      ])));
+    } else if (tab === "playlists") {
+      this._setListContent(renderOfflineList(this._savedSectionBody("playlist"), playable.length > 0 ? renderPlaylistList([], playable, false, () => "") : ""));
+    } else {
+      this._setListContent(renderOfflineList(this._savedSectionBody("album")));
     }
   }
   /** _runSearch dispatches a search-box query to the right handler for the
@@ -3331,6 +3401,10 @@ var AudioInfoPlayer = class extends _Base {
         ...this.saved.values()
       ]) + renderPodcastsTab(rows.length, this._renderPodcastRows(rows), this.writable ? this._renderPodcastSubscribeForm() : ""));
     } catch (e) {
+      if (isUnreachable(e) && !this.writable) {
+        await this._goOffline();
+        return;
+      }
       this._setPodcastListContent(renderSavedEpisodes([
         ...this.saved.values()
       ]) + `<div class="list-empty">${this._escHtml(String(e))}</div>`);
@@ -3550,7 +3624,8 @@ var AudioInfoPlayer = class extends _Base {
         this.saveError = `Could not remove it: ${String(e)}`;
       }
       await this._readSavedLists();
-      this._refreshSaved();
+      if (this.offline) await this._loadOfflineTab(this.currentBrowseTab);
+      else this._refreshSaved();
     }
   }
   async _saveEpisode(ep, btn) {
@@ -3585,6 +3660,10 @@ var AudioInfoPlayer = class extends _Base {
    * list of shows is what is on screen. */
   async _savedChanged() {
     await this._readSaved();
+    if (this.offline) {
+      if (this.currentBrowseTab === "podcasts") await this._loadOfflineTab("podcasts");
+      return;
+    }
     if (this.currentBrowseTab === "podcasts" && this.shadow.querySelector("[data-saved-queue], [data-podcast-show]")) {
       await this._loadPodcastsTab();
     }
@@ -4883,6 +4962,24 @@ function renderSavedLists(lists, size) {
   }).join("");
   return `<div class="search-group"><div class="search-group-header"><span class="search-group-label">Saved in this browser (${lists.length} \xB7 ${formatPodcastSize(size)})</span></div>` + rows + `</div>`;
 }
+function applyOfflineView(root, offline) {
+  const needsServer = [
+    '.tab[data-tab="artists"]',
+    '.tab[data-tab="genres"]',
+    '.tab[data-tab="titles"]',
+    '.tab[data-tab="folders"]',
+    ".search-bar",
+    ".library-panel"
+  ];
+  for (const sel of needsServer) {
+    const el = root.querySelector(sel);
+    if (offline) el?.setAttribute("hidden", "");
+    else el?.removeAttribute("hidden");
+  }
+}
+function renderOfflineList(...sections) {
+  return sections.join("") || '<div class="list-empty">Nothing is saved in this browser</div>';
+}
 if (typeof customElements !== "undefined") {
   customElements.define("audiobox-player", AudioInfoPlayer);
 }
@@ -4890,6 +4987,7 @@ export {
   AudioInfoPlayer,
   PLAYER_TEMPLATE,
   addAllBar,
+  applyOfflineView,
   buildBrowseQuery,
   buildFolderTree,
   catchUpLabel,
@@ -4917,6 +5015,7 @@ export {
   podcastRemovalQuestion,
   removeOwnerControls,
   renderJumpBar,
+  renderOfflineList,
   renderOfflineNote,
   renderPlaylistList,
   renderPodcastBackBar,

@@ -28,6 +28,8 @@ import {
   isOwnerHost,
   isUnreachable,
   renderOfflineNote,
+  applyOfflineView,
+  renderOfflineList,
   renderSaveButton,
   renderSavedLists,
   shareCopyAddress,
@@ -1388,4 +1390,37 @@ Deno.test("renderSaveButton - a failed save says so and can be tried again", () 
   const b = parseHtml(renderSaveButton("album:x", "x", "failed")).querySelector("button")!;
   assertEquals(b.textContent, "⚠ Not saved");
   assertEquals(b.hasAttribute("disabled"), false);
+});
+
+// ---------------------------------------------------------------------------
+// Offline: only what is saved (issue 17, phase 5)
+// ---------------------------------------------------------------------------
+
+const NEEDS_SERVER = [
+  '.tab[data-tab="artists"]',
+  '.tab[data-tab="genres"]',
+  '.tab[data-tab="titles"]',
+  '.tab[data-tab="folders"]',
+  ".search-bar",
+  ".library-panel",
+];
+
+Deno.test("applyOfflineView - what needs the server is hidden, and comes back", () => {
+  const doc = parseHtml(PLAYER_TEMPLATE);
+  const hidden = (sel: string) => doc.querySelector(sel)!.hasAttribute("hidden");
+  applyOfflineView(doc as unknown as ParentNode, true);
+  for (const sel of NEEDS_SERVER) assertEquals(hidden(sel), true, sel);
+  for (const t of ["albums", "playlists", "podcasts"]) assertEquals(hidden(`.tab[data-tab="${t}"]`), false, t);
+  for (const sel of [".now-playing", ".queue-panel", ".theme-btn"]) assertEquals(hidden(sel), false, sel);
+  applyOfflineView(doc as unknown as ParentNode, false);
+  for (const sel of NEEDS_SERVER) assertEquals(hidden(sel), false, sel);
+});
+
+Deno.test("STYLES - a hidden tab, search bar or Library panel is not shown", () => {
+  assert(/\.tab\[hidden\][^{]*\.search-bar\[hidden\][^{]*\.library-panel\[hidden\]\s*{\s*display:\s*none/.test(PLAYER_TEMPLATE));
+});
+
+Deno.test("renderOfflineList - what is saved, or that nothing is", () => {
+  assertEquals(renderOfflineList("<p>a</p>", "<p>b</p>"), "<p>a</p><p>b</p>");
+  assert(renderOfflineList("", "").includes("Nothing is saved in this browser"));
 });
