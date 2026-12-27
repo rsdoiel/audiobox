@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -174,5 +175,71 @@ func TestServerPortHeldByAnotherProgram(t *testing.T) {
 		if !errors.As(err, &ee) || ee.ExitCode() != 69 || !strings.Contains(string(out), port) {
 			t.Errorf("audiobox %v: %v, want exit 69 naming port %s\n%s", args, err, port, out)
 		}
+	}
+}
+
+// runBounded is runHome with a time limit, for command lines that would start
+// a server if they were not refused.
+func runBounded(t *testing.T, home, ab string, args ...string) runResult {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, binPath, args...)
+	cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home, "AUDIOBOX_HOME="+ab)
+	var so, se bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &so, &se
+	err := cmd.Run()
+	if ctx.Err() != nil {
+		t.Errorf("audiobox %v did not return:\n%s", args, se.String())
+		return runResult{-1, so.String(), se.String()}
+	}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		return runResult{ee.ExitCode(), so.String(), se.String()}
+	}
+	if err != nil {
+		t.Fatalf("running audiobox %v: %v", args, err)
+	}
+	return runResult{0, so.String(), se.String()}
+}
+
+// A wrong server command line exits 2 before the collection is opened.
+func TestServerUsage(t *testing.T) {
+	home, ab, _ := serverHome(t)
+	before, err := os.ReadFile(filepath.Join(ab, "audio.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"server", "bogus"},
+		{"server", "start", "bogus"},
+		{"server", "start", "share", "not-an-ip"},
+		{"server", "start", "share", "127.0.0.1", "extra"},
+		{"server", "share", "::1"},
+		{"server", "share", "127.0.0.1", "extra"},
+	} {
+		if r := runBounded(t, home, ab, args...); r.code != 2 {
+			t.Errorf("audiobox %v: exit %d, want 2 (stderr %q)", args, r.code, r.stderr)
+		}
+		// Refused before the home is looked at: not "no such home".
+		if r := runBounded(t, home, filepath.Join(ab, "nosuch"), args...); r.code != 2 {
+			t.Errorf("audiobox %v with no home: exit %d, want 2", args, r.code)
+		}
+	}
+	if after, _ := os.ReadFile(filepath.Join(ab, "audio.yaml")); string(after) != string(before) {
+		t.Errorf("a refused command changed audio.yaml:\n%s", after)
+	}
+}
+
+func TestServerStartShare(t *testing.T) {
+	lan := lanAddress(t)
+	home, ab, port := serverHome(t)
+	startServer(t, home, ab, port, "server", "start", "share", lan)
+	if !sharing(t, port) || !reachable(lan, port, true) {
+		t.Errorf("server start share is not shared on %s", lan)
+	}
+	// "start" runs a server here or fails: it never settles for another.
+	for _, args := range [][]string{{"server", "start"}, {"server", "start", "share", lan}} {
+		wantExit(t, runBounded(t, home, ab, args...), 69, port)
 	}
 }

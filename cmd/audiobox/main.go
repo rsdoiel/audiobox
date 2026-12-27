@@ -925,14 +925,18 @@ func dispatch(appName string, args []string, format OutputFormat) error {
 	case "help":
 		return handleHelp(appName, args)
 	case "server":
+		share, addr, err := parseServerArgs(args)
+		if err != nil {
+			return err
+		}
 		// server auto-inits on first run just like the no-arg default.
 		col, err := loadOrInit()
 		if err != nil {
 			return fmt.Errorf("opening collection: %w", err)
 		}
 		defer col.Close()
-		if len(args) > 0 && strings.ToLower(args[0]) == "share" {
-			return handleServerShare(col, args[1:])
+		if share {
+			return handleServerShare(col, addr)
 		}
 		return handleServer(col)
 	case "scan", "sweep", "list", "search", "show", "delete", "playlist", "podcast", "duplicates", "merge", "keep":
@@ -972,6 +976,30 @@ func dispatch(appName string, args []string, format OutputFormat) error {
 		}
 	}
 	return usagef("unknown action %q (run %q for the list)", action, appName+" help")
+}
+
+// parseServerArgs reads what follows "server": nothing, "start",
+// "share [IP]" or "start share [IP]". It reports whether the server is to be
+// shared and the address typed, "" when none was. Anything else is a usage
+// error.
+func parseServerArgs(args []string) (share bool, addr string, err error) {
+	rest := args
+	if len(rest) > 0 && strings.EqualFold(rest[0], "start") {
+		rest = rest[1:]
+	}
+	if len(rest) == 0 {
+		return false, "", nil
+	}
+	if !strings.EqualFold(rest[0], "share") || len(rest) > 2 {
+		return false, "", usagef("unknown server command %q: use start, share [IP_ADDRESS] or start share [IP_ADDRESS]", strings.Join(args, " "))
+	}
+	if len(rest) == 2 {
+		addr = rest[1]
+		if ip := net.ParseIP(addr); ip == nil || ip.To4() == nil {
+			return false, "", usagef("invalid IPv4 address: %q", addr)
+		}
+	}
+	return true, addr, nil
 }
 
 // checkArgs returns a usage error when action's arguments are missing or not
@@ -1340,7 +1368,9 @@ func openRunningServer(port int, url string, logger *log.Logger) bool {
 	return true
 }
 
-func handleServerShare(col *audiobox.Collection, args []string) error {
+// handleServerShare runs a shared server on shareAddr, or on the default
+// address when shareAddr is "".
+func handleServerShare(col *audiobox.Collection, shareAddr string) error {
 	logger := log.New(os.Stderr, "", log.LstdFlags)
 	cfg := col.Config()
 	port := cfg.Port
@@ -1348,16 +1378,7 @@ func handleServerShare(col *audiobox.Collection, args []string) error {
 		port = 8010
 	}
 
-	// The command line is checked before anything is attempted, so a wrong
-	// address is a usage error whether or not a server is already running.
-	var shareAddr string
-	if len(args) > 0 {
-		shareAddr = args[0]
-		ip := net.ParseIP(shareAddr)
-		if ip == nil || ip.To4() == nil {
-			return usagef("invalid IPv4 address: %q", shareAddr)
-		}
-	} else {
+	if shareAddr == "" {
 		addr, err := audiobox.DefaultShareAddress(cfg.ShareAddress)
 		if err != nil {
 			return classErrorf(classUnavailable, "finding a share address: %w", err)
