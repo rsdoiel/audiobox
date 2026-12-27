@@ -1286,10 +1286,19 @@ func handleServer(col *audiobox.Collection) error {
 		return nil
 	}
 	openWhenServing(cfg, url, logger)
-	if err := col.Serve(logger); err != nil {
-		return fmt.Errorf("server: %w", err)
+	return serverError(col.Serve(logger), port)
+}
+
+// serverError classes what a server returned: a port it cannot listen on is
+// something the machine does not offer (unavailable, 69).
+func serverError(err error, port int) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, audiobox.ErrListen):
+		return classErrorf(classUnavailable, "cannot use port %d: %w; set another with: %s config set port N", port, err, programName())
 	}
-	return nil
+	return fmt.Errorf("server: %w", err)
 }
 
 // checkPortFree fails when a server without a browser (a service) finds
@@ -1378,10 +1387,7 @@ func handleServerShare(col *audiobox.Collection, args []string) error {
 	}
 	url := fmt.Sprintf("http://127.0.0.1:%d", port)
 	openWhenServing(cfg, url, logger)
-	if err := col.Serve(logger); err != nil {
-		return fmt.Errorf("server: %w", err)
-	}
-	return nil
+	return serverError(col.ServeShared(logger, shareAddr), port)
 }
 
 func handleDelete(col *audiobox.Collection, args []string) error {

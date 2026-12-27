@@ -43,6 +43,10 @@ type shareState struct {
 	shareAddr string // e.g. "192.168.1.5"
 }
 
+// ErrListen is wrapped by the error Serve and ServeShared return when the
+// server cannot listen on its port, for example because another program has it.
+var ErrListen = errors.New("cannot listen")
+
 // listenRequest asks the listenerManager to swap to a new bind address.
 type listenRequest struct {
 	addr      string       // TCP address, e.g. "127.0.0.1:8010" or "0.0.0.0:8010"
@@ -61,13 +65,20 @@ type listenerManager struct {
 	logger  *log.Logger
 }
 
-// run starts the initial listener and blocks until shutdownCh is closed.
+// run starts the initial listener and blocks until shutdownCh is closed. An
+// address it cannot listen on at the start is returned as ErrListen.
 // On each listenRequest the current server is cleanly shut down and a new
 // one is started on the requested address before state is updated.
 func (lm *listenerManager) run(initialAddr string, shutdownCh <-chan struct{}) error {
-	srv := &http.Server{Addr: initialAddr, Handler: lm.handler}
+	// Listen before serving, so a taken port is an error and not a server
+	// that runs on with nothing listening.
+	listener, err := net.Listen("tcp", initialAddr)
+	if err != nil {
+		return fmt.Errorf("%w on %s: %w", ErrListen, initialAddr, err)
+	}
+	srv := &http.Server{Handler: lm.handler}
 	lm.logger.Printf("audiobox server listening on http://%s", initialAddr)
-	go srv.ListenAndServe() //nolint:errcheck
+	go srv.Serve(listener) //nolint:errcheck
 
 	for {
 		select {
@@ -96,7 +107,8 @@ func (lm *listenerManager) run(initialAddr string, shutdownCh <-chan struct{}) e
 
 /** Serve starts a localhost HTTP server for the collection.
  *
- * The server binds to 127.0.0.1 on cfg.Port (default 8010).
+ * The server binds to 127.0.0.1 on cfg.Port (default 8010), whatever
+ * cfg.ShareAddress says; ServeShared is the one that starts shared.
  * /api/* endpoints expose collection operations as JSON.
  * Static files are served from cfg.Htdocs when that field is set.
  * No CORS header is sent unless cfg.CORSOrigin names an origin (or "*"); "" and "off" send none.
@@ -110,13 +122,36 @@ func (lm *listenerManager) run(initialAddr string, shutdownCh <-chan struct{}) e
  *   logger (*log.Logger) — receives startup and request-error messages
  *
  * Returns:
- *   error — non-nil if the server fails to start or exits unexpectedly
+ *   error — ErrListen (wrapped) if the port cannot be listened on; non-nil
+ *           if the server fails or exits unexpectedly
  *
  * Example:
  *   logger := log.New(os.Stderr, "", log.LstdFlags)
  *   if err := col.Serve(logger); err != nil { log.Fatal(err) }
  */
 func (c *Collection) Serve(logger *log.Logger) error {
+	return c.serve(logger, "")
+}
+
+/** ServeShared is Serve with sharing on from the start: it binds to every
+ * interface, and shareAddr is the address reported to listeners.
+ *
+ * Parameters:
+ *   logger    (*log.Logger) — receives startup and request-error messages
+ *   shareAddr (string)      — this machine's address on the network
+ *
+ * Returns:
+ *   error — as for Serve
+ *
+ * Example:
+ *   if err := col.ServeShared(logger, "192.168.1.5"); err != nil { log.Fatal(err) }
+ */
+func (c *Collection) ServeShared(logger *log.Logger, shareAddr string) error {
+	return c.serve(logger, shareAddr)
+}
+
+// serve runs the server, shared when shareAddr is not empty.
+func (c *Collection) serve(logger *log.Logger, shareAddr string) error {
 	port := c.cfg.Port
 	if port == 0 {
 		port = 8010
@@ -124,11 +159,7 @@ func (c *Collection) Serve(logger *log.Logger) error {
 
 	shutdownCh := make(chan struct{})
 
-	ss := &shareState{}
-	if c.cfg.ShareAddress != "" {
-		ss.sharing = true
-		ss.shareAddr = c.cfg.ShareAddress
-	}
+	ss := &shareState{sharing: shareAddr != "", shareAddr: shareAddr}
 
 	lm := &listenerManager{
 		port:   port,
@@ -144,7 +175,7 @@ func (c *Collection) Serve(logger *log.Logger) error {
 	lm.handler = handler
 
 	initialAddr := fmt.Sprintf("127.0.0.1:%d", port)
-	if c.cfg.ShareAddress != "" {
+	if shareAddr != "" {
 		initialAddr = fmt.Sprintf("0.0.0.0:%d", port)
 	}
 	return lm.run(initialAddr, shutdownCh)
