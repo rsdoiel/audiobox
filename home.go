@@ -170,7 +170,7 @@ func Settings() (string, []Setting, error) {
 	return home, []Setting{
 		{"audioDir", cfg.AudioDir},
 		{"port", strconv.Itoa(port)},
-		{"httpsPort", strconv.Itoa(c.httpsPort())},
+		{"httpsPort", strconv.Itoa(c.HTTPSPort())},
 		{"podcastFolder", c.PodcastFolder()},
 		{"openBrowser", strconv.FormatBool(cfg.OpensBrowser())},
 		{"shareAddress", cfg.ShareAddress},

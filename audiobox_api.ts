@@ -89,6 +89,10 @@ export interface ShareStatus {
   sharing: boolean;
   share_address: string;
   share_url: string;
+  /** The HTTPS address by IP address, "" unless shared. */
+  https_url: string;
+  /** The HTTPS address by computer name, "" with no readable name. */
+  https_name_url: string;
 }
 
 /** PlaylistInfo describes a saved playlist as returned by GET /api/playlists. */

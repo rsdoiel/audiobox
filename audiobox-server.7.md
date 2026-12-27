@@ -164,8 +164,13 @@ or the player's Share button.
 
 IP_ADDRESS is saved as shareAddress in audio.yaml. Without one, the saved
 address is used while this machine still has it, and otherwise the address of
-its current network connection (the default route), which is then saved. The
-address by name (NAME.local) is printed too. With no network it exits 69.
+its current network connection (the default route), which is then saved. With
+no network it exits 69.
+
+The addresses are printed with the one to give out first: HTTPS by name
+(https://NAME.local:8443), then HTTPS by IP address, then plain HTTP. With no
+readable name the IP addresses are printed alone. Copy in the player gives the
+first.
 
 # EXAMPLES
 

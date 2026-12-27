@@ -3655,14 +3655,11 @@ export class AudioInfoPlayer extends _Base {
       shareBtn.disabled = true;
       shareBtn.textContent = "Sharing";
       setStatusKind(shareStatus, "ok");
-      shareStatus.innerHTML =
-        `<span class="share-url-text">${this._escHtml(s.share_url)}</span> ` +
-        `<button class="share-copy-btn lib-btn">Copy</button> ` +
-        `<button class="share-disable-btn lib-btn">Disable</button>`;
+      shareStatus.innerHTML = renderShareStatus(s);
       shareStatus.querySelector(".share-copy-btn")?.addEventListener(
         "click",
         () => {
-          navigator.clipboard?.writeText(s.share_url).catch(() => {});
+          navigator.clipboard?.writeText(shareCopyAddress(s)).catch(() => {});
         },
       );
       shareStatus.querySelector(".share-disable-btn")?.addEventListener(
@@ -4341,16 +4338,53 @@ export class AudioInfoPlayer extends _Base {
   }
 
   private _escHtml(s: string): string {
-    return s
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+    return escapeText(s);
   }
 
   private _escAttr(s: string): string {
     return s.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
+}
+
+/** shareCopyAddress is the address Copy gives for a shared server: HTTPS by
+ * computer name, or by IP address when there is no name.
+ *
+ * Parameters:
+ *   s (ShareStatus) — the server's sharing state
+ *
+ * Returns:
+ *   string — the address
+ *
+ * Example:
+ *   shareCopyAddress(status); // "https://harvey.local:8443"
+ */
+export function shareCopyAddress(s: ShareStatus): string {
+  return s.https_name_url || s.https_url;
+}
+
+/** renderShareStatus is the Sharing panel of a shared server: the HTTPS
+ * addresses, the plain one, Copy and Disable.
+ *
+ * Parameters:
+ *   s (ShareStatus) — the server's sharing state
+ *
+ * Returns:
+ *   string — HTML
+ *
+ * Example:
+ *   element.innerHTML = renderShareStatus(status);
+ */
+export function renderShareStatus(s: ShareStatus): string {
+  const addresses = [s.https_name_url, s.https_url, s.share_url]
+    .filter((a) => a)
+    .map((a) => `<span class="share-url-text">${escapeText(a)}</span>`)
+    .join("");
+  return `${addresses}<button class="share-copy-btn lib-btn">Copy</button> ` +
+    `<button class="share-disable-btn lib-btn">Disable</button>`;
+}
+
+function escapeText(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 // Register the element only in browser environments.

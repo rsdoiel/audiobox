@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -62,10 +63,20 @@ type runningServer struct {
 // startServer runs a server until the test ends and returns when it answers.
 func startServer(t *testing.T, home, ab, port string, args ...string) *runningServer {
 	t.Helper()
+	return startServerTo(t, nil, home, ab, port, args...)
+}
+
+// startServerTo is startServer with the server's output also going to log.
+func startServerTo(t *testing.T, log *os.File, home, ab, port string, args ...string) *runningServer {
+	t.Helper()
 	cmd := exec.Command(binPath, args...)
 	cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home, "AUDIOBOX_HOME="+ab)
 	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
+	var w io.Writer = &out
+	if log != nil {
+		w = io.MultiWriter(&out, log)
+	}
+	cmd.Stdout, cmd.Stderr = w, w
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

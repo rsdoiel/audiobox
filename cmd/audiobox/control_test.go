@@ -134,14 +134,14 @@ func TestServerShareARunningServer(t *testing.T) {
 	home, ab, port := serverHome(t)
 	startServer(t, home, ab, port, "server")
 	url := "http://" + net.JoinHostPort(lan, port)
-	wantExit(t, runBounded(t, home, ab, "server", "share", lan), 0, "sharing on "+url)
+	wantExit(t, runBounded(t, home, ab, "server", "share", lan), 0, "sharing on https://", url)
 	// It returned only once the change was made, so no polling here.
 	if !sharing(t, port) || !reachable(lan, port, true) {
 		t.Errorf("not shared on %s", lan)
 	}
 	// Again with no address: the same one, and listeners are not cut off.
 	c := holdRequest(t, lan, port)
-	wantExit(t, runBounded(t, home, ab, "server", "share"), 0, "already shared on "+url)
+	wantExit(t, runBounded(t, home, ab, "server", "share"), 0, "already shared on https://", url)
 	c.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
 	_, err := c.Read(make([]byte, 1))
 	if ne, ok := err.(net.Error); !ok || !ne.Timeout() {
@@ -150,7 +150,7 @@ func TestServerShareARunningServer(t *testing.T) {
 	// Another address updates the report.
 	other := "http://127.0.0.1:" + port
 	wantExit(t, runBounded(t, home, ab, "server", "share", "127.0.0.1"), 0, other)
-	wantExit(t, runBounded(t, home, ab, "server", "status"), 0, "shared:   "+other)
+	wantExit(t, runBounded(t, home, ab, "server", "status"), 0, "shared:   https://", other)
 
 	r := runBounded(t, home, ab, "-fmt", "json", "server", "share", lan)
 	wantExit(t, r, 0)

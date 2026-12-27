@@ -725,8 +725,13 @@ or the player's Share button.
 
 IP_ADDRESS is saved as shareAddress in audio.yaml. Without one, the saved
 address is used while this machine still has it, and otherwise the address of
-its current network connection (the default route), which is then saved. The
-address by name (NAME.local) is printed too. With no network it exits 69.
+its current network connection (the default route), which is then saved. With
+no network it exits 69.
+
+The addresses are printed with the one to give out first: HTTPS by name
+(https://NAME.local:8443), then HTTPS by IP address, then plain HTTP. With no
+readable name the IP addresses are printed alone. Copy in the player gives the
+first.
 
 # EXAMPLES
 
@@ -1543,10 +1548,13 @@ func handleServerShare(col *audiobox.Collection, shareAddr string) error {
 		}
 	}
 
-	logger.Printf("sharing on http://%s:%d (full access at http://127.0.0.1:%d)", shareAddr, port, port)
-	if byName := audiobox.ShareNameURL(port); byName != "" {
-		logger.Printf("by name, where the network resolves it: %s", byName)
+	links := audiobox.NewShareLinks(shareAddr, port, col.HTTPSPort())
+	label := "sharing on "
+	for _, a := range append(links.HTTPSAddresses(), links.HTTPAddresses()...) {
+		logger.Printf("%s%s", label, a)
+		label = "       and "
 	}
+	logger.Printf("full access at http://127.0.0.1:%d", port)
 	url := fmt.Sprintf("http://127.0.0.1:%d", port)
 	openWhenServing(cfg, url, logger)
 	return serverError(col.ServeShared(logger, shareAddr), port)

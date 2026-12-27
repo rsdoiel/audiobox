@@ -302,7 +302,7 @@ func (c *Collection) newHandler(logger *log.Logger, lm *listenerManager, ss *sha
 	mux.HandleFunc("GET /api/audio/{id}", c.handleAudio(logger))
 	mux.HandleFunc("GET /api/help", handleAPIHelp())
 	mux.HandleFunc("POST /api/shutdown", handleShutdown(shutdownCh, logger))
-	mux.HandleFunc("GET /api/share/status", handleShareStatus(ss, port))
+	mux.HandleFunc("GET /api/share/status", handleShareStatus(ss, port, c.HTTPSPort()))
 	mux.HandleFunc("GET /api/share/addresses", handleShareAddresses())
 	mux.HandleFunc("POST /api/share/on", c.handleShareOn(lm, logger))
 	mux.HandleFunc("POST /api/share/off", c.handleShareOff(lm, logger))
@@ -328,7 +328,7 @@ func (c *Collection) newHandler(logger *log.Logger, lm *listenerManager, ss *sha
 	c.registerMarkdownRoutes(mux, logger, player)
 	mux.Handle("/", player)
 
-	return hostMiddleware(port, c.httpsPort(), ss, machineHostNames(), logger,
+	return hostMiddleware(port, c.HTTPSPort(), ss, machineHostNames(), logger,
 		crossSiteMiddleware(c.cfg.CORSOrigin, logger, remoteAccessMiddleware(corsMiddleware(c.cfg.CORSOrigin, mux)))), nil
 }
 
@@ -778,20 +778,22 @@ func (c *Collection) handleQueryTracks(logger *log.Logger) http.HandlerFunc {
 	}
 }
 
-func handleShareStatus(ss *shareState, port int) http.HandlerFunc {
+func handleShareStatus(ss *shareState, port, sport int) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ss.mu.RLock()
 		sharing := ss.sharing
 		addr := ss.shareAddr
 		ss.mu.RUnlock()
-		shareURL := ""
+		var links ShareLinks
 		if sharing && addr != "" {
-			shareURL = fmt.Sprintf("http://%s:%d", addr, port)
+			links = NewShareLinks(addr, port, sport)
 		}
 		writeJSON(w, map[string]any{
 			"sharing":       sharing,
 			"share_address": addr,
-			"share_url":     shareURL,
+			"share_url":      links.HTTP,
+			"https_url":      links.HTTPS,
+			"https_name_url": links.HTTPSName,
 		})
 	}
 }
@@ -1878,7 +1880,7 @@ Returns 403 if the file is outside the collection's audioDir.
 ## Share
 
 ` + "```" + `
-GET  /api/share/status     — {sharing, share_address, share_url}
+GET  /api/share/status     — {sharing, share_address, share_url, https_url, https_name_url}
 GET  /api/share/addresses  — []string of available LAN IPv4 addresses
 POST /api/share/on         — body: {"address":"192.168.1.5"}; responds immediately with {status, poll_url}
 POST /api/share/off        — responds immediately with {status, poll_url}

@@ -24,6 +24,8 @@ import {
   groupPodcastEpisodes,
   podcastActionMessage,
   renderPodcastEpisodeRow,
+  renderShareStatus,
+  shareCopyAddress,
   mergePodcastShows,
   podcastDurationText,
   podcastCatchUpMax,
@@ -1268,4 +1270,42 @@ Deno.test("renderSavedEpisodes - nothing listened, nothing to sweep; nothing sav
   const doc = parseHtml(renderSavedEpisodes([savedRecord("a", false)]));
   assert(doc.querySelector("[data-saved-sweep]")!.getAttribute("disabled") !== null);
   assertEquals(renderSavedEpisodes([]), "");
+});
+
+// ---------------------------------------------------------------------------
+// The addresses of a shared server (issue 17)
+// ---------------------------------------------------------------------------
+
+const shared = {
+  sharing: true,
+  share_address: "192.168.1.5",
+  share_url: "http://192.168.1.5:8010",
+  https_url: "https://192.168.1.5:8443",
+  https_name_url: "https://harvey.local:8443",
+};
+
+Deno.test("renderShareStatus - the https name address, then the IP address, then the plain one", () => {
+  const doc = parseHtml(renderShareStatus(shared));
+  assertEquals(
+    Array.from(doc.querySelectorAll(".share-url-text")).map((e) => e.textContent),
+    [shared.https_name_url, shared.https_url, shared.share_url],
+  );
+  assert(doc.querySelector(".share-copy-btn"));
+  assert(doc.querySelector(".share-disable-btn"));
+  assertEquals(shareCopyAddress(shared), shared.https_name_url);
+});
+
+Deno.test("renderShareStatus - with no name, the IP address alone, and Copy gives it", () => {
+  const s = { ...shared, https_name_url: "" };
+  const doc = parseHtml(renderShareStatus(s));
+  assertEquals(
+    Array.from(doc.querySelectorAll(".share-url-text")).map((e) => e.textContent),
+    [s.https_url, s.share_url],
+  );
+  assertEquals(shareCopyAddress(s), s.https_url);
+});
+
+Deno.test("renderShareStatus - an address is text, not markup", () => {
+  const doc = parseHtml(renderShareStatus({ ...shared, https_name_url: "<img src=x>" }));
+  assertEquals(doc.querySelector("img"), null);
 });

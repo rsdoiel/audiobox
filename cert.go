@@ -28,8 +28,16 @@ const (
 // audio.yaml sets none.
 const defaultHTTPSPort = 8443
 
-// httpsPort is the configured HTTPS port, or the default.
-func (c *Collection) httpsPort() int {
+/** HTTPSPort is the port a shared server answers HTTPS on: the configured one,
+ * or 8443.
+ *
+ * Returns:
+ *   int — the port
+ *
+ * Example:
+ *   fmt.Println(col.HTTPSPort()) // 8443
+ */
+func (c *Collection) HTTPSPort() int {
 	if c.cfg.HTTPSPort == 0 {
 		return defaultHTTPSPort
 	}
@@ -143,7 +151,7 @@ func (c *Collection) httpsListener(shareAddr string) (net.Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	addr := net.JoinHostPort(shareAddr, strconv.Itoa(c.httpsPort()))
+	addr := net.JoinHostPort(shareAddr, strconv.Itoa(c.HTTPSPort()))
 	l, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("%w on %s (httpsPort): %w", ErrListen, addr, err)

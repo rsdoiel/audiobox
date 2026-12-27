@@ -108,11 +108,11 @@ func TestCertificateKeyIsClosedToOthersAgain(t *testing.T) {
 
 func TestHTTPSPortSetting(t *testing.T) {
 	c := &Collection{}
-	if got := c.httpsPort(); got != 8443 {
+	if got := c.HTTPSPort(); got != 8443 {
 		t.Errorf("default %d", got)
 	}
 	c.cfg.HTTPSPort = 9443
-	if got := c.httpsPort(); got != 9443 {
+	if got := c.HTTPSPort(); got != 9443 {
 		t.Errorf("set %d", got)
 	}
 }

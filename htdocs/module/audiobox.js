@@ -4036,9 +4036,9 @@ var AudioInfoPlayer = class extends _Base {
       shareBtn.disabled = true;
       shareBtn.textContent = "Sharing";
       setStatusKind(shareStatus, "ok");
-      shareStatus.innerHTML = `<span class="share-url-text">${this._escHtml(s.share_url)}</span> <button class="share-copy-btn lib-btn">Copy</button> <button class="share-disable-btn lib-btn">Disable</button>`;
+      shareStatus.innerHTML = renderShareStatus(s);
       shareStatus.querySelector(".share-copy-btn")?.addEventListener("click", () => {
-        navigator.clipboard?.writeText(s.share_url).catch(() => {
+        navigator.clipboard?.writeText(shareCopyAddress(s)).catch(() => {
         });
       });
       shareStatus.querySelector(".share-disable-btn")?.addEventListener("click", async () => {
@@ -4585,12 +4585,26 @@ var AudioInfoPlayer = class extends _Base {
     return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
   }
   _escHtml(s) {
-    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    return escapeText(s);
   }
   _escAttr(s) {
     return s.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
 };
+function shareCopyAddress(s) {
+  return s.https_name_url || s.https_url;
+}
+function renderShareStatus(s) {
+  const addresses = [
+    s.https_name_url,
+    s.https_url,
+    s.share_url
+  ].filter((a) => a).map((a) => `<span class="share-url-text">${escapeText(a)}</span>`).join("");
+  return `${addresses}<button class="share-copy-btn lib-btn">Copy</button> <button class="share-disable-btn lib-btn">Disable</button>`;
+}
+function escapeText(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
 if (typeof customElements !== "undefined") {
   customElements.define("audiobox-player", AudioInfoPlayer);
 }
@@ -4629,9 +4643,11 @@ export {
   renderPodcastEpisodeRow,
   renderPodcastsTab,
   renderSavedEpisodes,
+  renderShareStatus,
   scopedSearchQuery,
   searchResultNames,
   setStatusKind,
+  shareCopyAddress,
   shuffleQueue,
   splitGenres
 };

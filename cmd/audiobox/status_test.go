@@ -78,7 +78,7 @@ func TestServerStatusShared(t *testing.T) {
 			t.Errorf("%s: %+v, want shared at %s", format, s, want)
 		}
 	}
-	wantExit(t, runBounded(t, home, ab, "server", "status"), 0, "shared:   "+want)
+	wantExit(t, runBounded(t, home, ab, "server", "status"), 0, "shared:   https://", want)
 }
 
 // Two homes on two ports each report their own.
