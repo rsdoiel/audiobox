@@ -19,33 +19,48 @@
 </nav>
 <section id="main-content">
 <h1 id="about-this-software">About this software</h1>
-<h2 id="audiobox-0.0.8">audiobox 0.0.8</h2>
+<h2 id="audiobox-0.0.9">audiobox 0.0.9</h2>
 <ul>
-<li>Removing a podcast now deletes its episodes, their files and the
-empty folder, except episodes marked keep (issue #6). The player asks
-first and says how many; <code>audiobox podcast remove LABEL</code> only
-says what it would delete until you add <code>--yes</code>. For scripts:
-removing a show that has episodes now needs <code>--yes</code>, and it
-no longer keeps them</li>
-<li>A show left over from an earlier unsubscribe can be removed: open it
-and press Delete show, or use <code>podcast remove</code></li>
-<li>Sweep Podcasts and <code>podcast sweep</code> also remove empty
-folders under <code>Podcasts/</code> (issue #7). Listened episodes are
-still removed only after the retention period (14 days by default)</li>
-<li>New routes: <code>GET /api/podcasts/shows/{label}/removal</code> and
-<code>DELETE /api/podcasts/shows/{label}</code></li>
-<li><code>audiobox server share</code> no longer needs an address (issue
-#11): it uses the saved one while this machine has it, else the address
-of the current network connection, and prints the NAME.local address
-too</li>
-<li>The Subscribe form is at the top of the Podcasts tab (issue
-#10)</li>
-<li>Every verb has a web page and man page linked from the user manual
-(issue #9). Help text is now Markdown in man page structure, so
-<code>audiobox help TOPIC</code> shows Markdown. The website also
-publishes the Markdown pages and a table of contents for Markdown
-browsers</li>
-<li>Go 1.27.5 or later is required to build</li>
+<li>Changed: <code>audiobox server</code> and plain
+<code>audiobox</code> are never shared, even with a
+<code>shareAddress</code> saved. Use <code>audiobox server share</code>
+or <code>server start share</code>; a systemd unit that should share
+must run <code>server start share</code> (issue #5)</li>
+<li>Changed: Sweep Podcasts and <code>podcast sweep</code> remove
+listened episodes at once. Set <code>podcastRetentionDays</code> to wait
+that many days; a negative value turns the sweep off (issue #7)</li>
+<li>Changed: an episode that is swept, deleted or moved to the library
+stays gone; a later sync no longer lists it as new (issue #7)</li>
+<li>Changed: Sweep refuses to run without <code>--yes</code> when none
+of the cataloged files are there, so an unplugged drive no longer
+empties the catalog. A missing audio folder stops every library command
+(issue #8)</li>
+<li>Changed: Scan skips the <code>Podcasts/</code> folder (issue
+#8)</li>
+<li>Changed: a port held by another program is an error (exit 69), not a
+server running with nothing listening</li>
+<li>Choose your audio folder with <code>audiobox init AUDIO_DIR</code>,
+show and change settings with <code>config</code> and
+<code>config set</code>, and run a second instance with
+<code>AUDIOBOX_HOME</code>. New settings <code>podcastFolder</code> and
+<code>openBrowser</code>, and a documented systemd user service (issue
+#8)</li>
+<li>New <code>server start</code>, <code>start share</code>,
+<code>share</code>, <code>unshare</code>, <code>status</code> and
+<code>stop</code>; <code>server share</code> switches sharing on in a
+running server. New <code>version</code> and <code>license</code> verbs
+(issue #5)</li>
+<li>On another device the player shows only the controls that work
+there, and playlists saved there are kept in that browser. Every control
+is still there at <code>localhost</code>; the share or
+<code>.local</code> address counts as another device, even on the
+server's own computer (issue #12)</li>
+<li>On another device the next track is downloaded while the current one
+plays, to limit buffering (issue #4)</li>
+<li>On another device a downloaded podcast episode can be saved in the
+browser, played from there and swept once listened to (issue #13)</li>
+<li><code>GET /api/status</code> reports <code>writable</code>: whether
+the request may make changes</li>
 </ul>
 <h2 id="authors">Authors</h2>
 <ul>
