@@ -37,8 +37,13 @@ audiobox scan</code></pre>
 <code>audiobox config set KEY VALUE</code> changes one. When the audio
 folder is missing (the drive is not mounted), commands that use the
 library stop and say so.</p>
-<p>To serve your home network from a second audiobox running as a
-service, see <a href="audiobox-server.7.html">audiobox server</a>.</p>
+<p><code>audiobox server share</code> shares the running server on your
+network and <code>audiobox server unshare</code> stops sharing;
+<code>server status</code> and <code>server stop</code> report on it and
+shut it down. Sharing lasts for one run: a plain <code>audiobox</code>
+is never shared. To serve your home network from a second audiobox
+running as a service, see <a href="audiobox-server.7.html">audiobox
+server</a>.</p>
 <h2 id="using-audiobox-from-a-markdown-browser">Using audiobox from a
 Markdown browser</h2>
 <p>The server that opens the player also answers Markdown browsers such
@@ -202,7 +207,11 @@ playlists, OPML export and import</li>
 <li><a href="audiobox-podcast.7.html">audiobox podcast</a>:
 subscriptions, episodes and downloads</li>
 <li><a href="audiobox-server.7.html">audiobox server</a>: start the web
-server, and share it on the network</li>
+server, share it and control it</li>
+<li><a href="audiobox-version.7.html">audiobox version</a>: print the
+version</li>
+<li><a href="audiobox-license.7.html">audiobox license</a>: print the
+license</li>
 </ul>
 </section>
 <footer>

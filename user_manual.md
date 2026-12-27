@@ -19,8 +19,10 @@ USB drive:
 `audiobox config` shows the settings and `audiobox config set KEY VALUE` changes one. When the audio
 folder is missing (the drive is not mounted), commands that use the library stop and say so.
 
-To serve your home network from a second audiobox running as a service, see
-[audiobox server](audiobox-server.7.md).
+`audiobox server share` shares the running server on your network and `audiobox server unshare`
+stops sharing; `server status` and `server stop` report on it and shut it down. Sharing lasts for
+one run: a plain `audiobox` is never shared. To serve your home network from a second audiobox
+running as a service, see [audiobox server](audiobox-server.7.md).
 
 ## Using audiobox from a Markdown browser
 
@@ -127,4 +129,6 @@ request from another site like every other write. `audiobox help duplicates`, `h
 - [audiobox delete](audiobox-delete.7.md): remove one record
 - [audiobox playlist](audiobox-playlist.7.md): saved playlists, OPML export and import
 - [audiobox podcast](audiobox-podcast.7.md): subscriptions, episodes and downloads
-- [audiobox server](audiobox-server.7.md): start the web server, and share it on the network
+- [audiobox server](audiobox-server.7.md): start the web server, share it and control it
+- [audiobox version](audiobox-version.7.md): print the version
+- [audiobox license](audiobox-license.7.md): print the license

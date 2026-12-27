@@ -70,10 +70,11 @@ podcast list|add|remove|sync|get|get-since|get-range|mark|delete|migrate|sweep
 : Subscribe to podcasts, sync feeds and manage episodes; see
   "audiobox help podcast".
 
-server
-: Start a localhost web server and open the default browser. The same server
-  answers a Markdown browser (BonBon, cmarkbrowser) with Markdown pages and
-  playlists; see "audiobox help server" and GET /api/help.
+server [start|share|unshare|status|stop]
+: Start a localhost web server and open the default browser, or control the
+  one running: share it on the network, stop sharing, report on it or shut it
+  down. The same server answers a Markdown browser (BonBon, cmarkbrowser) with
+  Markdown pages and playlists; see "audiobox help server" and GET /api/help.
 
 sweep
 : Remove database records whose audio files are no longer present on disk.
@@ -90,6 +91,12 @@ merge KEEP DROP [--yes]
 keep KEEP_FILE DROP_FILE [--yes]
 : Keep one file of a track an album holds twice and set the other aside. Without
   --yes it only prints the plan; no file is ever deleted. See "audiobox help keep".
+
+version
+: Print the version, as -v does.
+
+license
+: Print the license, as -l does.
 
 help [TOPIC]
 : Display detailed help for a topic. "audiobox help index" lists the topics.
@@ -115,7 +122,8 @@ above that say what went wrong, so a script can tell them apart.
     1   negative       the command ran and the answer is no: a search found
                        nothing, or no record, playlist, track, podcast show or
                        episode has the name or ID given; an episode that was
-                       never downloaded cannot be migrated
+                       never downloaded cannot be migrated; "server status" finds
+                       no server running
     2   usage          the command line is wrong and nothing was attempted: an
                        unknown option, action, subcommand, help topic, list
                        category or -fmt value, a missing, surplus or blank
@@ -125,8 +133,10 @@ above that say what went wrong, so a script can tell them apart.
                        given to playlist import is not OPML
     66  no_input       audio.yaml, the audio folder, or a file or folder named
                        on the command line is missing
-    69  unavailable    the server could not listen for connections, or a
-                       podcast feed or episode could not be fetched
+    69  unavailable    the server could not listen for connections, a running
+                       server refused or did not make a change, there is no
+                       network to share on, or a podcast feed or episode could
+                       not be fetched
     70  internal       a bug, or an error nothing classified
     74  io             a read or write failed part way
     75  temp_fail      the database is locked by another process; try again

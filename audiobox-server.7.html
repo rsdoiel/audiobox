@@ -19,16 +19,61 @@
 </nav>
 <section id="main-content">
 <h1 id="name">NAME</h1>
-<p>audiobox-server — start a web server for the collection</p>
+<p>audiobox-server — run the collection's web server, and control it</p>
 <h1 id="synopsis">SYNOPSIS</h1>
-<pre><code>audiobox [server]
-audiobox server share [IP_ADDRESS]</code></pre>
+<pre><code>audiobox [server [start]]
+audiobox server start share [IP_ADDRESS]
+audiobox server share [IP_ADDRESS]
+audiobox server unshare
+audiobox [-fmt FORMAT] server status
+audiobox server stop</code></pre>
 <h1 id="description">DESCRIPTION</h1>
-<p>Without arguments, starts an HTTP server bound to 127.0.0.1 (default
-port 8010) and opens the collection in the operating system's default
-web browser.</p>
-<p>"server" is the default action: running audiobox with no arguments is
-equivalent to "audiobox server".</p>
+<p>"server start" runs an HTTP server bound to 127.0.0.1 (default port
+8010) and opens the collection in the operating system's default web
+browser. It runs until stopped. "server" and audiobox with no arguments
+mean the same.</p>
+<h1 id="sub-verbs">SUB-VERBS</h1>
+<dl>
+<dt>audiobox server start</dt>
+<dd>
+Run a server that only this machine can reach. When audiobox is already
+on the port, open the browser at it and exit, or with openBrowser false
+fail (exit 69). A port another program has is exit 69.
+</dd>
+<dt>audiobox server start share [IP_ADDRESS]</dt>
+<dd>
+The same, shared on the network from the start: it runs a shared server
+here or fails. This is the form for a service.
+</dd>
+<dt>audiobox server share [IP_ADDRESS]</dt>
+<dd>
+Switch sharing on in the server that is running, and open no browser.
+When none is running, start a shared one. See SHARING.
+</dd>
+<dt>audiobox server unshare</dt>
+<dd>
+Switch sharing off in the running server. Connections from other devices
+are closed. With nothing shared, or no server, it says so and exits 0.
+</dd>
+<dt>audiobox server status</dt>
+<dd>
+Report the running server's address, whether and where it is shared, its
+version, name, audio folder and number of tracks. -fmt text, json, yaml
+or xml goes before "server". With no server it exits 1; in json, yaml
+and xml the report is then "running: false".
+</dd>
+<dt>audiobox server stop</dt>
+<dd>
+Shut the running server down. With no server it says so and exits 0.
+</dd>
+</dl>
+<p>"share", "unshare", "status" and "stop" act on the audiobox that
+answers on 127.0.0.1 at the port in this home's audio.yaml, so
+AUDIOBOX_HOME picks between two of them. "share", "unshare" and "stop"
+return once the change is made, and exit 69 when the server refuses or
+has not made it in ten seconds. With -fmt json, yaml or xml they print
+the server as "status" does.</p>
+<h1 id="settings">SETTINGS</h1>
 <p>The home folder is ~/Audio, or the one AUDIOBOX_HOME names. The port,
 htdocs directory, CORS policy and openBrowser are set in its audio.yaml
 (see "audiobox help config"):</p>
@@ -54,7 +99,7 @@ Description=audiobox on the home network
 
 [Service]
 Environment=AUDIOBOX_HOME=%h/audiobox-lan
-ExecStart=%h/bin/audiobox server share
+ExecStart=%h/bin/audiobox server start share
 Restart=on-failure
 RestartSec=10
 
@@ -96,28 +141,25 @@ NAME.local, each with the server's port). A write (POST, PUT, PATCH,
 DELETE) from a web page on another site is refused. No CORS header is
 sent unless corsOrigin names one.</p>
 <h1 id="sharing-lan-access">SHARING (LAN access)</h1>
-<dl>
-<dt>audiobox server share IP_ADDRESS</dt>
-<dd>
-Saves IP_ADDRESS to audio.yaml and starts the server bound to
-0.0.0.0:PORT, making it reachable from other devices on the same
-network. LAN clients get read-only access (browse + stream); write
-operations (scan, sweep, share toggle) are restricted to 127.0.0.1.
-</dd>
-<dt>audiobox server share</dt>
-<dd>
-Without an address, shares on the one saved in audio.yaml while this
-machine still has it, and otherwise on the address of its current
-network connection (the default route), which is then saved. The address
-by name (NAME.local) is printed too. With no network it exits 69.
-</dd>
-</dl>
-<p>The web UI Share button provides an equivalent in-browser flow.</p>
+<p>A shared server is bound to 0.0.0.0:PORT, so other devices on the
+same network can reach it. They get read-only access (browse and
+stream); changes (scan, sweep, switching sharing) are restricted to
+127.0.0.1.</p>
+<p>Sharing lasts for one run. "server start" is never shared, whatever
+was done before; a shared server comes only from "server share", "server
+start share" or the player's Share button.</p>
+<p>IP_ADDRESS is saved as shareAddress in audio.yaml. Without one, the
+saved address is used while this machine still has it, and otherwise the
+address of its current network connection (the default route), which is
+then saved. The address by name (NAME.local) is printed too. With no
+network it exits 69.</p>
 <h1 id="examples">EXAMPLES</h1>
 <pre><code>audiobox
-audiobox server
+audiobox server start share
 audiobox server share 192.168.1.5
-audiobox server share</code></pre>
+audiobox -fmt json server status
+audiobox server unshare
+audiobox server stop</code></pre>
 </section>
 <footer>
 <p>audiobox. This page is also published as <a href="audiobox-server.7.md">Markdown</a>.</p>

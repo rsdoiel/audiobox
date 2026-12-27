@@ -115,3 +115,27 @@ func TestGeneralHelpMentionsTheIndex(t *testing.T) {
 		t.Error("general help does not mention help index")
 	}
 }
+
+// The server page describes every sub-verb, says when sharing is on, and its
+// systemd unit uses the form that serves or fails.
+func TestHelpServerSubVerbs(t *testing.T) {
+	for _, w := range []string{"server start\n", "server start share", "server share", "server unshare",
+		"server status", "server stop", "ExecStart=%h/bin/{app_name} server start share\n", "-fmt", "one run"} {
+		if !strings.Contains(helpServer, w) {
+			t.Errorf("help server does not mention %q", w)
+		}
+	}
+	if strings.Contains(helpServer, "ExecStart=%h/bin/{app_name} server share") {
+		t.Error("the unit still runs \"server share\"")
+	}
+	for _, w := range []string{"server [start|share|unshare|status|stop]", "\nversion\n", "\nlicense\n", "server status\" finds"} {
+		if !strings.Contains(helpGeneral, w) {
+			t.Errorf("general help does not mention %q", w)
+		}
+	}
+	for _, topic := range []string{"version", "license"} {
+		if _, ok := helpTopics[topic]; !ok {
+			t.Errorf("no help topic %q", topic)
+		}
+	}
+}

@@ -9,20 +9,58 @@ author: R. S. Doiel
 
 # NAME
 
-audiobox-server — start a web server for the collection
+audiobox-server — run the collection's web server, and control it
 
 # SYNOPSIS
 
-    audiobox [server]
+    audiobox [server [start]]
+    audiobox server start share [IP_ADDRESS]
     audiobox server share [IP_ADDRESS]
+    audiobox server unshare
+    audiobox [-fmt FORMAT] server status
+    audiobox server stop
 
 # DESCRIPTION
 
-Without arguments, starts an HTTP server bound to 127.0.0.1 (default port
-8010) and opens the collection in the operating system's default web browser.
+"server start" runs an HTTP server bound to 127.0.0.1 (default port 8010) and
+opens the collection in the operating system's default web browser. It runs
+until stopped. "server" and audiobox with no arguments mean the same.
 
-"server" is the default action: running audiobox with no arguments is
-equivalent to "audiobox server".
+# SUB-VERBS
+
+audiobox server start
+: Run a server that only this machine can reach. When audiobox is already on
+  the port, open the browser at it and exit, or with openBrowser false fail
+  (exit 69). A port another program has is exit 69.
+
+audiobox server start share [IP_ADDRESS]
+: The same, shared on the network from the start: it runs a shared server here
+  or fails. This is the form for a service.
+
+audiobox server share [IP_ADDRESS]
+: Switch sharing on in the server that is running, and open no browser. When
+  none is running, start a shared one. See SHARING.
+
+audiobox server unshare
+: Switch sharing off in the running server. Connections from other devices are
+  closed. With nothing shared, or no server, it says so and exits 0.
+
+audiobox server status
+: Report the running server's address, whether and where it is shared, its
+  version, name, audio folder and number of tracks. -fmt text, json, yaml or
+  xml goes before "server". With no server it exits 1; in json, yaml and xml
+  the report is then "running: false".
+
+audiobox server stop
+: Shut the running server down. With no server it says so and exits 0.
+
+"share", "unshare", "status" and "stop" act on the audiobox that answers on
+127.0.0.1 at the port in this home's audio.yaml, so AUDIOBOX_HOME picks
+between two of them. "share", "unshare" and "stop" return once the change is
+made, and exit 69 when the server refuses or has not made it in ten seconds.
+With -fmt json, yaml or xml they print the server as "status" does.
+
+# SETTINGS
 
 The home folder is ~/Audio, or the one AUDIOBOX_HOME names. The port, htdocs
 directory, CORS policy and openBrowser are set in its audio.yaml (see
@@ -55,7 +93,7 @@ audiobox is installed:
 
     [Service]
     Environment=AUDIOBOX_HOME=%h/audiobox-lan
-    ExecStart=%h/bin/audiobox server share
+    ExecStart=%h/bin/audiobox server start share
     Restart=on-failure
     RestartSec=10
 
@@ -108,24 +146,25 @@ corsOrigin names one.
 
 # SHARING (LAN access)
 
-audiobox server share IP_ADDRESS
-: Saves IP_ADDRESS to audio.yaml and starts the server bound to
-  0.0.0.0:PORT, making it reachable from other devices on the same network.
-  LAN clients get read-only access (browse + stream); write operations
-  (scan, sweep, share toggle) are restricted to 127.0.0.1.
+A shared server is bound to 0.0.0.0:PORT, so other devices on the same network
+can reach it. They get read-only access (browse and stream); changes (scan,
+sweep, switching sharing) are restricted to 127.0.0.1.
 
-audiobox server share
-: Without an address, shares on the one saved in audio.yaml while
-  this machine still has it, and otherwise on the address of its current
-  network connection (the default route), which is then saved. The address
-  by name (NAME.local) is printed too. With no network it exits 69.
+Sharing lasts for one run. "server start" is never shared, whatever was done
+before; a shared server comes only from "server share", "server start share"
+or the player's Share button.
 
-The web UI Share button provides an equivalent in-browser flow.
+IP_ADDRESS is saved as shareAddress in audio.yaml. Without one, the saved
+address is used while this machine still has it, and otherwise the address of
+its current network connection (the default route), which is then saved. The
+address by name (NAME.local) is printed too. With no network it exits 69.
 
 # EXAMPLES
 
     audiobox
-    audiobox server
+    audiobox server start share
     audiobox server share 192.168.1.5
-    audiobox server share
+    audiobox -fmt json server status
+    audiobox server unshare
+    audiobox server stop
 

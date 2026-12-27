@@ -109,10 +109,11 @@ podcast list|add|remove|sync|get|get-since|get-range|mark|delete|migrate|sweep
 : Subscribe to podcasts, sync feeds and manage episodes; see
   "{app_name} help podcast".
 
-server
-: Start a localhost web server and open the default browser. The same server
-  answers a Markdown browser (BonBon, cmarkbrowser) with Markdown pages and
-  playlists; see "{app_name} help server" and GET /api/help.
+server [start|share|unshare|status|stop]
+: Start a localhost web server and open the default browser, or control the
+  one running: share it on the network, stop sharing, report on it or shut it
+  down. The same server answers a Markdown browser (BonBon, cmarkbrowser) with
+  Markdown pages and playlists; see "{app_name} help server" and GET /api/help.
 
 sweep
 : Remove database records whose audio files are no longer present on disk.
@@ -129,6 +130,12 @@ merge KEEP DROP [--yes]
 keep KEEP_FILE DROP_FILE [--yes]
 : Keep one file of a track an album holds twice and set the other aside. Without
   --yes it only prints the plan; no file is ever deleted. See "{app_name} help keep".
+
+version
+: Print the version, as -v does.
+
+license
+: Print the license, as -l does.
 
 help [TOPIC]
 : Display detailed help for a topic. "{app_name} help index" lists the topics.
@@ -154,7 +161,8 @@ above that say what went wrong, so a script can tell them apart.
     1   negative       the command ran and the answer is no: a search found
                        nothing, or no record, playlist, track, podcast show or
                        episode has the name or ID given; an episode that was
-                       never downloaded cannot be migrated
+                       never downloaded cannot be migrated; "server status" finds
+                       no server running
     2   usage          the command line is wrong and nothing was attempted: an
                        unknown option, action, subcommand, help topic, list
                        category or -fmt value, a missing, surplus or blank
@@ -164,8 +172,10 @@ above that say what went wrong, so a script can tell them apart.
                        given to playlist import is not OPML
     66  no_input       audio.yaml, the audio folder, or a file or folder named
                        on the command line is missing
-    69  unavailable    the server could not listen for connections, or a
-                       podcast feed or episode could not be fetched
+    69  unavailable    the server could not listen for connections, a running
+                       server refused or did not make a change, there is no
+                       network to share on, or a podcast feed or episode could
+                       not be fetched
     70  internal       a bug, or an error nothing classified
     74  io             a read or write failed part way
     75  temp_fail      the database is locked by another process; try again
@@ -274,7 +284,7 @@ openBrowser
 : true (default) or false; false is for a service
 
 shareAddress
-: the IPv4 address "server share" uses
+: the IPv4 address "server share" tries first; it does not turn sharing on
 
 corsOrigin
 : one origin whose pages may use the API, or "*" (default: none)
@@ -501,6 +511,51 @@ A summary line reports how many records were removed.
     {app_name} sweep
 `
 
+const helpVersion = `---
+title: "{app_name}-version"
+section: 7
+header: user manual
+footer: "version {version} {release_hash}"
+date: {release_date}
+author: R. S. Doiel
+---
+
+# NAME
+
+{app_name}-version — print the version
+
+# SYNOPSIS
+
+    {app_name} version
+
+# DESCRIPTION
+
+Print the version, release date and commit, as -v does. It needs no
+audiobox and no audio folder.
+`
+
+const helpLicense = `---
+title: "{app_name}-license"
+section: 7
+header: user manual
+footer: "version {version} {release_hash}"
+date: {release_date}
+author: R. S. Doiel
+---
+
+# NAME
+
+{app_name}-license — print the license
+
+# SYNOPSIS
+
+    {app_name} license
+
+# DESCRIPTION
+
+Print the license, as -l does. It needs no audiobox and no audio folder.
+`
+
 const helpServer = `---
 title: "{app_name}-server"
 section: 7
@@ -512,20 +567,58 @@ author: R. S. Doiel
 
 # NAME
 
-{app_name}-server — start a web server for the collection
+{app_name}-server — run the collection's web server, and control it
 
 # SYNOPSIS
 
-    {app_name} [server]
+    {app_name} [server [start]]
+    {app_name} server start share [IP_ADDRESS]
     {app_name} server share [IP_ADDRESS]
+    {app_name} server unshare
+    {app_name} [-fmt FORMAT] server status
+    {app_name} server stop
 
 # DESCRIPTION
 
-Without arguments, starts an HTTP server bound to 127.0.0.1 (default port
-8010) and opens the collection in the operating system's default web browser.
+"server start" runs an HTTP server bound to 127.0.0.1 (default port 8010) and
+opens the collection in the operating system's default web browser. It runs
+until stopped. "server" and {app_name} with no arguments mean the same.
 
-"server" is the default action: running {app_name} with no arguments is
-equivalent to "{app_name} server".
+# SUB-VERBS
+
+{app_name} server start
+: Run a server that only this machine can reach. When audiobox is already on
+  the port, open the browser at it and exit, or with openBrowser false fail
+  (exit 69). A port another program has is exit 69.
+
+{app_name} server start share [IP_ADDRESS]
+: The same, shared on the network from the start: it runs a shared server here
+  or fails. This is the form for a service.
+
+{app_name} server share [IP_ADDRESS]
+: Switch sharing on in the server that is running, and open no browser. When
+  none is running, start a shared one. See SHARING.
+
+{app_name} server unshare
+: Switch sharing off in the running server. Connections from other devices are
+  closed. With nothing shared, or no server, it says so and exits 0.
+
+{app_name} server status
+: Report the running server's address, whether and where it is shared, its
+  version, name, audio folder and number of tracks. -fmt text, json, yaml or
+  xml goes before "server". With no server it exits 1; in json, yaml and xml
+  the report is then "running: false".
+
+{app_name} server stop
+: Shut the running server down. With no server it says so and exits 0.
+
+"share", "unshare", "status" and "stop" act on the audiobox that answers on
+127.0.0.1 at the port in this home's audio.yaml, so AUDIOBOX_HOME picks
+between two of them. "share", "unshare" and "stop" return once the change is
+made, and exit 69 when the server refuses or has not made it in ten seconds.
+With -fmt json, yaml or xml they print the server as "status" does.
+
+# SETTINGS
 
 The home folder is ~/Audio, or the one AUDIOBOX_HOME names. The port, htdocs
 directory, CORS policy and openBrowser are set in its audio.yaml (see
@@ -558,7 +651,7 @@ Save this as ~/.config/systemd/user/audiobox.service, with the path where
 
     [Service]
     Environment=AUDIOBOX_HOME=%h/audiobox-lan
-    ExecStart=%h/bin/{app_name} server share
+    ExecStart=%h/bin/{app_name} server start share
     Restart=on-failure
     RestartSec=10
 
@@ -611,26 +704,27 @@ corsOrigin names one.
 
 # SHARING (LAN access)
 
-{app_name} server share IP_ADDRESS
-: Saves IP_ADDRESS to audio.yaml and starts the server bound to
-  0.0.0.0:PORT, making it reachable from other devices on the same network.
-  LAN clients get read-only access (browse + stream); write operations
-  (scan, sweep, share toggle) are restricted to 127.0.0.1.
+A shared server is bound to 0.0.0.0:PORT, so other devices on the same network
+can reach it. They get read-only access (browse and stream); changes (scan,
+sweep, switching sharing) are restricted to 127.0.0.1.
 
-{app_name} server share
-: Without an address, shares on the one saved in audio.yaml while
-  this machine still has it, and otherwise on the address of its current
-  network connection (the default route), which is then saved. The address
-  by name (NAME.local) is printed too. With no network it exits 69.
+Sharing lasts for one run. "server start" is never shared, whatever was done
+before; a shared server comes only from "server share", "server start share"
+or the player's Share button.
 
-The web UI Share button provides an equivalent in-browser flow.
+IP_ADDRESS is saved as shareAddress in audio.yaml. Without one, the saved
+address is used while this machine still has it, and otherwise the address of
+its current network connection (the default route), which is then saved. The
+address by name (NAME.local) is printed too. With no network it exits 69.
 
 # EXAMPLES
 
     {app_name}
-    {app_name} server
+    {app_name} server start share
     {app_name} server share 192.168.1.5
-    {app_name} server share
+    {app_name} -fmt json server status
+    {app_name} server unshare
+    {app_name} server stop
 `
 
 const helpPlaylist = `---
@@ -840,6 +934,8 @@ var helpTopics = map[string]string{
 	"show":       helpShow,
 	"delete":     helpDelete,
 	"server":     helpServer,
+	"version":    helpVersion,
+	"license":    helpLicense,
 }
 
 // --------------------------------------------------------------------------
@@ -1586,7 +1682,9 @@ var topicList = []helpTopic{
 	{"delete", "remove one record"},
 	{"playlist", "saved playlists, OPML export and import"},
 	{"podcast", "subscriptions, episodes and downloads"},
-	{"server", "start the web server, and share it on the network"},
+	{"server", "start the web server, share it and control it"},
+	{"version", "print the version"},
+	{"license", "print the license"},
 }
 
 /** topicIndex returns the help index: one line per topic, the name padded to a

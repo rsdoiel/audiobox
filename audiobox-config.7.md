@@ -37,7 +37,7 @@ openBrowser
 : true (default) or false; false is for a service
 
 shareAddress
-: the IPv4 address "server share" uses
+: the IPv4 address "server share" tries first; it does not turn sharing on
 
 corsOrigin
 : one origin whose pages may use the API, or "*" (default: none)

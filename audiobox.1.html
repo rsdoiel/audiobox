@@ -93,11 +93,13 @@ list|add|remove|sync|get|get-since|get-range|mark|delete|migrate|sweep</dt>
 Subscribe to podcasts, sync feeds and manage episodes; see "audiobox
 help podcast".
 </dd>
-<dt>server</dt>
+<dt>server [start|share|unshare|status|stop]</dt>
 <dd>
-Start a localhost web server and open the default browser. The same
-server answers a Markdown browser (BonBon, cmarkbrowser) with Markdown
-pages and playlists; see "audiobox help server" and GET /api/help.
+Start a localhost web server and open the default browser, or control
+the one running: share it on the network, stop sharing, report on it or
+shut it down. The same server answers a Markdown browser (BonBon,
+cmarkbrowser) with Markdown pages and playlists; see "audiobox help
+server" and GET /api/help.
 </dd>
 <dt>sweep</dt>
 <dd>
@@ -119,6 +121,14 @@ prints the plan; no file is ever deleted. See "audiobox help merge".
 Keep one file of a track an album holds twice and set the other aside.
 Without --yes it only prints the plan; no file is ever deleted. See
 "audiobox help keep".
+</dd>
+<dt>version</dt>
+<dd>
+Print the version, as -v does.
+</dd>
+<dt>license</dt>
+<dd>
+Print the license, as -l does.
 </dd>
 <dt>help [TOPIC]</dt>
 <dd>
@@ -144,7 +154,8 @@ apart.</p>
 1   negative       the command ran and the answer is no: a search found
                    nothing, or no record, playlist, track, podcast show or
                    episode has the name or ID given; an episode that was
-                   never downloaded cannot be migrated
+                   never downloaded cannot be migrated; &quot;server status&quot; finds
+                   no server running
 2   usage          the command line is wrong and nothing was attempted: an
                    unknown option, action, subcommand, help topic, list
                    category or -fmt value, a missing, surplus or blank
@@ -154,8 +165,10 @@ apart.</p>
                    given to playlist import is not OPML
 66  no_input       audio.yaml, the audio folder, or a file or folder named
                    on the command line is missing
-69  unavailable    the server could not listen for connections, or a
-                   podcast feed or episode could not be fetched
+69  unavailable    the server could not listen for connections, a running
+                   server refused or did not make a change, there is no
+                   network to share on, or a podcast feed or episode could
+                   not be fetched
 70  internal       a bug, or an error nothing classified
 74  io             a read or write failed part way
 75  temp_fail      the database is locked by another process; try again
