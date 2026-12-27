@@ -47,8 +47,9 @@ step("save", "save", async () => {
   const id = await firstTrack();
   const blob = await (await get("/api/audio/" + encodeURIComponent(id))).blob();
   await run("readwrite", (s) => s.put(blob, "test"));
-  const kept = await navigator.storage?.persist?.();
-  return `ok, ${blob.size} bytes, persistent storage: ${kept}`;
+  // Firefox asks the user about this, so do not wait for the answer.
+  navigator.storage?.persist?.().then((kept) => log("persistent storage: " + kept));
+  return `ok, ${blob.size} bytes`;
 });
 step("play", "play saved", async () => {
   const blob = await run("readonly", (s) => s.get("test"));
