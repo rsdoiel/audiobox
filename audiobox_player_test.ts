@@ -28,6 +28,8 @@ import {
   isOwnerHost,
   isUnreachable,
   renderOfflineNote,
+  renderSaveButton,
+  renderSavedLists,
   shareCopyAddress,
   mergePodcastShows,
   podcastDurationText,
@@ -1332,4 +1334,58 @@ Deno.test("renderOfflineNote - says it is offline and offers Retry", () => {
   const doc = parseHtml(renderOfflineNote());
   assert(doc.querySelector(".offline-note")?.textContent?.includes("Offline"));
   assert(doc.querySelector(".offline-retry-btn"));
+});
+
+// ---------------------------------------------------------------------------
+// Saved albums and playlists (issue 17)
+// ---------------------------------------------------------------------------
+
+const savedAlbum = {
+  id: "album:Music/A",
+  kind: "album" as const,
+  name: "<b>A</b>",
+  tracks: [{ ID: "1" } as AudioInfo, { ID: "2" } as AudioInfo],
+  size: 3 * 1024 * 1024,
+  savedAt: "2026-12-27T00:00:00Z",
+};
+
+Deno.test("renderSavedLists - each with its size, a load and a removal, and the total", () => {
+  const doc = parseHtml(renderSavedLists([savedAlbum], 3 * 1024 * 1024));
+  const head = doc.querySelector(".search-group-label")!.textContent!;
+  assert(head.includes("Saved in this browser (1 · "), head);
+  assert(head.includes("MB"), head);
+  assertEquals(doc.querySelector(".list-item-title")!.textContent, "<b>A</b>");
+  assert(doc.querySelector(".list-item-sub")!.textContent!.startsWith("2 tracks · "));
+  assertEquals(doc.querySelector("[data-offline-load]")!.getAttribute("data-offline-load"), savedAlbum.id);
+  assert(doc.querySelector("[data-offline-remove]"));
+  assertEquals(renderSavedLists([], 0), "");
+});
+
+Deno.test("renderSaveButton - Save, Saved (which saves again) and progress", () => {
+  const button = (state: string) =>
+    parseHtml(renderSaveButton("album:x", 'A "x"', state)).querySelector("button")!;
+  const fresh = button("");
+  assertEquals(fresh.textContent, "⬇ Save");
+  assertEquals(fresh.getAttribute("data-offline-save"), "album:x");
+  assertEquals(fresh.getAttribute("data-offline-name"), 'A "x"');
+  assertEquals(button("saved").textContent, "✓ Saved");
+  assertEquals(button("saved").hasAttribute("disabled"), false);
+  assertEquals(button("3/12").textContent, "3/12");
+  assertEquals(button("3/12").hasAttribute("disabled"), true);
+});
+
+Deno.test("renderPlaylistList - a remote listener gets Save on the server's and the browser's playlists", () => {
+  const pl = (id: string) => ({ id, name: id, trackCount: 1, created: "" });
+  const save = (key: string) => `<button data-offline-save="${key}">s</button>`;
+  const doc = parseHtml(renderPlaylistList([pl("s1")], [pl("l1")], false, () => "", save));
+  assertEquals(
+    Array.from(doc.querySelectorAll("[data-offline-save]")).map((b) => b.getAttribute("data-offline-save")),
+    ["local:l1", "playlist:s1"],
+  );
+});
+
+Deno.test("renderSaveButton - a failed save says so and can be tried again", () => {
+  const b = parseHtml(renderSaveButton("album:x", "x", "failed")).querySelector("button")!;
+  assertEquals(b.textContent, "⚠ Not saved");
+  assertEquals(b.hasAttribute("disabled"), false);
 });

@@ -1484,24 +1484,27 @@ function errorText(e) {
 
 // audiobox_db.ts
 var DB_NAME = "audiobox";
-var DB_VERSION = 2;
+var DB_VERSION = 3;
 var STORES = [
   "playlists",
-  "episodes"
+  "episodes",
+  "saved",
+  "tracks"
 ];
+function upgradeStores(db2) {
+  for (const name of STORES) {
+    if (!db2.objectStoreNames.contains(name)) {
+      db2.createObjectStore(name, {
+        keyPath: "id"
+      });
+    }
+  }
+}
 var db;
 function openDB() {
   return db ??= new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
-    req.onupgradeneeded = () => {
-      for (const name of STORES) {
-        if (!req.result.objectStoreNames.contains(name)) {
-          req.result.createObjectStore(name, {
-            keyPath: "id"
-          });
-        }
-      }
-    };
+    req.onupgradeneeded = () => upgradeStores(req.result);
     req.onsuccess = () => {
       req.result.onversionchange = () => {
         req.result.close();
@@ -1535,6 +1538,118 @@ function indexedStore(name) {
     }
   };
 }
+
+// audiobox_saved.ts
+var SavedLists = class {
+  lists;
+  tracks;
+  now;
+  queue;
+  constructor(lists, tracks, now = () => /* @__PURE__ */ new Date()) {
+    this.lists = lists;
+    this.tracks = tracks;
+    this.now = now;
+    this.queue = Promise.resolve();
+  }
+  /** list returns the saved lists, newest first. */
+  async list() {
+    const all = await this.lists.all();
+    return all.sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+  }
+  /** audio returns the stored audio by track id. A browser reads a copy's
+   * bytes only when it is played. */
+  async audio() {
+    return new Map((await this.tracks.all()).map((t) => [
+      t.id,
+      t.audio
+    ]));
+  }
+  /** size is the bytes of all the stored audio. */
+  async size() {
+    return (await this.tracks.all()).reduce((sum, t) => sum + t.audio.size, 0);
+  }
+  /** save stores a list and the audio of its tracks, fetching only what is not
+   * already stored. A list saved before is replaced.
+   *
+   * Parameters:
+   *   list       — the id, kind, name and tracks
+   *   fetchAudio — gets one track's audio from the server
+   *   progress   — told how many of the tracks are stored
+   *
+   * Returns:
+   *   Promise<void> — rejects when a track cannot be had or the browser will
+   *                   not keep it, and then nothing of this save is left
+   *
+   * Example:
+   *   await saved.save({ id: "album:A", kind: "album", name: "A", tracks }, get);
+   */
+  save(list, fetchAudio, progress) {
+    return this.inTurn(async () => {
+      const wanted = [
+        ...new Map(list.tracks.map((t) => [
+          t.ID,
+          t
+        ])).values()
+      ];
+      if (wanted.length === 0) throw new Error("there are no tracks to save");
+      const have = await this.audio();
+      let size = 0;
+      try {
+        progress?.(0, wanted.length);
+        for (const [done, t] of wanted.entries()) {
+          let audio = have.get(t.ID);
+          if (!audio) {
+            audio = await fetchAudio(t);
+            await this.tracks.put({
+              id: t.ID,
+              audio
+            });
+          }
+          size += audio.size;
+          progress?.(done + 1, wanted.length);
+        }
+        const stored = await this.audio();
+        if (wanted.some((t) => !stored.has(t.ID))) {
+          throw new Error("the saved audio was removed while saving");
+        }
+        await this.lists.put({
+          ...list,
+          size,
+          savedAt: this.now().toISOString()
+        });
+      } catch (e) {
+        await this.dropUnused().catch(() => {
+        });
+        throw e;
+      }
+      await this.dropUnused().catch((e) => console.warn("clear saved audio:", String(e)));
+    });
+  }
+  /** remove forgets a list, and the audio no other list holds. */
+  remove(id) {
+    return this.inTurn(async () => {
+      await this.lists.delete(id);
+      await this.dropUnused();
+    });
+  }
+  /** sweep removes audio no list holds, which a save cut off by closing the
+   * page leaves. */
+  sweep() {
+    return this.inTurn(() => this.dropUnused());
+  }
+  inTurn(change) {
+    const result = this.queue.then(change);
+    this.queue = result.catch(() => {
+    });
+    return result;
+  }
+  async dropUnused() {
+    const used = new Set((await this.lists.all()).flatMap((l) => l.tracks.map((t) => t.ID)));
+    for (const t of await this.tracks.all()) {
+      if (!used.has(t.id)) await this.tracks.delete(t.id);
+    }
+  }
+};
 
 // audiobox_playlists.ts
 var indexedDBBackend = () => indexedStore("playlists");
@@ -2661,14 +2776,14 @@ function removeOwnerControls(root) {
     if (!group.querySelector(".library-row")) group.remove();
   });
 }
-function renderPlaylistList(server, local, writable, exportUrl) {
+function renderPlaylistList(server, local, writable, exportUrl, save = () => "") {
   if (server.length === 0 && local.length === 0) {
     return '<div class="list-empty">No saved playlists</div>';
   }
   const row = (pl, note, buttons) => `<div class="list-item"><div class="list-item-main"><div class="list-item-title">${escapeHtml(pl.name)}</div><div class="list-item-sub">${pl.trackCount} track${pl.trackCount !== 1 ? "s" : ""}${note}</div></div>` + buttons + `</div>`;
   const load = (attr, id) => `<button class="row-add-btn" title="Load playlist into queue" ${attr}="${escapeHtml(id)}">\u25B6</button>`;
   const remove = (attr, id) => `<button class="row-remove-btn" title="Delete playlist" ${attr}="${escapeHtml(id)}">\u2715</button>`;
-  return local.map((pl) => row(pl, " \xB7 in this browser", load("data-local-load", pl.id) + remove("data-local-delete", pl.id))).join("") + server.map((pl) => row(pl, "", load("data-playlist-load", pl.id) + `<a class="row-add-btn" title="Export as OPML" href="${escapeHtml(exportUrl(pl.id))}" download="${escapeHtml(pl.name)}.opml">\u21E9</a>` + (writable ? remove("data-playlist-delete", pl.id) : ""))).join("");
+  return local.map((pl) => row(pl, " \xB7 in this browser", load("data-local-load", pl.id) + remove("data-local-delete", pl.id) + save(`local:${pl.id}`, pl.name))).join("") + server.map((pl) => row(pl, "", load("data-playlist-load", pl.id) + `<a class="row-add-btn" title="Export as OPML" href="${escapeHtml(exportUrl(pl.id))}" download="${escapeHtml(pl.name)}.opml">\u21E9</a>` + (writable ? remove("data-playlist-delete", pl.id) : "") + save(`playlist:${pl.id}`, pl.name))).join("");
 }
 function renderSavedEpisodes(saved) {
   if (saved.length === 0) return "";
@@ -2707,6 +2822,15 @@ var AudioInfoPlayer = class extends _Base {
   /** A remote listener's saved episodes, and the last list read from them. */
   episodeStore = new SavedEpisodes(indexedEpisodes());
   saved = /* @__PURE__ */ new Map();
+  /** A remote listener's saved albums and playlists, what was last read of
+   * them, and the saves under way or failed. */
+  savedLists = new SavedLists(indexedStore("saved"), indexedStore("tracks"));
+  offlineLists = [];
+  offlineAudio = /* @__PURE__ */ new Map();
+  saving = /* @__PURE__ */ new Map();
+  saveFailed = /* @__PURE__ */ new Set();
+  saveError = "";
+  sweptSaved = false;
   /** The address of the saved copy now in the player. */
   savedUrl = "";
   queue = [];
@@ -2900,7 +3024,7 @@ var AudioInfoPlayer = class extends _Base {
       const excl = this._getExcludedFolderPaths();
       if (tab === "albums") {
         const albums = await this.api.listAlbums(excl);
-        this._renderAlbumList(albums);
+        this._renderAlbumList(albums, false, this._savedSection("album"));
       } else if (tab === "folders") {
         const folders = await this.api.listFolders();
         this.folderCache = folders;
@@ -2911,7 +3035,7 @@ var AudioInfoPlayer = class extends _Base {
           console.warn("list browser playlists:", e);
           return [];
         });
-        this._setListContent(renderPlaylistList(lists, local, this.writable, (id) => this.api.opmlExportUrl(id)));
+        this._setListContent(this._savedSection("playlist") + renderPlaylistList(lists, local, this.writable, (id) => this.api.opmlExportUrl(id), this.writable ? void 0 : (key, name) => this._saveButton(key, name)));
       } else if (tab === "podcasts") {
         await this._loadPodcastsTab();
       } else {
@@ -2920,7 +3044,8 @@ var AudioInfoPlayer = class extends _Base {
       }
     } catch (e) {
       const why = isUnreachable(e) && !this.writable ? "Not available offline." : String(e);
-      this._setListContent(`<div class="list-empty">${this._escHtml(why)}</div>`);
+      const head = tab === "albums" ? this._savedSection("album") : tab === "playlists" ? this._savedSection("playlist") : "";
+      this._setListContent(`${head}<div class="list-empty">${this._escHtml(why)}</div>`);
     }
   }
   /** _runSearch dispatches a search-box query to the right handler for the
@@ -3150,13 +3275,13 @@ var AudioInfoPlayer = class extends _Base {
    * directory-derived name. The visible text shows displayName; data-browse-label
    * carries it through so the drilldown header reads correctly.
    */
-  _renderAlbumList(albums, addAll = false) {
+  _renderAlbumList(albums, addAll = false, head = "") {
     if (albums.length === 0) {
-      this._setListContent('<div class="list-empty">No items found</div>');
+      this._setListContent(head + '<div class="list-empty">No items found</div>');
       return;
     }
     const jumpBar = renderJumpBar(new Set(albums.flatMap((a) => jumpLetters(a.displayName))));
-    this._setListContent((addAll ? addAllBar(albums.length, true) : "") + jumpBar + albums.map((a) => `<div class="list-item" ${jumpAttrs(a.displayName)} data-browse-tab="albums" data-browse-item="${this._escAttr(a.dir)}" data-browse-label="${this._escAttr(a.displayName)}"><div class="list-item-main"><div class="list-item-title">${this._escHtml(a.displayName)}</div></div><button class="row-add-btn" title="Add to queue" data-add-tab="albums" data-add-item="${this._escAttr(a.dir)}">\u2295</button></div>`).join(""));
+    this._setListContent(head + (addAll ? addAllBar(albums.length, true) : "") + jumpBar + albums.map((a) => `<div class="list-item" ${jumpAttrs(a.displayName)} data-browse-tab="albums" data-browse-item="${this._escAttr(a.dir)}" data-browse-label="${this._escAttr(a.displayName)}"><div class="list-item-main"><div class="list-item-title">${this._escHtml(a.displayName)}</div></div><button class="row-add-btn" title="Add to queue" data-add-tab="albums" data-add-item="${this._escAttr(a.dir)}">\u2295</button>` + (this.writable ? "" : this._saveButton(`album:${a.dir}`, a.displayName)) + `</div>`).join(""));
   }
   _renderStringList(items, tab, addAllCount) {
     if (items.length === 0) {
@@ -3334,6 +3459,98 @@ var AudioInfoPlayer = class extends _Base {
       ]));
     } catch (e) {
       console.warn("list saved episodes:", String(e));
+    }
+    await this._readSavedLists();
+  }
+  async _readSavedLists() {
+    try {
+      if (!this.sweptSaved) {
+        this.sweptSaved = true;
+        await this.savedLists.sweep();
+      }
+      this.offlineLists = await this.savedLists.list();
+      this.offlineAudio = await this.savedLists.audio();
+    } catch (e) {
+      console.warn("list saved music:", String(e));
+    }
+  }
+  // ---- saved albums and playlists -----------------------------------------
+  _saveButton(key, name) {
+    const state = this.saving.get(key) ?? (this.saveFailed.has(key) ? "failed" : this.offlineLists.some((l) => l.id === key) ? "saved" : "");
+    return renderSaveButton(key, name, state);
+  }
+  _savedSectionBody(kind) {
+    const lists = this.offlineLists.filter((l) => l.kind === kind);
+    const ids = new Set(lists.flatMap((l) => l.tracks.map((t) => t.ID)));
+    let size = 0;
+    for (const id of ids) size += this.offlineAudio.get(id)?.size ?? 0;
+    const error = this.saveError ? `<div class="list-empty"><span class="lib-status error">${escapeHtml(this.saveError)}</span></div>` : "";
+    return error + renderSavedLists(lists, size);
+  }
+  /** _savedSection heads the Albums or Playlists tab of a remote listener. */
+  _savedSection(kind) {
+    if (this.writable) return "";
+    return `<div data-offline-section="${kind}">${this._savedSectionBody(kind)}</div>`;
+  }
+  /** _refreshSaved redraws the Save buttons and the saved list where they
+   * are, leaving the rest of what is listed as it is. */
+  _refreshSaved() {
+    this.shadow.querySelectorAll("[data-offline-section]").forEach((el) => {
+      el.innerHTML = this._savedSectionBody(el.dataset.offlineSection);
+    });
+    this.shadow.querySelectorAll("[data-offline-save]").forEach((el) => {
+      el.outerHTML = this._saveButton(el.dataset.offlineSave, el.dataset.offlineName);
+    });
+  }
+  async _saveList(key, name) {
+    if (this.saving.has(key)) return;
+    this.saving.set(key, "\u2026");
+    this.saveFailed.delete(key);
+    this.saveError = "";
+    this._refreshSaved();
+    const at = key.indexOf(":");
+    const from = key.slice(0, at), id = key.slice(at + 1);
+    try {
+      const tracks = from === "album" ? await this.api.listAlbumTracks(id) : from === "playlist" ? await this.api.loadPlaylist(id) : await this.browserPlaylists.load(id);
+      await this.savedLists.save({
+        id: key,
+        kind: from === "album" ? "album" : "playlist",
+        name,
+        tracks
+      }, async (t) => {
+        const resp = await fetch(this.api.audioUrl(t.ID));
+        if (!resp.ok) throw new Error(resp.statusText);
+        return resp.blob();
+      }, (done, total) => {
+        this.saving.set(key, `${done}/${total}`);
+        this._refreshSaved();
+      });
+    } catch (e) {
+      const why = e instanceof DOMException && e.name === "QuotaExceededError" ? "there is not enough space in this browser" : String(e);
+      this.saveFailed.add(key);
+      this.saveError = `Could not save \u201C${name}\u201D: ${why}`;
+    }
+    this.saving.delete(key);
+    await this._readSavedLists();
+    this._refreshSaved();
+    this._prefetchNext();
+  }
+  async _handleOfflineAction(btn) {
+    const d = btn.dataset;
+    if (d.offlineSave !== void 0) {
+      await this._saveList(d.offlineSave, d.offlineName ?? "");
+    } else if (d.offlineLoad !== void 0) {
+      const list = this.offlineLists.find((l) => l.id === d.offlineLoad);
+      if (list) this._addToQueue(list.tracks);
+    } else if (d.offlineRemove !== void 0) {
+      if (!confirm("Remove this from this browser?")) return;
+      try {
+        await this.savedLists.remove(d.offlineRemove);
+      } catch (e) {
+        this.saveError = `Could not remove it: ${String(e)}`;
+      }
+      await this._readSavedLists();
+      this._refreshSaved();
     }
   }
   async _saveEpisode(ep, btn) {
@@ -3564,9 +3781,9 @@ var AudioInfoPlayer = class extends _Base {
     const url = this._audioUrlFor(info);
     if (this.writable) return url;
     const streamed = this.nextTrack.take(url);
-    const copy = info.SourceType === "podcast" ? this.saved.get(info.ID) : void 0;
+    const copy = info.SourceType === "podcast" ? this.saved.get(info.ID)?.audio : this.offlineAudio.get(info.ID);
     if (this.savedUrl) URL.revokeObjectURL(this.savedUrl);
-    this.savedUrl = copy ? URL.createObjectURL(copy.audio) : "";
+    this.savedUrl = copy ? URL.createObjectURL(copy) : "";
     return this.savedUrl || streamed;
   }
   _audioUrlFor(info) {
@@ -3578,7 +3795,7 @@ var AudioInfoPlayer = class extends _Base {
   _prefetchNext() {
     if (this.writable) return;
     const next = this.currentIndex < 0 ? void 0 : this.queue[this.currentIndex + 1];
-    this.nextTrack.want(next && !(next.SourceType === "podcast" && this.saved.has(next.ID)) ? this._audioUrlFor(next) : null, this.hasPlaybackStarted && this.audioEl.readyState === 4);
+    this.nextTrack.want(next && !(next.SourceType === "podcast" ? this.saved.has(next.ID) : this.offlineAudio.has(next.ID)) ? this._audioUrlFor(next) : null, this.hasPlaybackStarted && this.audioEl.readyState === 4);
   }
   /** _addToQueue appends tracks to the playback queue without starting playback.
    * When the queue was empty the first track is primed in the player but not played.
@@ -3741,6 +3958,11 @@ var AudioInfoPlayer = class extends _Base {
       }
     });
     this.qs(".list-panel").addEventListener("click", (e) => {
+      const offlineBtn = e.target.closest("[data-offline-save], [data-offline-load], [data-offline-remove]");
+      if (offlineBtn) {
+        this._handleOfflineAction(offlineBtn);
+        return;
+      }
       const savedBtn = e.target.closest("[data-saved-queue], [data-saved-listen], [data-saved-unlisten], [data-saved-remove], [data-saved-sweep]");
       if (savedBtn) {
         this._handleSavedAction(savedBtn);
@@ -4605,7 +4827,7 @@ var AudioInfoPlayer = class extends _Base {
     return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
   }
   _escHtml(s) {
-    return escapeText(s);
+    return escapeHtml(s);
   }
   _escAttr(s) {
     return s.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -4619,11 +4841,8 @@ function renderShareStatus(s) {
     s.https_name_url,
     s.https_url,
     s.share_url
-  ].filter((a) => a).map((a) => `<span class="share-url-text">${escapeText(a)}</span>`).join("");
+  ].filter((a) => a).map((a) => `<span class="share-url-text">${escapeHtml(a)}</span>`).join("");
   return `${addresses}<button class="share-copy-btn lib-btn">Copy</button> <button class="share-disable-btn lib-btn">Disable</button>`;
-}
-function escapeText(s) {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 function isOwnerHost(hostname) {
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
@@ -4633,6 +4852,36 @@ function isUnreachable(e) {
 }
 function renderOfflineNote() {
   return `<div class="offline-note">Offline: the server can't be reached. <button class="offline-retry-btn lib-btn">Retry</button></div>`;
+}
+function renderSaveButton(key, name, state) {
+  const [label, title] = state === "" ? [
+    "\u2B07 Save",
+    "Save in this browser"
+  ] : state === "saved" ? [
+    "\u2713 Saved",
+    "Save again to take up changes"
+  ] : state === "failed" ? [
+    "\u26A0 Not saved",
+    "Try again"
+  ] : [
+    state,
+    "Saving"
+  ];
+  const busy = ![
+    "",
+    "saved",
+    "failed"
+  ].includes(state);
+  return `<button class="podcast-ep-btn offline-save-btn" title="${title}" data-offline-save="${escapeHtml(key)}" data-offline-name="${escapeHtml(name)}"${busy ? " disabled" : ""}>${escapeHtml(label)}</button>`;
+}
+function renderSavedLists(lists, size) {
+  if (lists.length === 0) return "";
+  const rows = lists.map((l) => {
+    const id = escapeHtml(l.id);
+    const count = `${l.tracks.length} track${l.tracks.length !== 1 ? "s" : ""}`;
+    return `<div class="list-item"><div class="list-item-main"><div class="list-item-title">${escapeHtml(l.name)}</div><div class="list-item-sub">${count} \xB7 ${formatPodcastSize(l.size)}</div></div><button class="podcast-ep-btn" title="Add to the play queue" data-offline-load="${id}">\u2295 Queue</button><button class="podcast-ep-remove-btn" title="Remove from this browser" data-offline-remove="${id}">\u2715</button></div>`;
+  }).join("");
+  return `<div class="search-group"><div class="search-group-header"><span class="search-group-label">Saved in this browser (${lists.length} \xB7 ${formatPodcastSize(size)})</span></div>` + rows + `</div>`;
 }
 if (typeof customElements !== "undefined") {
   customElements.define("audiobox-player", AudioInfoPlayer);
@@ -4674,7 +4923,9 @@ export {
   renderPodcastCatchUp,
   renderPodcastEpisodeRow,
   renderPodcastsTab,
+  renderSaveButton,
   renderSavedEpisodes,
+  renderSavedLists,
   renderShareStatus,
   scopedSearchQuery,
   searchResultNames,
