@@ -2,8 +2,8 @@
 title: "audiobox-list"
 section: 7
 header: user manual
-footer: "version 0.0.9 8e4331e"
-date: 2026-12-26
+footer: "version 0.0.10 56195e7"
+date: 2026-12-27
 author: R. S. Doiel
 ---
 

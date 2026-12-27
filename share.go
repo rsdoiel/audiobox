@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -130,10 +131,92 @@ func DefaultShareAddress(saved string) (string, error) {
  *   fmt.Println(audiobox.ShareNameURL(8010))
  */
 func ShareNameURL(port int) string {
+	if name := shareName(); name != "" {
+		return fmt.Sprintf("http://%s:%d", name, port)
+	}
+	return ""
+}
+
+// shareName is this machine's NAME.local, or "" when it cannot be read.
+func shareName() string {
 	for _, n := range machineHostNames() {
 		if strings.HasSuffix(n, ".local") {
-			return fmt.Sprintf("http://%s:%d", n, port)
+			return n
 		}
 	}
 	return ""
+}
+
+/** ShareLinks are a shared server's addresses. A name is "" when the
+ * machine's name cannot be read.
+ *
+ * Fields:
+ *   HTTPSName (string) — HTTPS by machine name, the one to give out
+ *   HTTPS     (string) — HTTPS by IP address
+ *   HTTPName  (string) — plain HTTP by machine name
+ *   HTTP      (string) — plain HTTP by IP address
+ *
+ * Example:
+ *   l := audiobox.NewShareLinks("192.168.1.5", 8010, 8443)
+ *   fmt.Println(l.HTTPSAddresses()[0]) // "https://harvey.local:8443"
+ */
+type ShareLinks struct {
+	HTTPSName string
+	HTTPS     string
+	HTTPName  string
+	HTTP      string
+}
+
+/** NewShareLinks is the addresses of this machine shared at addr.
+ *
+ * Parameters:
+ *   addr      (string) — this machine's address on the network
+ *   port      (int)    — the HTTP port
+ *   httpsPort (int)    — the HTTPS port
+ *
+ * Returns:
+ *   ShareLinks — the addresses
+ *
+ * Example:
+ *   l := audiobox.NewShareLinks("192.168.1.5", 8010, 8443)
+ */
+func NewShareLinks(addr string, port, httpsPort int) ShareLinks {
+	return shareLinks(shareName(), addr, port, httpsPort)
+}
+
+func shareLinks(name, addr string, port, httpsPort int) ShareLinks {
+	url := func(scheme, host string, port int) string {
+		return scheme + "://" + net.JoinHostPort(host, strconv.Itoa(port))
+	}
+	l := ShareLinks{HTTPS: url("https", addr, httpsPort), HTTP: url("http", addr, port)}
+	if name != "" {
+		l.HTTPSName = url("https", name, httpsPort)
+		l.HTTPName = url("http", name, port)
+	}
+	return l
+}
+
+/** HTTPSAddresses lists the HTTPS addresses in the order they are shown:
+ * by name, then by IP address.
+ *
+ * Returns:
+ *   []string — the addresses there are
+ *
+ * Example:
+ *   for _, a := range l.HTTPSAddresses() { fmt.Println(a) }
+ */
+func (l ShareLinks) HTTPSAddresses() []string { return nonEmpty(l.HTTPSName, l.HTTPS) }
+
+/** HTTPAddresses lists the plain HTTP addresses: by IP address, then by name.
+ *
+ * Returns:
+ *   []string — the addresses there are
+ *
+ * Example:
+ *   for _, a := range l.HTTPAddresses() { fmt.Println(a) }
+ */
+func (l ShareLinks) HTTPAddresses() []string { return nonEmpty(l.HTTP, l.HTTPName) }
+
+func nonEmpty(s ...string) []string {
+	return slices.DeleteFunc(s, func(a string) bool { return a == "" })
 }

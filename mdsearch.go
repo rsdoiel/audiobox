@@ -443,7 +443,7 @@ func (c *Collection) handleOpenSearch() http.HandlerFunc {
 		if name == "" {
 			name = "audiobox"
 		}
-		template := "http://" + r.Host + "/search?q={searchTerms}&count={count?}&startIndex={startIndex?}"
+		template := baseURL(r) + "/search?q={searchTerms}&count={count?}&startIndex={startIndex?}"
 		w.Header().Set("Content-Type", "application/opensearchdescription+xml; charset=utf-8")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?>

@@ -14,29 +14,33 @@ import (
 /** ServerStatus is what a running audiobox server says about itself.
  *
  * Fields:
- *   URL      (string) — the server's address on this machine
- *   Shared   (bool)   — true when other devices can reach it
- *   ShareURL (string) — its address on the network, "" unless shared
- *   NameURL  (string) — its address by machine name, "" unless shared and
- *                       the machine has a .local name
- *   Version  (string) — the server's version
- *   Name     (string) — the collection's name
- *   AudioDir (string) — the folder of audio files it serves
- *   Tracks   (int)    — how many records the collection holds
+ *   URL          (string) — the server's address on this machine
+ *   Shared       (bool)   — true when other devices can reach it
+ *   ShareURL     (string) — its plain address on the network, "" unless shared
+ *   NameURL      (string) — the same by machine name, "" unless shared and
+ *                           the machine has a .local name
+ *   HTTPSURL     (string) — its HTTPS address on the network, "" unless shared
+ *   HTTPSNameURL (string) — the same by machine name, "" as NameURL is
+ *   Version      (string) — the server's version
+ *   Name         (string) — the collection's name
+ *   AudioDir     (string) — the folder of audio files it serves
+ *   Tracks       (int)    — how many records the collection holds
  *
  * Example:
  *   s, err := audiobox.QueryServer(8010)
  *   if err == nil && s != nil && s.Shared { fmt.Println(s.ShareURL) }
  */
 type ServerStatus struct {
-	URL      string `json:"url" yaml:"url" xml:"url"`
-	Shared   bool   `json:"shared" yaml:"shared" xml:"shared"`
-	ShareURL string `json:"shareURL,omitempty" yaml:"shareURL,omitempty" xml:"shareURL,omitempty"`
-	NameURL  string `json:"nameURL,omitempty" yaml:"nameURL,omitempty" xml:"nameURL,omitempty"`
-	Version  string `json:"version" yaml:"version" xml:"version"`
-	Name     string `json:"name" yaml:"name" xml:"name"`
-	AudioDir string `json:"audioDir" yaml:"audioDir" xml:"audioDir"`
-	Tracks   int    `json:"tracks" yaml:"tracks" xml:"tracks"`
+	URL          string `json:"url" yaml:"url" xml:"url"`
+	Shared       bool   `json:"shared" yaml:"shared" xml:"shared"`
+	ShareURL     string `json:"shareURL,omitempty" yaml:"shareURL,omitempty" xml:"shareURL,omitempty"`
+	NameURL      string `json:"nameURL,omitempty" yaml:"nameURL,omitempty" xml:"nameURL,omitempty"`
+	HTTPSURL     string `json:"httpsURL,omitempty" yaml:"httpsURL,omitempty" xml:"httpsURL,omitempty"`
+	HTTPSNameURL string `json:"httpsNameURL,omitempty" yaml:"httpsNameURL,omitempty" xml:"httpsNameURL,omitempty"`
+	Version      string `json:"version" yaml:"version" xml:"version"`
+	Name         string `json:"name" yaml:"name" xml:"name"`
+	AudioDir     string `json:"audioDir" yaml:"audioDir" xml:"audioDir"`
+	Tracks       int    `json:"tracks" yaml:"tracks" xml:"tracks"`
 }
 
 /** QueryServer asks the audiobox server on 127.0.0.1 at port about itself.
@@ -77,8 +81,10 @@ func QueryServer(port int) (*ServerStatus, error) {
 	}
 
 	var share struct {
-		Sharing  bool   `json:"sharing"`
-		ShareURL string `json:"share_url"`
+		Sharing      bool   `json:"sharing"`
+		ShareURL     string `json:"share_url"`
+		HTTPSURL     string `json:"https_url"`
+		HTTPSNameURL string `json:"https_name_url"`
 	}
 	code, reason, err = getJSON(client, base+"/api/share/status", &share)
 	if err != nil {
@@ -89,18 +95,32 @@ func QueryServer(port int) (*ServerStatus, error) {
 	}
 
 	status := &ServerStatus{
-		URL:      base,
-		Shared:   share.Sharing,
-		ShareURL: share.ShareURL,
-		Version:  *st.Version,
-		Name:     *st.Name,
-		AudioDir: st.AudioDir,
-		Tracks:   st.Tracks,
+		URL:          base,
+		Shared:       share.Sharing,
+		ShareURL:     share.ShareURL,
+		HTTPSURL:     share.HTTPSURL,
+		HTTPSNameURL: share.HTTPSNameURL,
+		Version:      *st.Version,
+		Name:         *st.Name,
+		AudioDir:     st.AudioDir,
+		Tracks:       st.Tracks,
 	}
 	if share.Sharing {
 		status.NameURL = ShareNameURL(port)
 	}
 	return status, nil
+}
+
+/** Links is the addresses of a shared server, as ShareLinks orders them.
+ *
+ * Returns:
+ *   ShareLinks — all "" when nothing is shared
+ *
+ * Example:
+ *   fmt.Println(status.Links().HTTPSAddresses())
+ */
+func (s *ServerStatus) Links() ShareLinks {
+	return ShareLinks{HTTPSName: s.HTTPSNameURL, HTTPS: s.HTTPSURL, HTTPName: s.NameURL, HTTP: s.ShareURL}
 }
 
 // getJSON gets url and, for a 200 reply, decodes it into v. code is 0 when

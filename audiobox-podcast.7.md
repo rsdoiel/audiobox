@@ -2,8 +2,8 @@
 title: "audiobox-podcast"
 section: 7
 header: user manual
-footer: "version 0.0.9 8e4331e"
-date: 2026-12-26
+footer: "version 0.0.10 56195e7"
+date: 2026-12-27
 author: R. S. Doiel
 ---
 
@@ -16,6 +16,7 @@ audiobox-podcast — subscriptions, episodes and downloads
     audiobox podcast list [SHOW]
     audiobox podcast add LABEL FEED_URL
     audiobox podcast remove LABEL [--yes]
+    audiobox podcast unsubscribe LABEL [--yes]
     audiobox podcast sync
     audiobox podcast get ID
     audiobox podcast get-since SHOW DATE
@@ -31,7 +32,10 @@ The same podcast feature the web player has.
 
 list
 : prints the subscribed shows with their episode counts and the last
-  sync error, or, given a SHOW label, that show's episodes, newest
+  sync error. The name that starts each line is the show's ID, the SHOW
+  or LABEL the other subcommands take; it is printed in quotes when a
+  shell needs them, and must match exactly, capitals included. The URL
+  is the feed, not an ID. Or, given a SHOW label, that show's episodes, newest
   first: ID, status, listened and keep flags, date published, size,
   duration, title. The date is UTC; when the date where you are
   differs, it follows in parentheses. The size is what the feed
@@ -41,7 +45,7 @@ add
 : subscribes to a feed under LABEL (it is added to subscriptions.md in
   the podcast folder: Podcasts, or podcastFolder in audio.yaml).
 
-remove
+remove, unsubscribe
 : unsubscribes and deletes the show's episodes and files, except those
   marked keep, and the folder left empty. Without --yes it only says how
   many would be deleted and changes nothing; a show with no episodes is

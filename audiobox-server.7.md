@@ -2,8 +2,8 @@
 title: "audiobox-server"
 section: 7
 header: user manual
-footer: "version 0.0.9 8e4331e"
-date: 2026-12-26
+footer: "version 0.0.10 56195e7"
+date: 2026-12-27
 author: R. S. Doiel
 ---
 
@@ -147,7 +147,9 @@ corsOrigin names one.
 # SHARING (LAN access)
 
 A shared server is bound to 0.0.0.0:PORT, so other devices on the same network
-can reach it. They get read-only access (browse and stream); changes (scan,
+can reach it. It also answers HTTPS on that address, port 8443 (httpsPort),
+with a self-signed certificate it makes, so a browser warns the first time.
+They get read-only access (browse and stream); changes (scan,
 sweep, switching sharing) are restricted to 127.0.0.1.
 
 The player shows a listener on another device only the controls that work for
@@ -162,8 +164,40 @@ or the player's Share button.
 
 IP_ADDRESS is saved as shareAddress in audio.yaml. Without one, the saved
 address is used while this machine still has it, and otherwise the address of
-its current network connection (the default route), which is then saved. The
-address by name (NAME.local) is printed too. With no network it exits 69.
+its current network connection (the default route), which is then saved. With
+no network it exits 69.
+
+The addresses are printed with the one to give out first: HTTPS by name
+(https://NAME.local:8443), then HTTPS by IP address, then plain HTTP. With no
+readable name the IP addresses are printed alone. Copy in the player gives the
+first.
+
+# OFFLINE LISTENING
+
+A phone or another computer can save music and podcast episodes from a shared
+server and play them away from it. This is experimental. Firefox is expected;
+Chrome and other browsers may not work offline.
+
+1. Share the server, and on the phone open the https address, such as
+   https://NAME.local:8443.
+2. The browser warns about the certificate, which audiobox made itself. In
+   Firefox choose "Advanced", then "Accept the Risk and Continue".
+3. Add the page to the home screen from the browser's menu, if you wish.
+4. While the server can be reached, press Save on an album, a playlist or a
+   downloaded podcast episode.
+
+Away from the server the player shows the Albums, Playlists and Podcasts tabs,
+listing what is saved; a playlist kept in that browser is listed too when all
+of its tracks are saved. Save a playlist again to take up changes made to it.
+
+The certificate lasts one year. The warning comes back when it is replaced:
+after a year, or when the computer's name or IP address has changed, the next
+time sharing starts. What is saved belongs to the address it was saved from,
+so keep using one address: the name stays the same when the router gives the
+computer another IP address. A browser short of space may delete what it has
+saved.
+
+Plain http addresses still play music, but cannot be used offline.
 
 # EXAMPLES
 

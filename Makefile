@@ -25,8 +25,6 @@ TOPICS = init config scan sweep duplicates merge keep list search show delete pl
 
 MAN_PAGES_7 = $(foreach p,$(PROGRAMS),$(addprefix $(p)-,$(addsuffix .7,$(TOPICS))))
 
-HTML_PAGES = $(shell find . -type f | grep -E '.html$')
-
 DOCS = $(shell ls -1 *.?.md)
 
 # version.go is left out: it has a rule (cmt, under generate), and listing it
@@ -110,7 +108,7 @@ installer.ps1: .FORCE
 
 bundle: htdocs/module/audiobox.js
 
-htdocs/module/audiobox.js: audiobox_player.ts audiobox_api.ts audiobox_curate.ts audiobox_playlists.ts audiobox_prefetch.ts audiobox_db.ts audiobox_episodes.ts deno.json
+htdocs/module/audiobox.js: audiobox_player.ts audiobox_api.ts audiobox_curate.ts audiobox_playlists.ts audiobox_prefetch.ts audiobox_db.ts audiobox_episodes.ts audiobox_theme.ts deno.json
 	@mkdir -p htdocs/module
 	deno task bundle
 
@@ -154,7 +152,7 @@ clean:
 	@if [ -d testout ]; then rm -fR testout; fi
 
 clean-website:
-	@for FNAME in $(HTML_PAGES); do if [ -f "$${FNAME}" ]; then rm "$${FNAME}"; fi; done
+	@$(MAKE) -s -f website.mak clean
 
 install: build
 	@echo "Installing programs in $(PREFIX)/bin"

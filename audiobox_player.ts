@@ -13,8 +13,11 @@ import type {
 } from "./audiobox_api.ts";
 import { AudioInfoAPI } from "./audiobox_api.ts";
 import { CurationController, escapeHtml } from "./audiobox_curate.ts";
+import { indexedStore } from "./audiobox_db.ts";
+import { type SavedList, SavedLists, type SavedTrack } from "./audiobox_saved.ts";
 import { BrowserPlaylists, indexedDBBackend } from "./audiobox_playlists.ts";
 import { NextTrack } from "./audiobox_prefetch.ts";
+import { nextTheme, readTheme, saveTheme, type Theme, themeButtonLabel } from "./audiobox_theme.ts";
 import {
   indexedEpisodes,
   type SavedEpisode,
@@ -1035,15 +1038,106 @@ export function renderPodcastCatchUp(
 
 const STYLES = `
 :host {
+  --text: #1a1a1a;
+  --page: #f8f8f8;
+  --border: #ccc;
+  --surface: #fff;
+  --text-soft: #555;
+  --strong-bg: #333;
+  --strong-text: #fff;
+  --strong-hover: #555;
+  --rule: #ddd;
+  --hover: #f0f0f0;
+  --ok-text: #1e6b36;
+  --text-dim: #888;
+  --surface-alt: #fafafa;
+  --warn-bg: #fff3cd;
+  --warn-line: #e0c36a;
+  --ok-bg: #e6f4ea;
+  --error-bg: #fdecea;
+  --error-text: #c0392b;
+  --strong-line: #333;
+  --rule-soft: #e8e8e8;
+  --accent-text: #1a73e8;
+  --accent-line: #4a90d9;
+  --rule-faint: #f0f0f0;
+  --text-label: #666;
+  --accent-bg: #e8f0fe;
+  --text-ghost: #aaa;
+  --danger-bg: #fde8e8;
+  --danger-line: #e74c3c;
+  --danger: #e74c3c;
+  --accent: #4a90d9;
+  --text-off: #ccc;
+  --muted-bg: #f5f5f5;
+  --text-faint: #999;
+  --on-bg: #e8f5e9;
+  --on-text: #2e7d32;
+  --on-line: #a5d6a7;
+  --rule-bar: #e0e0e0;
+  --pressed: #e8e8e8;
+  --ok-bright: #27ae60;
+  --accent-hover: #f0f6ff;
+  --keep-bg: #fff8e1;
+  --keep-line: #f9a825;
+  --keep-text: #f9a825;
+  color-scheme: light;
   display: block;
   font-family: system-ui, sans-serif;
   font-size: 14px;
-  color: #1a1a1a;
-  background: #f8f8f8;
-  border: 1px solid #ccc;
+  color: var(--text);
+  background: var(--page);
+  border: 1px solid var(--border);
   border-radius: 6px;
   overflow: hidden;
   max-width: 680px;
+}
+
+:host(.dark) {
+  --text: #e6e6e6;
+  --page: #1c1c1c;
+  --border: #4a4a4a;
+  --surface: #242424;
+  --text-soft: #bbbbbb;
+  --strong-bg: #dddddd;
+  --strong-text: #111111;
+  --strong-hover: #bbbbbb;
+  --rule: #3a3a3a;
+  --hover: #303030;
+  --ok-text: #81c995;
+  --text-dim: #999999;
+  --surface-alt: #2a2a2a;
+  --warn-bg: #42370f;
+  --warn-line: #7a6a2a;
+  --ok-bg: #1d3a27;
+  --error-bg: #4a2323;
+  --error-text: #f28b82;
+  --strong-line: #dddddd;
+  --rule-soft: #333333;
+  --accent-text: #8ab4f8;
+  --accent-line: #6ea8ee;
+  --rule-faint: #303030;
+  --text-label: #aaaaaa;
+  --accent-bg: #22344f;
+  --text-ghost: #808080;
+  --danger-bg: #4a2323;
+  --danger-line: #c0564b;
+  --danger: #f28b82;
+  --accent: #6ea8ee;
+  --text-off: #555555;
+  --muted-bg: #2c2c2c;
+  --text-faint: #888888;
+  --on-bg: #1d3a27;
+  --on-text: #81c995;
+  --on-line: #3f6b45;
+  --rule-bar: #383838;
+  --pressed: #3a3a3a;
+  --ok-bright: #57c785;
+  --accent-hover: #1f2b3d;
+  --keep-bg: #42370f;
+  --keep-line: #b98a1a;
+  --keep-text: #fbc02d;
+  color-scheme: dark;
 }
 
 /* ---- header bar ---- */
@@ -1055,8 +1149,10 @@ const STYLES = `
   background: #222;
   color: #eee;
 }
+.header-actions { display: flex; gap: 6px; margin-left: auto; }
 .header-title { font-weight: 600; font-size: 15px; }
-.shutdown-btn {
+.header-version { font-weight: 400; font-size: 11px; opacity: 0.7; }
+.shutdown-btn, .theme-btn {
   padding: 4px 10px;
   border: 1px solid #555;
   border-radius: 4px;
@@ -1065,26 +1161,27 @@ const STYLES = `
   cursor: pointer;
   font-size: 13px;
 }
+.theme-btn:hover { background: #444; }
 .shutdown-btn:hover { background: #c0392b; border-color: #c0392b; }
 
 /* ---- overlay screens (offline / init) ---- */
 .screen {
   padding: 32px 24px;
   text-align: center;
-  background: #fff;
+  background: var(--surface);
 }
 .screen h2 { margin: 0 0 12px; font-size: 18px; }
-.screen p  { margin: 0 0 16px; color: #555; font-size: 13px; }
+.screen p  { margin: 0 0 16px; color: var(--text-soft); font-size: 13px; }
 .screen-btn {
   padding: 8px 20px;
   border: none;
   border-radius: 4px;
-  background: #333;
-  color: #fff;
+  background: var(--strong-bg);
+  color: var(--strong-text);
   cursor: pointer;
   font-size: 14px;
 }
-.screen-btn:hover { background: #555; }
+.screen-btn:hover { background: var(--strong-hover); }
 .screen-btn + .screen-btn { margin-left: 8px; }
 
 /* ---- curation view (audiobox/DS-0005): takes the whole page ---- */
@@ -1094,255 +1191,258 @@ const STYLES = `
 :host(.curating) .queue-panel,
 :host(.curating) .library-panel { display: none; }
 .curation[hidden] { display: none; }
-.curation { display: flex; flex-direction: column; min-height: 70vh; max-height: 100vh; background: #fff; }
-.curation-header { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid #ddd; }
+.curation { display: flex; flex-direction: column; min-height: 70vh; max-height: 100vh; background: var(--surface); }
+.curation-header { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid var(--rule); }
 .curation-heading { font-weight: 600; }
 .curation-body { flex: 1 1 auto; overflow: auto; padding: 10px; }
-.curation-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 12px; border-top: 1px solid #ccc; background: #f0f0f0; }
+.curation-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 12px; border-top: 1px solid var(--border); background: var(--hover); }
 .curation-seekrow { flex: 1 1 100%; display: flex; align-items: center; gap: 8px; }
 .curation-seek { flex: 1; cursor: pointer; }
 .curation-time { font-size: 12px; font-variant-numeric: tabular-nums; min-width: 6.5em; }
-.curate-length { font-size: 11px; font-weight: 600; color: #1e6b36; }
+.curate-length { font-size: 11px; font-weight: 600; color: var(--ok-text); }
 .curation-title { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .curate-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
 .curate-title { font-weight: 600; }
 .curate-table-wrap { overflow-x: auto; margin: 8px 0; }
 .curate-table { border-collapse: collapse; width: 100%; font-size: 13px; }
-.curate-table th, .curate-table td { border: 1px solid #ddd; padding: 4px 8px; vertical-align: top; text-align: left; }
+.curate-table th, .curate-table td { border: 1px solid var(--rule); padding: 4px 8px; vertical-align: top; text-align: left; }
 .curate-play { padding: 1px 6px; margin-right: 4px; }
-.curate-absent { color: #888; font-style: italic; }
+.curate-absent { color: var(--text-dim); font-style: italic; }
 .curate-choices { display: flex; gap: 16px; flex-wrap: wrap; margin: 8px 0; }
 .curate-choice { cursor: pointer; }
-.curate-plan { margin: 8px 0; padding: 8px; border: 1px solid #ddd; border-radius: 4px; background: #fafafa; }
-.curate-warn { margin: 4px 0; padding: 4px 8px; background: #fff3cd; border: 1px solid #e0c36a; border-radius: 4px; }
+.curate-plan { margin: 8px 0; padding: 8px; border: 1px solid var(--rule); border-radius: 4px; background: var(--surface-alt); }
+.curate-warn { margin: 4px 0; padding: 4px 8px; background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 4px; }
 .curate-message { margin: 4px 0 8px; padding: 4px 8px; border-radius: 4px; }
-.curate-message.ok { background: #e6f4ea; color: #1e6b36; }
-.curate-message.error { background: #fdecea; color: #c0392b; }
+.curate-message.ok { background: var(--ok-bg); color: var(--ok-text); }
+.curate-message.error { background: var(--error-bg); color: var(--error-text); }
 @media (max-width: 520px) { .curate-table th, .curate-table td { padding: 3px 4px; } }
 
 /* ---- browse panel ---- */
-.browse-panel { padding: 10px; border-bottom: 1px solid #ddd; }
+.browse-panel { padding: 10px; border-bottom: 1px solid var(--rule); }
 .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
 .tab {
-  padding: 5px 12px; border: 1px solid #ccc; border-radius: 4px;
-  background: #fff; cursor: pointer; font-size: 13px;
+  padding: 5px 12px; border: 1px solid var(--border); border-radius: 4px;
+  background: var(--surface); cursor: pointer; font-size: 13px;
 }
-.tab.active { background: #333; color: #fff; border-color: #333; }
+.tab.active { background: var(--strong-bg); color: var(--strong-text); border-color: var(--strong-line); }
 .search-bar { display: flex; gap: 6px; }
 .search-bar input {
-  flex: 1; padding: 5px 8px; border: 1px solid #ccc;
+  flex: 1; padding: 5px 8px; border: 1px solid var(--border);
   border-radius: 4px; font-size: 13px;
 }
 .search-bar button {
-  padding: 5px 10px; border: 1px solid #ccc; border-radius: 4px;
-  background: #fff; cursor: pointer; font-size: 13px;
+  padding: 5px 10px; border: 1px solid var(--border); border-radius: 4px;
+  background: var(--surface); cursor: pointer; font-size: 13px;
 }
 .list-panel {
   margin-top: 8px; max-height: 200px; overflow-y: auto;
-  border: 1px solid #e8e8e8; border-radius: 4px; background: #fff;
+  border: 1px solid var(--rule-soft); border-radius: 4px; background: var(--surface);
 }
 .list-panel.podcast-view { max-height: 420px; }
-.podcast-queue-btn { font-weight: 600; color: #1a73e8; border-color: #4a90d9; }
+.podcast-queue-btn { font-weight: 600; color: var(--accent-text); border-color: var(--accent-line); }
 .list-item {
-  padding: 6px 10px; cursor: pointer; border-bottom: 1px solid #f0f0f0;
+  padding: 6px 10px; cursor: pointer; border-bottom: 1px solid var(--rule-faint);
   display: flex; align-items: center; gap: 6px;
 }
-.list-item:hover { background: #f0f0f0; }
+.list-item:hover { background: var(--hover); }
 .list-item:last-child { border-bottom: none; }
 .list-item-main { flex: 1; min-width: 0; }
 .list-item-title {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px;
 }
 .list-item-sub {
-  font-size: 11px; color: #888; white-space: nowrap;
+  font-size: 11px; color: var(--text-dim); white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; margin-top: 1px;
 }
 .row-add-btn, .podcast-ep-btn {
-  flex-shrink: 0; padding: 2px 6px; border: 1px solid #ccc;
-  border-radius: 3px; background: #fff; color: #666;
+  flex-shrink: 0; padding: 2px 6px; border: 1px solid var(--border);
+  border-radius: 3px; background: var(--surface); color: var(--text-label);
   cursor: pointer; font-size: 14px; line-height: 1.2;
   display: inline-block; text-decoration: none; box-sizing: border-box;
 }
-.row-add-btn:hover, .podcast-ep-btn:hover { background: #e8f0fe; border-color: #4a90d9; color: #1a73e8; }
+.row-add-btn:hover, .podcast-ep-btn:hover { background: var(--accent-bg); border-color: var(--accent-line); color: var(--accent-text); }
 .row-remove-btn, .podcast-ep-remove-btn {
-  flex-shrink: 0; padding: 2px 6px; border: 1px solid #ccc;
-  border-radius: 3px; background: #fff; color: #aaa;
+  flex-shrink: 0; padding: 2px 6px; border: 1px solid var(--border);
+  border-radius: 3px; background: var(--surface); color: var(--text-ghost);
   cursor: pointer; font-size: 14px; line-height: 1.2;
 }
-.row-remove-btn:hover, .podcast-ep-remove-btn:hover { background: #fde8e8; border-color: #e74c3c; color: #e74c3c; }
-.list-empty { padding: 10px; color: #888; text-align: center; font-style: italic; }
+.row-remove-btn:hover, .podcast-ep-remove-btn:hover { background: var(--danger-bg); border-color: var(--danger-line); color: var(--danger); }
+.list-empty { padding: 10px; color: var(--text-dim); text-align: center; font-style: italic; }
 .az-bar {
   display: flex; flex-wrap: wrap; gap: 2px; padding: 4px 8px;
-  border-bottom: 1px solid #e8e8e8; background: #fafafa;
+  border-bottom: 1px solid var(--rule-soft); background: var(--surface-alt);
   position: sticky; top: 0; z-index: 1;
 }
 .az-btn {
   flex: 0 0 auto; padding: 1px 4px; min-width: 16px; border: none;
-  border-radius: 2px; background: transparent; color: #4a90d9;
+  border-radius: 2px; background: transparent; color: var(--accent);
   cursor: pointer; font-size: 11px; line-height: 1.4;
 }
-.az-btn:hover { background: #e8f0fe; }
-.az-btn:disabled { color: #ccc; cursor: default; }
+.az-btn:hover { background: var(--accent-bg); }
+.az-btn:disabled { color: var(--text-off); cursor: default; }
 .az-btn:disabled:hover { background: transparent; }
 
 /* ---- folder tree ---- */
 .folder-toggle-btn {
-  flex-shrink: 0; padding: 2px 8px; border: 1px solid #ccc;
-  border-radius: 3px; background: #f5f5f5; color: #999; cursor: pointer; font-size: 11px;
+  flex-shrink: 0; padding: 2px 8px; border: 1px solid var(--border);
+  border-radius: 3px; background: var(--muted-bg); color: var(--text-faint); cursor: pointer; font-size: 11px;
 }
-.folder-toggle-btn.on { background: #e8f5e9; color: #2e7d32; border-color: #a5d6a7; }
+.folder-toggle-btn.on { background: var(--on-bg); color: var(--on-text); border-color: var(--on-line); }
 .folder-toggle-btn:hover { opacity: 0.8; }
 .folder-child > .list-item-main .list-item-title,
 .folder-child > .list-item-main .list-item-sub { padding-left: 18px; }
-.folder-child { background: #fafafa; }
+.folder-child { background: var(--surface-alt); }
 
 /* ---- grouped search results ---- */
-.search-group { border-bottom: 1px solid #e8e8e8; }
+.search-group { border-bottom: 1px solid var(--rule-soft); }
 .search-group:last-child { border-bottom: none; }
 .search-group-header {
   display: flex; align-items: center; gap: 6px;
-  padding: 5px 10px; background: #f0f0f0; border-bottom: 1px solid #e8e8e8;
+  padding: 5px 10px; background: var(--hover); border-bottom: 1px solid var(--rule-soft);
 }
 .search-group-label {
-  flex: 1; font-size: 11px; font-weight: 600; text-transform: uppercase; color: #666;
+  flex: 1; font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--text-label);
 }
 
 /* ---- drill-down bar ---- */
 .drill-back-bar {
   display: flex; align-items: center; gap: 6px; padding: 6px 8px;
-  background: #f0f0f0; border-bottom: 1px solid #e0e0e0; font-size: 12px;
+  background: var(--hover); border-bottom: 1px solid var(--rule-bar); font-size: 12px;
 }
 .drill-back-btn {
-  padding: 2px 8px; border: 1px solid #ccc; border-radius: 3px;
-  background: #fff; cursor: pointer; font-size: 12px; flex-shrink: 0;
+  padding: 2px 8px; border: 1px solid var(--border); border-radius: 3px;
+  background: var(--surface); cursor: pointer; font-size: 12px; flex-shrink: 0;
 }
-.drill-back-btn:hover { background: #e8e8e8; }
+.drill-back-btn:hover { background: var(--pressed); }
 .drill-context-label {
-  flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #555;
+  flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-soft);
 }
 .drill-add-all-btn {
-  padding: 2px 8px; border: 1px solid #4a90d9; border-radius: 3px;
-  background: #fff; color: #1a73e8; cursor: pointer; font-size: 12px; flex-shrink: 0;
+  padding: 2px 8px; border: 1px solid var(--accent-line); border-radius: 3px;
+  background: var(--surface); color: var(--accent-text); cursor: pointer; font-size: 12px; flex-shrink: 0;
 }
-.drill-add-all-btn:hover { background: #e8f0fe; }
+.drill-add-all-btn:hover { background: var(--accent-bg); }
 
 /* ---- now-playing panel ---- */
 .now-playing {
-  padding: 10px; background: #fff; border-bottom: 1px solid #ddd;
+  padding: 10px; background: var(--surface); border-bottom: 1px solid var(--rule);
 }
 .track-title { font-weight: 600; font-size: 15px; }
-.track-sub { color: #555; font-size: 12px; margin-top: 2px; }
-.context-info { font-size: 11px; color: #888; margin: 4px 0 6px; }
+.track-sub { color: var(--text-soft); font-size: 12px; margin-top: 2px; }
+.context-info { font-size: 11px; color: var(--text-dim); margin: 4px 0 6px; }
 .controls { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .ctrl-btn {
-  padding: 4px 10px; border: 1px solid #ccc; border-radius: 4px;
-  background: #fff; cursor: pointer; font-size: 16px; line-height: 1;
+  padding: 4px 10px; border: 1px solid var(--border); border-radius: 4px;
+  background: var(--surface); cursor: pointer; font-size: 16px; line-height: 1;
 }
 .ctrl-btn:disabled { opacity: 0.4; cursor: default; }
 .progress {
   display: flex; align-items: center; gap: 6px;
-  margin-bottom: 6px; font-size: 12px; color: #555;
+  margin-bottom: 6px; font-size: 12px; color: var(--text-soft);
 }
 .seek-bar { flex: 1; cursor: pointer; }
-.volume-row { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #555; }
+.volume-row { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-soft); }
 .volume-bar { width: 80px; cursor: pointer; }
 
 /* ---- queue panel ---- */
-.queue-panel { padding: 6px 10px 10px; border-bottom: 1px solid #ddd; }
+.queue-panel { padding: 6px 10px 10px; border-bottom: 1px solid var(--rule); }
 .queue-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
-.queue-title { font-weight: 600; font-size: 12px; text-transform: uppercase; color: #888; }
+.queue-title { font-weight: 600; font-size: 12px; text-transform: uppercase; color: var(--text-dim); }
 .queue-actions { display: flex; gap: 4px; align-items: center; }
 .save-playlist-btn {
-  font-size: 11px; padding: 2px 6px; border: 1px solid #4a90d9;
-  border-radius: 3px; background: #fff; color: #1a73e8; cursor: pointer;
+  font-size: 11px; padding: 2px 6px; border: 1px solid var(--accent-line);
+  border-radius: 3px; background: var(--surface); color: var(--accent-text); cursor: pointer;
 }
 .save-playlist-btn:disabled { opacity: 0.4; cursor: default; }
-.save-playlist-btn:not(:disabled):hover { background: #e8f0fe; }
+.save-playlist-btn:not(:disabled):hover { background: var(--accent-bg); }
 .clear-queue-btn {
-  font-size: 11px; padding: 2px 6px; border: 1px solid #ccc;
-  border-radius: 3px; background: #fff; cursor: pointer;
+  font-size: 11px; padding: 2px 6px; border: 1px solid var(--border);
+  border-radius: 3px; background: var(--surface); cursor: pointer;
 }
 .clear-queue-btn:disabled { opacity: 0.4; cursor: default; }
-.clear-queue-btn:not(:disabled):hover { background: #f0f0f0; }
+.clear-queue-btn:not(:disabled):hover { background: var(--hover); }
 .shuffle-btn {
-  font-size: 11px; padding: 2px 6px; border: 1px solid #ccc;
-  border-radius: 3px; background: #fff; cursor: pointer;
+  font-size: 11px; padding: 2px 6px; border: 1px solid var(--border);
+  border-radius: 3px; background: var(--surface); cursor: pointer;
 }
 .shuffle-btn:disabled { opacity: 0.4; cursor: default; }
-.shuffle-btn:not(:disabled):hover { background: #f0f0f0; }
+.shuffle-btn:not(:disabled):hover { background: var(--hover); }
 .toggle-queue-btn {
-  font-size: 11px; padding: 2px 6px; border: 1px solid #ccc;
-  border-radius: 3px; background: #fff; cursor: pointer;
+  font-size: 11px; padding: 2px 6px; border: 1px solid var(--border);
+  border-radius: 3px; background: var(--surface); cursor: pointer;
 }
 .queue-list {
   max-height: 140px; overflow-y: auto;
-  border: 1px solid #e8e8e8; border-radius: 4px; background: #fff;
+  border: 1px solid var(--rule-soft); border-radius: 4px; background: var(--surface);
 }
 .queue-item {
-  padding: 5px 10px; cursor: pointer; border-bottom: 1px solid #f0f0f0;
+  padding: 5px 10px; cursor: pointer; border-bottom: 1px solid var(--rule-faint);
   font-size: 12px; display: flex; align-items: center; gap: 4px;
 }
-.queue-item:hover { background: #f0f0f0; }
-.queue-item.current { background: #e8f0fe; font-weight: 600; }
+.queue-item:hover { background: var(--hover); }
+.queue-item.current { background: var(--accent-bg); font-weight: 600; }
 .queue-item:last-child { border-bottom: none; }
 .queue-item-name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .queue-remove-btn {
   flex-shrink: 0; padding: 0 4px; border: none;
-  background: transparent; color: #aaa; cursor: pointer; font-size: 14px;
+  background: transparent; color: var(--text-ghost); cursor: pointer; font-size: 14px;
 }
-.queue-remove-btn:hover { color: #e74c3c; }
+.queue-remove-btn:hover { color: var(--danger); }
 
 /* ---- library panel ---- */
 .library-panel { padding: 8px 10px 10px; }
 .library-header {
   display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;
 }
-.library-title { font-weight: 600; font-size: 12px; text-transform: uppercase; color: #888; }
+.library-title { font-weight: 600; font-size: 12px; text-transform: uppercase; color: var(--text-dim); }
 .toggle-library-btn {
-  font-size: 11px; padding: 2px 6px; border: 1px solid #ccc;
-  border-radius: 3px; background: #fff; cursor: pointer;
+  font-size: 11px; padding: 2px 6px; border: 1px solid var(--border);
+  border-radius: 3px; background: var(--surface); cursor: pointer;
 }
 .library-body { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-start; }
 .library-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 0 1 150px; }
-.library-group-title { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: #666; }
+.library-group:has(.share-url-text) { flex-basis: auto; }
+.library-group-title { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-label); }
 .library-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
 .library-row .lib-status { overflow-wrap: anywhere; }
 .lib-btn {
-  padding: 4px 12px; border: 1px solid #ccc; border-radius: 4px;
-  background: #fff; cursor: pointer; font-size: 12px;
+  padding: 4px 12px; border: 1px solid var(--border); border-radius: 4px;
+  background: var(--surface); cursor: pointer; font-size: 12px;
 }
-.lib-btn:hover { background: #f0f0f0; }
+.lib-btn:hover { background: var(--hover); }
 .lib-btn:disabled { opacity: 0.5; cursor: default; }
 .lib-status {
-  font-size: 11px; color: #555;
+  font-size: 11px; color: var(--text-soft);
 }
-.lib-status.error { color: #c0392b; }
-.lib-status.ok    { color: #27ae60; }
-.share-url-text { font-family: monospace; font-size: 11px; color: #27ae60; }
+.lib-status.error { color: var(--error-text); }
+.lib-status.ok    { color: var(--ok-bright); }
+.tab[hidden], .search-bar[hidden], .library-panel[hidden] { display: none; }
+.offline-note { padding: 6px 10px; margin-bottom: 8px; border: 1px solid var(--border); border-radius: 4px; font-size: 13px; color: var(--text-soft); }
+.share-url-text { display: block; white-space: nowrap; font-family: monospace; font-size: 11px; color: var(--ok-bright); }
 .share-addr-select {
-  font-size: 11px; padding: 2px 4px; border: 1px solid #ccc;
-  border-radius: 3px; background: #fff;
+  font-size: 11px; padding: 2px 4px; border: 1px solid var(--border);
+  border-radius: 3px; background: var(--surface);
 }
 
 /* ---- podcasts ---- */
 .podcast-subscribe-row { display: flex; gap: 6px; padding: 8px 10px; }
 .podcast-subscribe-label, .podcast-subscribe-url {
-  flex: 1; min-width: 0; padding: 4px 6px; border: 1px solid #ccc;
+  flex: 1; min-width: 0; padding: 4px 6px; border: 1px solid var(--border);
   border-radius: 4px; font-size: 12px;
 }
 .podcast-subscribe-status { display: block; padding: 0 10px 8px; }
 .podcast-row { cursor: pointer; }
-.podcast-row:hover { background: #f0f6ff; }
+.podcast-row:hover { background: var(--accent-hover); }
 .podcast-unsubscribe-btn { margin-left: auto; font-size: 12px; }
-.podcast-row-open { padding: 0 10px; font-size: 20px; color: #4a90d9; }
+.podcast-row-open { padding: 0 10px; font-size: 20px; color: var(--accent); }
 .podcast-catchup {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px;
   /* stays in view while a long episode list scrolls, so its status line is always seen */
-  position: sticky; top: 0; z-index: 1; background: #fff; border-bottom: 1px solid #e8e8e8;
+  position: sticky; top: 0; z-index: 1; background: var(--surface); border-bottom: 1px solid var(--rule-soft);
 }
 .podcast-catchup-label { font-size: 13px; }
 .podcast-catchup-slider { width: 160px; }
-.podcast-ep-btn.podcast-keep-on { background: #fff8e1; border-color: #f9a825; color: #f9a825; }
+.podcast-ep-btn.podcast-keep-on { background: var(--keep-bg); border-color: var(--keep-line); color: var(--keep-text); }
 `;
 
 /** PLAYER_TEMPLATE is the inner HTML injected into the component's shadow root.
@@ -1352,8 +1452,11 @@ export const PLAYER_TEMPLATE = `
 <style>${STYLES}</style>
 
 <div class="header">
-  <span class="header-title">audiobox</span>
-  <button class="shutdown-btn" title="Shut down the audiobox server">⏻ Power Off</button>
+  <span class="header-title">audiobox <span class="header-version"></span></span>
+  <div class="header-actions">
+    <button class="theme-btn" title="Switch between the light and dark display">☾ Dark</button>
+    <button class="shutdown-btn" title="Shut down the audiobox server">⏻ Power Off</button>
+  </div>
 </div>
 
 <div class="curation" hidden>
@@ -1530,6 +1633,7 @@ export function removeOwnerControls(root: ParentNode): void {
  *   local     (PlaylistInfo[]) — playlists kept in this browser
  *   writable  (boolean)        — false for a remote listener, who cannot delete the server's
  *   exportUrl (function)       — the OPML download address of a server playlist
+ *   save      (function)       — the Save button for a remote listener's row
  *
  * Returns:
  *   string — HTML
@@ -1542,6 +1646,7 @@ export function renderPlaylistList(
   local: PlaylistInfo[],
   writable: boolean,
   exportUrl: (id: string) => string,
+  save: (key: string, name: string) => string = () => "",
 ): string {
   if (server.length === 0 && local.length === 0) {
     return '<div class="list-empty">No saved playlists</div>';
@@ -1569,7 +1674,8 @@ export function renderPlaylistList(
     row(
       pl,
       " · in this browser",
-      load("data-local-load", pl.id) + remove("data-local-delete", pl.id),
+      load("data-local-load", pl.id) + remove("data-local-delete", pl.id) +
+        save(`local:${pl.id}`, pl.name),
     )
   ).join("") +
     server.map((pl) =>
@@ -1580,7 +1686,8 @@ export function renderPlaylistList(
           `<a class="row-add-btn" title="Export as OPML" href="${
             escapeHtml(exportUrl(pl.id))
           }" download="${escapeHtml(pl.name)}.opml">⇩</a>` +
-          (writable ? remove("data-playlist-delete", pl.id) : ""),
+          (writable ? remove("data-playlist-delete", pl.id) : "") +
+          save(`playlist:${pl.id}`, pl.name),
       )
     ).join("");
 }
@@ -1674,6 +1781,20 @@ export class AudioInfoPlayer extends _Base {
   /** A remote listener's saved episodes, and the last list read from them. */
   private episodeStore = new SavedEpisodes(indexedEpisodes());
   private saved = new Map<string, SavedEpisode>();
+  /** A remote listener's saved albums and playlists, what was last read of
+   * them, and the saves under way or failed. */
+  private savedLists = new SavedLists(
+    indexedStore<SavedList>("saved"),
+    indexedStore<SavedTrack>("tracks"),
+  );
+  private offlineLists: SavedList[] = [];
+  private offlineAudio = new Map<string, Blob>();
+  private saving = new Map<string, string>();
+  private saveFailed = new Set<string>();
+  private saveError = "";
+  private sweptSaved = false;
+  /** True while the server is out of reach, for a listener on another device. */
+  private offline = false;
   /** The address of the saved copy now in the player. */
   private savedUrl = "";
   private queue: QueueTrack[] = [];
@@ -1720,6 +1841,11 @@ export class AudioInfoPlayer extends _Base {
     shadow.innerHTML = PLAYER_TEMPLATE;
     this.api = new AudioInfoAPI(this.getAttribute("api-url") ?? "");
     this.audioEl = shadow.querySelector<HTMLAudioElement>(".audio-el")!;
+    this.qs(".theme-btn").addEventListener("click", () => {
+      const theme = nextTheme(readTheme());
+      saveTheme(theme);
+      this._applyTheme(theme);
+    });
     this._bindControls();
     this._bindAudio();
   }
@@ -1735,6 +1861,22 @@ export class AudioInfoPlayer extends _Base {
   }
 
   connectedCallback(): void {
+    // A listener's network can go and come while the player is open. The
+    // server is asked, since a network with no internet may still reach it.
+    if (!isOwnerHost(location.hostname)) {
+      globalThis.addEventListener("offline", () => {
+        if (!this.offline) this._checkStatus();
+      });
+      globalThis.addEventListener("online", () => {
+        if (!this.offline) return;
+        this._checkStatus();
+        // The server is not always reachable as soon as the network is.
+        setTimeout(() => {
+          if (this.offline) this._checkStatus();
+        }, 5000);
+      });
+    }
+    this._applyTheme(readTheme());
     this._checkStatus();
   }
 
@@ -1746,12 +1888,28 @@ export class AudioInfoPlayer extends _Base {
     return this.shadow.querySelector<T>(sel)!;
   }
 
+  // ---- light and dark display ----------------------------------------------
+
+  private _applyTheme(theme: Theme): void {
+    this.classList.toggle("dark", theme === "dark");
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    document.querySelector('meta[name="theme-color"]')?.setAttribute(
+      "content",
+      theme === "dark" ? "#121212" : "#f0f0f0",
+    );
+    this.qs(".theme-btn").textContent = themeButtonLabel(theme);
+  }
+
   // ---- startup: status check + init screen --------------------------------
 
   private async _checkStatus(): Promise<void> {
     try {
       const s: CollectionStatus = await this.api.status();
       this.writable = s.writable !== false;
+      this.shadow.querySelector(".offline-note")?.remove();
+      this.offline = false;
+      applyOfflineView(this.shadow, false);
+      this.qs(".header-version").textContent = s.version ? `v${s.version}` : "";
       if (!this.writable) {
         removeOwnerControls(this.shadow);
         await this._readSaved();
@@ -1759,14 +1917,40 @@ export class AudioInfoPlayer extends _Base {
       if (!s.initialized) {
         this._showInitScreen();
       } else {
-        this._initPlayer();
+        // Coming back from offline, what is queued stays on show.
+        if (this.queue.length === 0) this._initPlayer();
         await this._loadFolderEnabledFromServer();
         if (this.writable) this._initShareStatus();
-        this._loadTab("albums");
+        this._loadTab(this.currentBrowseTab);
       }
-    } catch (_e) {
-      this._showOfflineScreen();
+    } catch (e) {
+      // A listener on another device may have things saved here to play.
+      if (isUnreachable(e) && !isOwnerHost(location.hostname)) {
+        await this._goOffline();
+      } else {
+        this._showOfflineScreen();
+      }
     }
+  }
+
+  private async _goOffline(): Promise<void> {
+    this.offline = true;
+    this.writable = false;
+    removeOwnerControls(this.shadow);
+    applyOfflineView(this.shadow, true);
+    if (!["albums", "playlists", "podcasts"].includes(this.currentBrowseTab)) {
+      this.currentBrowseTab = "albums";
+    }
+    await this._readSaved();
+    if (this.queue.length === 0) this._initPlayer();
+    if (!this.shadow.querySelector(".offline-note")) {
+      this.qs(".browse-panel").insertAdjacentHTML("beforebegin", renderOfflineNote());
+      this.shadow.querySelector(".offline-retry-btn")?.addEventListener(
+        "click",
+        () => this._checkStatus(),
+      );
+    }
+    this._loadTab(this.currentBrowseTab);
   }
 
   private _showOfflineScreen(): void {
@@ -1853,12 +2037,16 @@ export class AudioInfoPlayer extends _Base {
     this.shadow.querySelectorAll<HTMLButtonElement>(".tab").forEach((b) => {
       b.classList.toggle("active", b.dataset.tab === tab);
     });
+    if (this.offline) {
+      await this._loadOfflineTab(tab);
+      return;
+    }
     this._setListContent('<div class="list-empty">Loading…</div>');
     try {
       const excl = this._getExcludedFolderPaths();
       if (tab === "albums") {
         const albums = await this.api.listAlbums(excl);
-        this._renderAlbumList(albums);
+        this._renderAlbumList(albums, false, this._savedSection("album"));
       } else if (tab === "folders") {
         const folders = await this.api.listFolders();
         this.folderCache = folders;
@@ -1872,12 +2060,15 @@ export class AudioInfoPlayer extends _Base {
             console.warn("list browser playlists:", e);
             return [];
           });
-        this._setListContent(renderPlaylistList(
-          lists,
-          local,
-          this.writable,
-          (id) => this.api.opmlExportUrl(id),
-        ));
+        this._setListContent(
+          this._savedSection("playlist") + renderPlaylistList(
+            lists,
+            local,
+            this.writable,
+            (id) => this.api.opmlExportUrl(id),
+            this.writable ? undefined : (key, name) => this._saveButton(key, name),
+          ),
+        );
       } else if (tab === "podcasts") {
         await this._loadPodcastsTab();
       } else {
@@ -1889,9 +2080,39 @@ export class AudioInfoPlayer extends _Base {
         this._renderStringList(items, tab);
       }
     } catch (e) {
-      this._setListContent(
-        `<div class="list-empty">${this._escHtml(String(e))}</div>`,
-      );
+      // The server has gone since the player started.
+      if (isUnreachable(e) && !this.writable) {
+        await this._goOffline();
+        return;
+      }
+      this._setListContent(`<div class="list-empty">${this._escHtml(String(e))}</div>`);
+    }
+  }
+
+  /** _loadOfflineTab lists what a tab has saved in this browser. */
+  private async _loadOfflineTab(tab: string): Promise<void> {
+    await this._readSaved();
+    let playable: PlaylistInfo[] = [];
+    if (tab === "playlists") {
+      // A playlist made here plays when all of its tracks are held, saved as a
+      // list or not; one already under "Saved" is not listed twice.
+      const saved = new Set(this.offlineLists.map((l) => l.id));
+      playable = (await this.browserPlaylists.playable((id) => this.offlineAudio.has(id)).catch((e) => {
+        console.warn("list browser playlists:", e);
+        return [];
+      })).filter((p) => !saved.has(`local:${p.id}`));
+    }
+    // The listener may have moved on while the browser was read.
+    if (tab !== this.currentBrowseTab || !this.offline) return;
+    if (tab === "podcasts") {
+      this._setPodcastListContent(renderOfflineList(renderSavedEpisodes([...this.saved.values()])));
+    } else if (tab === "playlists") {
+      this._setListContent(renderOfflineList(
+        this._savedSectionBody("playlist"),
+        playable.length > 0 ? renderPlaylistList([], playable, false, () => "") : "",
+      ));
+    } else {
+      this._setListContent(renderOfflineList(this._savedSectionBody("album")));
     }
   }
 
@@ -2199,16 +2420,16 @@ export class AudioInfoPlayer extends _Base {
    * directory-derived name. The visible text shows displayName; data-browse-label
    * carries it through so the drilldown header reads correctly.
    */
-  private _renderAlbumList(albums: AlbumEntry[], addAll = false): void {
+  private _renderAlbumList(albums: AlbumEntry[], addAll = false, head = ""): void {
     if (albums.length === 0) {
-      this._setListContent('<div class="list-empty">No items found</div>');
+      this._setListContent(head + '<div class="list-empty">No items found</div>');
       return;
     }
     const jumpBar = renderJumpBar(
       new Set(albums.flatMap((a) => jumpLetters(a.displayName))),
     );
     this._setListContent(
-      (addAll ? addAllBar(albums.length, true) : "") + jumpBar +
+      head + (addAll ? addAllBar(albums.length, true) : "") + jumpBar +
         albums
           .map(
             (a) =>
@@ -2223,6 +2444,7 @@ export class AudioInfoPlayer extends _Base {
               `<button class="row-add-btn" title="Add to queue" data-add-tab="albums" data-add-item="${
                 this._escAttr(a.dir)
               }">⊕</button>` +
+              (this.writable ? "" : this._saveButton(`album:${a.dir}`, a.displayName)) +
               `</div>`,
           )
           .join(""),
@@ -2331,6 +2553,10 @@ export class AudioInfoPlayer extends _Base {
         ),
       );
     } catch (e) {
+      if (isUnreachable(e) && !this.writable) {
+        await this._goOffline();
+        return;
+      }
       this._setPodcastListContent(
         renderSavedEpisodes([...this.saved.values()]) +
           `<div class="list-empty">${this._escHtml(String(e))}</div>`,
@@ -2526,6 +2752,119 @@ export class AudioInfoPlayer extends _Base {
     } catch (e) {
       console.warn("list saved episodes:", String(e));
     }
+    await this._readSavedLists();
+  }
+
+  private async _readSavedLists(): Promise<void> {
+    try {
+      if (!this.sweptSaved) {
+        this.sweptSaved = true;
+        await this.savedLists.sweep();
+      }
+      this.offlineLists = await this.savedLists.list();
+      this.offlineAudio = await this.savedLists.audio();
+    } catch (e) {
+      console.warn("list saved music:", String(e));
+    }
+  }
+
+  // ---- saved albums and playlists -----------------------------------------
+
+  private _saveButton(key: string, name: string): string {
+    const state = this.saving.get(key) ??
+      (this.saveFailed.has(key)
+        ? "failed"
+        : this.offlineLists.some((l) => l.id === key)
+        ? "saved"
+        : "");
+    return renderSaveButton(key, name, state);
+  }
+
+  private _savedSectionBody(kind: string): string {
+    const lists = this.offlineLists.filter((l) => l.kind === kind);
+    const ids = new Set(lists.flatMap((l) => l.tracks.map((t) => t.ID)));
+    let size = 0;
+    for (const id of ids) size += this.offlineAudio.get(id)?.size ?? 0;
+    const error = this.saveError
+      ? `<div class="list-empty"><span class="lib-status error">${escapeHtml(this.saveError)}</span></div>`
+      : "";
+    return error + renderSavedLists(lists, size);
+  }
+
+  /** _savedSection heads the Albums or Playlists tab of a remote listener. */
+  private _savedSection(kind: string): string {
+    if (this.writable) return "";
+    return `<div data-offline-section="${kind}">${this._savedSectionBody(kind)}</div>`;
+  }
+
+  /** _refreshSaved redraws the Save buttons and the saved list where they
+   * are, leaving the rest of what is listed as it is. */
+  private _refreshSaved(): void {
+    this.shadow.querySelectorAll<HTMLElement>("[data-offline-section]").forEach((el) => {
+      el.innerHTML = this._savedSectionBody(el.dataset.offlineSection!);
+    });
+    this.shadow.querySelectorAll<HTMLElement>("[data-offline-save]").forEach((el) => {
+      el.outerHTML = this._saveButton(el.dataset.offlineSave!, el.dataset.offlineName!);
+    });
+  }
+
+  private async _saveList(key: string, name: string): Promise<void> {
+    if (this.saving.has(key)) return;
+    this.saving.set(key, "…");
+    this.saveFailed.delete(key);
+    this.saveError = "";
+    this._refreshSaved();
+    const at = key.indexOf(":");
+    const from = key.slice(0, at), id = key.slice(at + 1);
+    try {
+      const tracks = from === "album"
+        ? await this.api.listAlbumTracks(id)
+        : from === "playlist"
+        ? await this.api.loadPlaylist(id)
+        : await this.browserPlaylists.load(id);
+      await this.savedLists.save(
+        { id: key, kind: from === "album" ? "album" : "playlist", name, tracks },
+        async (t) => {
+          const resp = await fetch(this.api.audioUrl(t.ID));
+          if (!resp.ok) throw new Error(resp.statusText);
+          return resp.blob();
+        },
+        (done, total) => {
+          this.saving.set(key, `${done}/${total}`);
+          this._refreshSaved();
+        },
+      );
+    } catch (e) {
+      const why = e instanceof DOMException && e.name === "QuotaExceededError"
+        ? "there is not enough space in this browser"
+        : String(e);
+      this.saveFailed.add(key);
+      this.saveError = `Could not save “${name}”: ${why}`;
+    }
+    this.saving.delete(key);
+    await this._readSavedLists();
+    this._refreshSaved();
+    this._prefetchNext(); // a queued copy needs no pre-fetch now
+  }
+
+  private async _handleOfflineAction(btn: HTMLElement): Promise<void> {
+    const d = btn.dataset;
+    if (d.offlineSave !== undefined) {
+      await this._saveList(d.offlineSave, d.offlineName ?? "");
+    } else if (d.offlineLoad !== undefined) {
+      const list = this.offlineLists.find((l) => l.id === d.offlineLoad);
+      if (list) this._addToQueue(list.tracks);
+    } else if (d.offlineRemove !== undefined) {
+      if (!confirm("Remove this from this browser?")) return;
+      try {
+        await this.savedLists.remove(d.offlineRemove);
+      } catch (e) {
+        this.saveError = `Could not remove it: ${String(e)}`;
+      }
+      await this._readSavedLists();
+      if (this.offline) await this._loadOfflineTab(this.currentBrowseTab);
+      else this._refreshSaved();
+    }
   }
 
   private async _saveEpisode(
@@ -2566,6 +2905,10 @@ export class AudioInfoPlayer extends _Base {
    * list of shows is what is on screen. */
   private async _savedChanged(): Promise<void> {
     await this._readSaved();
+    if (this.offline) {
+      if (this.currentBrowseTab === "podcasts") await this._loadOfflineTab("podcasts");
+      return;
+    }
     if (
       this.currentBrowseTab === "podcasts" &&
       this.shadow.querySelector("[data-saved-queue], [data-podcast-show]")
@@ -2830,10 +3173,10 @@ export class AudioInfoPlayer extends _Base {
     if (this.writable) return url;
     const streamed = this.nextTrack.take(url);
     const copy = info.SourceType === "podcast"
-      ? this.saved.get(info.ID)
-      : undefined;
+      ? this.saved.get(info.ID)?.audio
+      : this.offlineAudio.get(info.ID);
     if (this.savedUrl) URL.revokeObjectURL(this.savedUrl);
-    this.savedUrl = copy ? URL.createObjectURL(copy.audio) : "";
+    this.savedUrl = copy ? URL.createObjectURL(copy) : "";
     return this.savedUrl || streamed;
   }
 
@@ -2852,7 +3195,8 @@ export class AudioInfoPlayer extends _Base {
       ? undefined
       : this.queue[this.currentIndex + 1];
     this.nextTrack.want(
-      next && !(next.SourceType === "podcast" && this.saved.has(next.ID))
+      next &&
+        !(next.SourceType === "podcast" ? this.saved.has(next.ID) : this.offlineAudio.has(next.ID))
         ? this._audioUrlFor(next)
         : null,
       this.hasPlaybackStarted && this.audioEl.readyState === 4,
@@ -3052,6 +3396,15 @@ export class AudioInfoPlayer extends _Base {
 
     // Browse/result list clicks (delegated on list-panel)
     this.qs(".list-panel").addEventListener("click", (e: Event) => {
+      // Saving, queueing and removing saved albums and playlists.
+      const offlineBtn = (e.target as Element).closest<HTMLElement>(
+        "[data-offline-save], [data-offline-load], [data-offline-remove]",
+      );
+      if (offlineBtn) {
+        this._handleOfflineAction(offlineBtn);
+        return;
+      }
+
       // The copies kept in this browser.
       const savedBtn = (e.target as Element).closest<HTMLElement>(
         "[data-saved-queue], [data-saved-listen], [data-saved-unlisten], " +
@@ -3537,14 +3890,11 @@ export class AudioInfoPlayer extends _Base {
       shareBtn.disabled = true;
       shareBtn.textContent = "Sharing";
       setStatusKind(shareStatus, "ok");
-      shareStatus.innerHTML =
-        `<span class="share-url-text">${this._escHtml(s.share_url)}</span> ` +
-        `<button class="share-copy-btn lib-btn">Copy</button> ` +
-        `<button class="share-disable-btn lib-btn">Disable</button>`;
+      shareStatus.innerHTML = renderShareStatus(s);
       shareStatus.querySelector(".share-copy-btn")?.addEventListener(
         "click",
         () => {
-          navigator.clipboard?.writeText(s.share_url).catch(() => {});
+          navigator.clipboard?.writeText(shareCopyAddress(s)).catch(() => {});
         },
       );
       shareStatus.querySelector(".share-disable-btn")?.addEventListener(
@@ -3992,6 +4342,7 @@ export class AudioInfoPlayer extends _Base {
         .msg { text-align: center; color: #555; }
         .msg h2 { margin: 0 0 8px; font-size: 18px; color: #1a1a1a; }
         .msg p  { margin: 0; font-size: 13px; }
+        :host(.dark) .msg, :host(.dark) .msg h2 { color: #e6e6e6; }
       </style>
       <div class="msg">
         <h2>Server is shutting down</h2>
@@ -4222,16 +4573,201 @@ export class AudioInfoPlayer extends _Base {
   }
 
   private _escHtml(s: string): string {
-    return s
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+    return escapeHtml(s);
   }
 
   private _escAttr(s: string): string {
     return s.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
+}
+
+/** shareCopyAddress is the address Copy gives for a shared server: HTTPS by
+ * computer name, or by IP address when there is no name.
+ *
+ * Parameters:
+ *   s (ShareStatus) — the server's sharing state
+ *
+ * Returns:
+ *   string — the address
+ *
+ * Example:
+ *   shareCopyAddress(status); // "https://harvey.local:8443"
+ */
+export function shareCopyAddress(s: ShareStatus): string {
+  return s.https_name_url || s.https_url;
+}
+
+/** renderShareStatus is the Sharing panel of a shared server: the HTTPS
+ * addresses, the plain one, Copy and Disable.
+ *
+ * Parameters:
+ *   s (ShareStatus) — the server's sharing state
+ *
+ * Returns:
+ *   string — HTML
+ *
+ * Example:
+ *   element.innerHTML = renderShareStatus(status);
+ */
+export function renderShareStatus(s: ShareStatus): string {
+  const addresses = [s.https_name_url, s.https_url, s.share_url]
+    .filter((a) => a)
+    .map((a) => `<span class="share-url-text">${escapeHtml(a)}</span>`)
+    .join("");
+  return `${addresses}<button class="share-copy-btn lib-btn">Copy</button> ` +
+    `<button class="share-disable-btn lib-btn">Disable</button>`;
+}
+
+
+/** isOwnerHost reports whether a page's host name is this computer's own, so
+ * whoever sees it is the owner.
+ *
+ * Parameters:
+ *   hostname (string) — location.hostname
+ *
+ * Returns:
+ *   boolean — true for localhost, 127.0.0.1 and [::1]
+ *
+ * Example:
+ *   isOwnerHost("harvey.local"); // false
+ */
+export function isOwnerHost(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
+}
+
+/** isUnreachable reports whether a request failed because no answer came, as
+ * against the server answering with an error.
+ *
+ * Parameters:
+ *   e (unknown) — what fetch, or the API client, threw
+ *
+ * Returns:
+ *   boolean — true for a network failure or a time out
+ *
+ * Example:
+ *   isUnreachable(new TypeError("NetworkError")); // true
+ */
+export function isUnreachable(e: unknown): boolean {
+  return e instanceof TypeError ||
+    (e instanceof DOMException && (e.name === "TimeoutError" || e.name === "AbortError"));
+}
+
+/** renderOfflineNote is the line shown over the player while the server is out
+ * of reach.
+ *
+ * Returns:
+ *   string — HTML
+ *
+ * Example:
+ *   element.innerHTML = renderOfflineNote();
+ */
+export function renderOfflineNote(): string {
+  return `<div class="offline-note">Offline: the server can't be reached. ` +
+    `<button class="offline-retry-btn lib-btn">Retry</button></div>`;
+}
+
+/** renderSaveButton is the Save button of an album or a playlist.
+ *
+ * Parameters:
+ *   key   (string) — what to save: "album:DIR", "playlist:ID" or "local:ID"
+ *   name  (string) — what it is listed as
+ *   state (string) — "" not saved, "saved", "failed", or how far a save has got
+ *
+ * Returns:
+ *   string — HTML
+ *
+ * Example:
+ *   row += renderSaveButton("album:Music/A", "A", "");
+ */
+export function renderSaveButton(key: string, name: string, state: string): string {
+  const [label, title] = state === ""
+    ? ["⬇ Save", "Save in this browser"]
+    : state === "saved"
+    ? ["✓ Saved", "Save again to take up changes"]
+    : state === "failed"
+    ? ["⚠ Not saved", "Try again"]
+    : [state, "Saving"];
+  const busy = !["", "saved", "failed"].includes(state);
+  return `<button class="podcast-ep-btn offline-save-btn" title="${title}" data-offline-save="${
+    escapeHtml(key)
+  }" data-offline-name="${escapeHtml(name)}"${busy ? " disabled" : ""}>${escapeHtml(label)}</button>`;
+}
+
+/** renderSavedLists draws the saved albums or playlists.
+ *
+ * Parameters:
+ *   lists (SavedList[]) — the lists, in the order to show them
+ *   size  (number)      — the bytes their audio takes, shared tracks once
+ *
+ * Returns:
+ *   string — HTML, or "" when nothing is saved
+ *
+ * Example:
+ *   html = renderSavedLists(await saved.list(), await saved.size()) + html;
+ */
+export function renderSavedLists(lists: SavedList[], size: number): string {
+  if (lists.length === 0) return "";
+  const rows = lists.map((l) => {
+    const id = escapeHtml(l.id);
+    const count = `${l.tracks.length} track${l.tracks.length !== 1 ? "s" : ""}`;
+    return `<div class="list-item">` +
+      `<div class="list-item-main">` +
+      `<div class="list-item-title">${escapeHtml(l.name)}</div>` +
+      `<div class="list-item-sub">${count} · ${formatPodcastSize(l.size)}</div>` +
+      `</div>` +
+      `<button class="podcast-ep-btn" title="Add to the play queue" data-offline-load="${id}">⊕ Queue</button>` +
+      `<button class="podcast-ep-remove-btn" title="Remove from this browser" data-offline-remove="${id}">✕</button>` +
+      `</div>`;
+  }).join("");
+  return `<div class="search-group">` +
+    `<div class="search-group-header"><span class="search-group-label">Saved in this browser (${lists.length} · ${
+      formatPodcastSize(size)
+    })</span></div>` +
+    rows +
+    `</div>`;
+}
+
+/** applyOfflineView hides what needs the server: the Artists, Genres, Titles
+ * and Folders tabs, the search box and the Library panel. With offline false it
+ * shows them again.
+ *
+ * Parameters:
+ *   root    (ParentNode) — the player's shadow root
+ *   offline (boolean)    — whether the server is out of reach
+ *
+ * Example:
+ *   applyOfflineView(this.shadowRoot!, true);
+ */
+export function applyOfflineView(root: ParentNode, offline: boolean): void {
+  const needsServer = [
+    '.tab[data-tab="artists"]',
+    '.tab[data-tab="genres"]',
+    '.tab[data-tab="titles"]',
+    '.tab[data-tab="folders"]',
+    ".search-bar",
+    ".library-panel",
+  ];
+  for (const sel of needsServer) {
+    const el = root.querySelector(sel);
+    if (offline) el?.setAttribute("hidden", "");
+    else el?.removeAttribute("hidden");
+  }
+}
+
+/** renderOfflineList is a tab with no server: its sections of saved things, or
+ * that there are none.
+ *
+ * Parameters:
+ *   sections (...string) — HTML, "" for an empty one
+ *
+ * Returns:
+ *   string — HTML
+ *
+ * Example:
+ *   this._setListContent(renderOfflineList(savedAlbums));
+ */
+export function renderOfflineList(...sections: string[]): string {
+  return sections.join("") || '<div class="list-empty">Nothing is saved in this browser</div>';
 }
 
 // Register the element only in browser environments.

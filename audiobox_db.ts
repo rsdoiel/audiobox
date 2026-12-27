@@ -1,10 +1,30 @@
-// audiobox_db.ts is the browser database a remote listener's playlists and
-// saved episodes are kept in, one per server address.
+// audiobox_db.ts is the browser database a remote listener's playlists, saved
+// episodes and saved albums and playlists are kept in, one per server address.
 
 const DB_NAME = "audiobox";
-/** 1 had playlists; 2 adds episodes. */
-const DB_VERSION = 2;
-const STORES = ["playlists", "episodes"];
+/** 1 had playlists; 2 adds episodes; 3 adds saved lists and their tracks. */
+const DB_VERSION = 3;
+const STORES = ["playlists", "episodes", "saved", "tracks"];
+
+/** upgradeStores makes the object stores an older database lacks; those it has
+ * keep what is in them.
+ *
+ * Parameters:
+ *   db — the database being upgraded
+ *
+ * Example:
+ *   req.onupgradeneeded = () => upgradeStores(req.result);
+ */
+export function upgradeStores(db: {
+  objectStoreNames: { contains(name: string): boolean };
+  createObjectStore(name: string, options: { keyPath: string }): unknown;
+}): void {
+  for (const name of STORES) {
+    if (!db.objectStoreNames.contains(name)) {
+      db.createObjectStore(name, { keyPath: "id" });
+    }
+  }
+}
 
 let db: Promise<IDBDatabase> | undefined;
 
@@ -13,13 +33,7 @@ let db: Promise<IDBDatabase> | undefined;
 function openDB(): Promise<IDBDatabase> {
   return db ??= new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
-    req.onupgradeneeded = () => {
-      for (const name of STORES) {
-        if (!req.result.objectStoreNames.contains(name)) {
-          req.result.createObjectStore(name, { keyPath: "id" });
-        }
-      }
-    };
+    req.onupgradeneeded = () => upgradeStores(req.result);
     req.onsuccess = () => {
       // A newer page asking to upgrade must not be held up by this one.
       req.result.onversionchange = () => {
@@ -63,7 +77,7 @@ export function memoryStore<T extends { id: string }>(): StoreBackend<T> {
 /** indexedStore keeps records in one object store of the "audiobox" database.
  *
  * Parameters:
- *   name (string) — "playlists" or "episodes"
+ *   name (string) — "playlists", "episodes", "saved" or "tracks"
  *
  * Returns:
  *   StoreBackend — a change resolves once its transaction has committed
@@ -96,3 +110,4 @@ export function indexedStore<T extends { id: string }>(
     },
   };
 }
+

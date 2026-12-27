@@ -44,6 +44,67 @@ shut it down. Sharing lasts for one run: a plain <code>audiobox</code>
 is never shared. To serve your home network from a second audiobox
 running as a service, see <a href="audiobox-server.7.html">audiobox
 server</a>.</p>
+<h2 id="dark-display">Dark display</h2>
+<p>The button in the player's header switches between the light and dark
+display. Each browser remembers its own choice. The header also shows
+the version of audiobox you are using.</p>
+<h2 id="listening-away-from-the-server-experimental">Listening away from
+the server (experimental)</h2>
+<p>A phone or another computer can save albums, playlists and podcast
+episodes from your shared audiobox and play them with no connection to
+it. This is experimental. It is expected to work in Firefox; Chrome and
+other browsers may not work offline.</p>
+<h3 id="set-up-the-phone">Set up the phone</h3>
+<ol type="1">
+<li>On the computer with the music, run
+<code>audiobox server share</code> (or press <strong>Share</strong> in
+the player).</li>
+<li>On the phone, on the same network, open the <code>https</code>
+address it shows, such as <code>https://harvey.local:8443</code>. If the
+phone cannot find the name, use the <code>https</code> IP address.</li>
+<li>Firefox warns of a security risk, because audiobox made the
+certificate itself and no certificate authority has signed it. Choose
+<strong>Advanced</strong>, then <strong>Accept the Risk and
+Continue</strong>.</li>
+<li>If you like, add the page to the home screen from Firefox's menu, so
+it opens like an app.</li>
+</ol>
+<h3 id="save-while-you-are-home">Save while you are home</h3>
+<ul>
+<li><strong>Albums and playlists:</strong> press <strong>⬇ Save</strong>
+beside one. The button counts the tracks as they are stored and then
+reads <strong>✓ Saved</strong>. Press it again to take up changes to a
+playlist.</li>
+<li><strong>Podcast episodes:</strong> press <strong>⬇ Save</strong>
+beside a downloaded episode.</li>
+</ul>
+<p><strong>Saved in this browser</strong>, at the top of each of those
+tabs, shows what you have saved and the space it uses, and removes it. A
+track in two saved lists is stored once.</p>
+<h3 id="away-from-home">Away from home</h3>
+<p>Open the player. It says it is offline and shows the
+<strong>Albums</strong>, <strong>Playlists</strong> and
+<strong>Podcasts</strong> tabs, listing what is saved. A playlist you
+made on the phone is listed too when all of its tracks are saved. When
+the server can be reached again the whole library returns;
+<strong>Retry</strong> asks at once.</p>
+<h3 id="things-to-know">Things to know</h3>
+<ul>
+<li><strong>The warning comes back</strong> when the certificate is
+replaced: after a year, or after the computer's name or IP address
+changes, the next time sharing starts. Accept it again.</li>
+<li><strong>Saved music belongs to the address</strong> you saved it
+from. Music saved at the name is not there at the IP address. Use the
+name where you can, since it stays the same when the router gives the
+computer a new IP address.</li>
+<li><strong>The browser may delete saved music</strong> when the phone
+runs low on space.</li>
+<li>A plain <code>http</code> address still plays music, but cannot be
+used offline.</li>
+<li>To move the HTTPS port:
+<code>audiobox config set httpsPort 9443</code>, then start the server
+again.</li>
+</ul>
 <h2 id="using-audiobox-from-a-markdown-browser">Using audiobox from a
 Markdown browser</h2>
 <p>The server that opens the player also answers Markdown browsers such

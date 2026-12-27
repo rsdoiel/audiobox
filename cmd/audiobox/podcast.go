@@ -20,7 +20,7 @@ import (
 )
 
 // podcastSubcommands is the closed vocabulary of `audiobox podcast`.
-const podcastSubcommands = "list, add, remove, sync, get, get-since, get-range, mark, delete, migrate, sweep"
+const podcastSubcommands = "list, add, remove, unsubscribe, sync, get, get-since, get-range, mark, delete, migrate, sweep"
 
 // The command line states its own network limits, since the server's client
 // (http.DefaultClient) has none. A feed is small; an episode can be large.
@@ -126,8 +126,8 @@ func checkPodcastArgs(args []string) error {
 		if strings.TrimSpace(rest[0]) == "" || strings.TrimSpace(rest[1]) == "" {
 			return usagef("podcast add needs a LABEL and a FEED_URL that are not blank")
 		}
-	case "remove":
-		_, _, err := parseRemoveArgs(rest)
+	case "remove", "unsubscribe":
+		_, _, err := parseRemoveArgs(sub, rest)
 		return err
 	case "sync", "sweep":
 		return exactArgs("podcast "+sub, rest, 0, 0, "no arguments")
@@ -195,8 +195,8 @@ func handlePodcast(col *audiobox.Collection, args []string, format OutputFormat)
 		}
 		fmt.Printf("Subscribed to %q; run \"podcast sync\" to fetch its episodes.\n", rest[0])
 		return nil
-	case "remove":
-		label, yes, _ := parseRemoveArgs(rest) // checkPodcastArgs has accepted it
+	case "remove", "unsubscribe":
+		label, yes, _ := parseRemoveArgs(sub, rest) // checkPodcastArgs has accepted it
 		return podcastRemove(col, label, yes, format)
 	case "sync":
 		return podcastSync(col, format)
@@ -250,25 +250,26 @@ func episodeErr(what, id string, err error) error {
 	return fmt.Errorf("%s: %w", what, err)
 }
 
-// parseRemoveArgs splits the arguments of podcast remove into the LABEL and
+// parseRemoveArgs splits the arguments of podcast remove (verb is that, or
+// unsubscribe, for the messages) into the LABEL and
 // the one option, --yes (or -yes), which may come first or last.
-func parseRemoveArgs(args []string) (label string, yes bool, err error) {
+func parseRemoveArgs(verb string, args []string) (label string, yes bool, err error) {
 	var names []string
 	for _, a := range args {
 		switch {
 		case a == "--yes" || a == "-yes":
 			if yes {
-				return "", false, usagef("podcast remove: --yes given twice")
+				return "", false, usagef("podcast %s: --yes given twice", verb)
 			}
 			yes = true
 		case strings.HasPrefix(a, "-") && len(a) > 1:
-			return "", false, usagef("podcast remove has one option, --yes (got %q)", a)
+			return "", false, usagef("podcast %s has one option, --yes (got %q)", verb, a)
 		default:
 			names = append(names, a)
 		}
 	}
 	if len(names) != 1 || strings.TrimSpace(names[0]) == "" {
-		return "", false, usagef("podcast remove needs one LABEL that is not blank")
+		return "", false, usagef("podcast %s needs one LABEL that is not blank", verb)
 	}
 	return names[0], yes, nil
 }
@@ -304,6 +305,22 @@ func podcastRemove(col *audiobox.Collection, label string, yes bool, format Outp
 	return nil
 }
 
+// showID writes a show's name, which is its ID, so that it can be pasted
+// into a command: bare when it is safe, else in double quotes (which cmd and
+// PowerShell also take), else in single quotes for a POSIX shell.
+func showID(label string) string {
+	switch {
+	case bareShowName.MatchString(label):
+		return label
+	case !strings.ContainsAny(label, "\"$`\\!"):
+		return `"` + label + `"`
+	default:
+		return "'" + strings.ReplaceAll(label, "'", `'\''`) + "'"
+	}
+}
+
+var bareShowName = regexp.MustCompile(`^[\p{L}\p{N}._][\p{L}\p{N}._-]*$`)
+
 func podcastListShows(col *audiobox.Collection, format OutputFormat) error {
 	shows, err := col.ListPodcastShows()
 	if err != nil {
@@ -311,7 +328,7 @@ func podcastListShows(col *audiobox.Collection, format OutputFormat) error {
 	}
 	printList(format, "shows", "show", shows, func() {
 		for _, s := range shows {
-			fmt.Printf("%s (%d episodes)  %s\n", s.Label, s.EpisodeCount, s.FeedURL)
+			fmt.Printf("%s (%d episodes)  %s\n", showID(s.Label), s.EpisodeCount, s.FeedURL)
 			if s.LastError != "" {
 				fmt.Printf("  last sync failed: %s\n", s.LastError)
 			}

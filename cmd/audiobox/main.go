@@ -105,7 +105,7 @@ playlist list|show|save|delete|export|import
 : Work with saved playlists, including OPML export and import; see
   "{app_name} help playlist".
 
-podcast list|add|remove|sync|get|get-since|get-range|mark|delete|migrate|sweep
+podcast list|add|remove|unsubscribe|sync|get|get-since|get-range|mark|delete|migrate|sweep
 : Subscribe to podcasts, sync feeds and manage episodes; see
   "{app_name} help podcast".
 
@@ -275,6 +275,9 @@ audioDir
 
 port
 : the server's port (default 8010)
+
+httpsPort
+: the port a shared server answers HTTPS on (default 8443)
 
 podcastFolder
 : where subscriptions and downloads are kept, inside the audio folder:
@@ -705,7 +708,9 @@ corsOrigin names one.
 # SHARING (LAN access)
 
 A shared server is bound to 0.0.0.0:PORT, so other devices on the same network
-can reach it. They get read-only access (browse and stream); changes (scan,
+can reach it. It also answers HTTPS on that address, port 8443 (httpsPort),
+with a self-signed certificate it makes, so a browser warns the first time.
+They get read-only access (browse and stream); changes (scan,
 sweep, switching sharing) are restricted to 127.0.0.1.
 
 The player shows a listener on another device only the controls that work for
@@ -720,8 +725,40 @@ or the player's Share button.
 
 IP_ADDRESS is saved as shareAddress in audio.yaml. Without one, the saved
 address is used while this machine still has it, and otherwise the address of
-its current network connection (the default route), which is then saved. The
-address by name (NAME.local) is printed too. With no network it exits 69.
+its current network connection (the default route), which is then saved. With
+no network it exits 69.
+
+The addresses are printed with the one to give out first: HTTPS by name
+(https://NAME.local:8443), then HTTPS by IP address, then plain HTTP. With no
+readable name the IP addresses are printed alone. Copy in the player gives the
+first.
+
+# OFFLINE LISTENING
+
+A phone or another computer can save music and podcast episodes from a shared
+server and play them away from it. This is experimental. Firefox is expected;
+Chrome and other browsers may not work offline.
+
+1. Share the server, and on the phone open the https address, such as
+   https://NAME.local:8443.
+2. The browser warns about the certificate, which audiobox made itself. In
+   Firefox choose "Advanced", then "Accept the Risk and Continue".
+3. Add the page to the home screen from the browser's menu, if you wish.
+4. While the server can be reached, press Save on an album, a playlist or a
+   downloaded podcast episode.
+
+Away from the server the player shows the Albums, Playlists and Podcasts tabs,
+listing what is saved; a playlist kept in that browser is listed too when all
+of its tracks are saved. Save a playlist again to take up changes made to it.
+
+The certificate lasts one year. The warning comes back when it is replaced:
+after a year, or when the computer's name or IP address has changed, the next
+time sharing starts. What is saved belongs to the address it was saved from,
+so keep using one address: the name stays the same when the router gives the
+computer another IP address. A browser short of space may delete what it has
+saved.
+
+Plain http addresses still play music, but cannot be used offline.
 
 # EXAMPLES
 
@@ -819,6 +856,7 @@ author: R. S. Doiel
     {app_name} podcast list [SHOW]
     {app_name} podcast add LABEL FEED_URL
     {app_name} podcast remove LABEL [--yes]
+    {app_name} podcast unsubscribe LABEL [--yes]
     {app_name} podcast sync
     {app_name} podcast get ID
     {app_name} podcast get-since SHOW DATE
@@ -834,7 +872,10 @@ The same podcast feature the web player has.
 
 list
 : prints the subscribed shows with their episode counts and the last
-  sync error, or, given a SHOW label, that show's episodes, newest
+  sync error. The name that starts each line is the show's ID, the SHOW
+  or LABEL the other subcommands take; it is printed in quotes when a
+  shell needs them, and must match exactly, capitals included. The URL
+  is the feed, not an ID. Or, given a SHOW label, that show's episodes, newest
   first: ID, status, listened and keep flags, date published, size,
   duration, title. The date is UTC; when the date where you are
   differs, it follows in parentheses. The size is what the feed
@@ -844,7 +885,7 @@ add
 : subscribes to a feed under LABEL (it is added to subscriptions.md in
   the podcast folder: Podcasts, or podcastFolder in audio.yaml).
 
-remove
+remove, unsubscribe
 : unsubscribes and deletes the show's episodes and files, except those
   marked keep, and the folder left empty. Without --yes it only says how
   many would be deleted and changes nothing; a show with no episodes is
@@ -1462,7 +1503,7 @@ func serverError(err error, port int) error {
 	case err == nil:
 		return nil
 	case errors.Is(err, audiobox.ErrListen):
-		return classErrorf(classUnavailable, "cannot use port %d: %w; set another with: %s config set port N", port, err, programName())
+		return classErrorf(classUnavailable, "cannot use port %d: %w; set another with: %s config set port N (or httpsPort N for the HTTPS one)", port, err, programName())
 	}
 	return fmt.Errorf("server: %w", err)
 }
@@ -1534,10 +1575,13 @@ func handleServerShare(col *audiobox.Collection, shareAddr string) error {
 		}
 	}
 
-	logger.Printf("sharing on http://%s:%d (full access at http://127.0.0.1:%d)", shareAddr, port, port)
-	if byName := audiobox.ShareNameURL(port); byName != "" {
-		logger.Printf("by name, where the network resolves it: %s", byName)
+	links := audiobox.NewShareLinks(shareAddr, port, col.HTTPSPort())
+	label := "sharing on "
+	for _, a := range append(links.HTTPSAddresses(), links.HTTPAddresses()...) {
+		logger.Printf("%s%s", label, a)
+		label = "       and "
 	}
+	logger.Printf("full access at http://127.0.0.1:%d", port)
 	url := fmt.Sprintf("http://127.0.0.1:%d", port)
 	openWhenServing(cfg, url, logger)
 	return serverError(col.ServeShared(logger, shareAddr), port)

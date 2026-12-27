@@ -170,6 +170,7 @@ func Settings() (string, []Setting, error) {
 	return home, []Setting{
 		{"audioDir", cfg.AudioDir},
 		{"port", strconv.Itoa(port)},
+		{"httpsPort", strconv.Itoa(c.HTTPSPort())},
 		{"podcastFolder", c.PodcastFolder()},
 		{"openBrowser", strconv.FormatBool(cfg.OpensBrowser())},
 		{"shareAddress", cfg.ShareAddress},
@@ -223,6 +224,15 @@ func ChangeSetting(key, value string) error {
 			return bad("port must be from 1 to 65535 (got %d)", n)
 		}
 		cfg.Port = n
+	case "httpsPort":
+		n, err := number()
+		if err != nil {
+			return err
+		}
+		if n < 1 || n > 65535 {
+			return bad("httpsPort must be from 1 to 65535 (got %d)", n)
+		}
+		cfg.HTTPSPort = n
 	case "podcastFolder":
 		if err := checkPodcastFolder(value); err != nil {
 			return &ArgError{Err: err}

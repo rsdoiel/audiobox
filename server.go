@@ -49,20 +49,53 @@ var ErrListen = errors.New("cannot listen")
 
 // listenRequest asks the listenerManager to swap to a new bind address.
 type listenRequest struct {
-	addr      string       // TCP address, e.g. "127.0.0.1:8010" or "0.0.0.0:8010"
-	sharing   bool         // new sharing value to record in shareState
-	shareAddr string       // human-readable LAN address stored in shareState
+	addr      string        // TCP address, e.g. "127.0.0.1:8010" or "0.0.0.0:8010"
+	sharing   bool          // new sharing value to record in shareState
+	shareAddr string        // human-readable LAN address stored in shareState
 	done      chan struct{} // closed by manager after state is updated
 }
 
 // listenerManager owns a single http.Server goroutine and can hot-swap its
-// bind address by receiving listenRequests over ctrl.
+// bind address by receiving listenRequests over ctrl. While shared, the same
+// server also answers HTTPS on the share address.
 type listenerManager struct {
 	port    int
 	handler http.Handler
 	ctrl    chan listenRequest
 	state   *shareState
 	logger  *log.Logger
+	// https listens for HTTPS on a share address.
+	https func(shareAddr string) (net.Listener, error)
+}
+
+// listening is what the server listens on: addr for HTTP and, when shareAddr
+// is not empty, HTTPS there too.
+type listening struct {
+	addr      string
+	shareAddr string
+}
+
+// start listens on all of l, or on none of it, and serves.
+func (lm *listenerManager) start(l listening) (*http.Server, error) {
+	plain, err := net.Listen("tcp", l.addr)
+	if err != nil {
+		return nil, fmt.Errorf("%w on %s: %w", ErrListen, l.addr, err)
+	}
+	var secure net.Listener
+	if l.shareAddr != "" {
+		if secure, err = lm.https(l.shareAddr); err != nil {
+			plain.Close() //nolint:errcheck
+			return nil, err
+		}
+	}
+	srv := &http.Server{Handler: lm.handler, ErrorLog: lm.logger}
+	lm.logger.Printf("audiobox server listening on http://%s", l.addr)
+	go srv.Serve(plain) //nolint:errcheck
+	if secure != nil {
+		lm.logger.Printf("audiobox server listening on https://%s", secure.Addr())
+		go srv.Serve(secure) //nolint:errcheck
+	}
+	return srv, nil
 }
 
 // closeServer stops srv, giving requests in flight five seconds to finish and
@@ -79,21 +112,23 @@ func closeServer(srv *http.Server, logger *log.Logger) error {
 	return err
 }
 
-// run starts the initial listener and blocks until shutdownCh is closed. An
+// run starts the initial listeners and blocks until shutdownCh is closed. An
 // address it cannot listen on at the start is returned as ErrListen.
 // On each listenRequest the current server is cleanly shut down and a new
 // one is started on the requested address before state is updated.
 func (lm *listenerManager) run(initialAddr string, shutdownCh <-chan struct{}) error {
+	current := listening{addr: initialAddr}
+	lm.state.mu.RLock()
+	if lm.state.sharing {
+		current.shareAddr = lm.state.shareAddr
+	}
+	lm.state.mu.RUnlock()
 	// Listen before serving, so a taken port is an error and not a server
 	// that runs on with nothing listening.
-	listener, err := net.Listen("tcp", initialAddr)
+	srv, err := lm.start(current)
 	if err != nil {
-		return fmt.Errorf("%w on %s: %w", ErrListen, initialAddr, err)
+		return err
 	}
-	srv := &http.Server{Handler: lm.handler}
-	lm.logger.Printf("audiobox server listening on http://%s", initialAddr)
-	go srv.Serve(listener) //nolint:errcheck
-	current := initialAddr
 
 	for {
 		select {
@@ -103,19 +138,21 @@ func (lm *listenerManager) run(initialAddr string, shutdownCh <-chan struct{}) e
 			}
 			// An address that cannot be listened on leaves the server, and
 			// what it reports, as they were.
-			next, err := net.Listen("tcp", req.addr)
-			changed := err == nil
-			if !changed {
-				lm.logger.Printf("cannot listen on %s: %v", req.addr, err)
-				if next, err = net.Listen("tcp", current); err != nil {
-					return fmt.Errorf("%w on %s: %w", ErrListen, current, err)
-				}
-			} else {
-				current = req.addr
+			wanted := listening{addr: req.addr}
+			if req.sharing {
+				wanted.shareAddr = req.shareAddr
 			}
-			srv = &http.Server{Handler: lm.handler}
-			lm.logger.Printf("audiobox server listening on http://%s", current)
-			go srv.Serve(next) //nolint:errcheck
+			next, err := lm.start(wanted)
+			changed := err == nil
+			if changed {
+				current = wanted
+			} else {
+				lm.logger.Printf("%v", err)
+				if next, err = lm.start(current); err != nil {
+					return err
+				}
+			}
+			srv = next
 			if changed {
 				lm.state.mu.Lock()
 				lm.state.sharing = req.sharing
@@ -191,6 +228,7 @@ func (c *Collection) serve(logger *log.Logger, shareAddr string) error {
 		ctrl:   make(chan listenRequest, 1),
 		state:  ss,
 		logger: logger,
+		https:  c.httpsListener,
 	}
 
 	handler, err := c.newHandler(logger, lm, ss, shutdownCh, port)
@@ -264,7 +302,7 @@ func (c *Collection) newHandler(logger *log.Logger, lm *listenerManager, ss *sha
 	mux.HandleFunc("GET /api/audio/{id}", c.handleAudio(logger))
 	mux.HandleFunc("GET /api/help", handleAPIHelp())
 	mux.HandleFunc("POST /api/shutdown", handleShutdown(shutdownCh, logger))
-	mux.HandleFunc("GET /api/share/status", handleShareStatus(ss, port))
+	mux.HandleFunc("GET /api/share/status", handleShareStatus(ss, port, c.HTTPSPort()))
 	mux.HandleFunc("GET /api/share/addresses", handleShareAddresses())
 	mux.HandleFunc("POST /api/share/on", c.handleShareOn(lm, logger))
 	mux.HandleFunc("POST /api/share/off", c.handleShareOff(lm, logger))
@@ -277,20 +315,22 @@ func (c *Collection) newHandler(logger *log.Logger, lm *listenerManager, ss *sha
 	mux.HandleFunc("GET /api/playlists/{id}/opml", c.handleExportPlaylistOPML(logger))
 	mux.HandleFunc("POST /api/playlists/import-opml", c.handleImportPlaylistOPML(logger))
 
-	var player http.Handler
+	var files fs.FS
 	if c.cfg.Htdocs != "" {
-		player = http.FileServer(http.Dir(c.cfg.Htdocs))
+		files = os.DirFS(c.cfg.Htdocs)
 	} else {
 		sub, err := fs.Sub(embeddedHtdocs, "htdocs")
 		if err != nil {
 			return nil, fmt.Errorf("embedded htdocs: %w", err)
 		}
-		player = http.FileServer(http.FS(sub))
+		files = sub
 	}
+	player := http.FileServer(http.FS(files))
+	mux.HandleFunc("GET /sw.js", handleServiceWorker(files))
 	c.registerMarkdownRoutes(mux, logger, player)
 	mux.Handle("/", player)
 
-	return hostMiddleware(port, ss, machineHostNames(), logger,
+	return hostMiddleware(port, c.HTTPSPort(), ss, machineHostNames(), logger,
 		crossSiteMiddleware(c.cfg.CORSOrigin, logger, remoteAccessMiddleware(corsMiddleware(c.cfg.CORSOrigin, mux)))), nil
 }
 
@@ -401,7 +441,8 @@ func machineHostNames() []string {
  * included, and every method.
  *
  * Parameters:
- *   port   (int)          — the port the server listens on
+ *   port   (int)          — the port the server listens on for HTTP
+ *   sport  (int)          — the port it answers HTTPS on
  *   ss     (*shareState)  — read for whether share mode is on
  *   names  ([]string)     — the machine's own names
  *   logger (*log.Logger)  — receives a line for each refused request
@@ -411,14 +452,18 @@ func machineHostNames() []string {
  *   http.Handler — next, behind the check
  *
  * Example:
- *   h := hostMiddleware(8010, ss, machineHostNames(), logger, mux)
+ *   h := hostMiddleware(8010, 8443, ss, machineHostNames(), logger, mux)
  */
-func hostMiddleware(port int, ss *shareState, names []string, logger *log.Logger, next http.Handler) http.Handler {
+func hostMiddleware(port, sport int, ss *shareState, names []string, logger *log.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ss.mu.RLock()
 		sharing := ss.sharing
 		ss.mu.RUnlock()
-		if !hostAllowed(r.Host, port, sharing, names) {
+		want := port
+		if r.TLS != nil {
+			want = sport
+		}
+		if !hostAllowed(r.Host, want, sharing, names) {
 			logger.Printf("refused %s %s for Host %q", r.Method, r.URL.Path, r.Host)
 			writeJSONError(w, http.StatusForbidden, "host not allowed")
 			return
@@ -519,6 +564,29 @@ func remoteAccessMiddleware(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// handleServiceWorker serves the player's sw.js with the server's version
+// written into it, so the browser takes a new release's worker as new.
+func handleServiceWorker(files fs.FS) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		src, err := fs.ReadFile(files, "sw.js")
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		io.WriteString(w, strings.ReplaceAll(string(src), "__AUDIOBOX_VERSION__", Version)) //nolint:errcheck
+	}
+}
+
+// baseURL is the address a request was made to, for the links a page gives.
+func baseURL(r *http.Request) string {
+	if r.TLS != nil {
+		return "https://" + r.Host
+	}
+	return "http://" + r.Host
 }
 
 // writeJSON serialises v as indented JSON.
@@ -727,20 +795,22 @@ func (c *Collection) handleQueryTracks(logger *log.Logger) http.HandlerFunc {
 	}
 }
 
-func handleShareStatus(ss *shareState, port int) http.HandlerFunc {
+func handleShareStatus(ss *shareState, port, sport int) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ss.mu.RLock()
 		sharing := ss.sharing
 		addr := ss.shareAddr
 		ss.mu.RUnlock()
-		shareURL := ""
+		var links ShareLinks
 		if sharing && addr != "" {
-			shareURL = fmt.Sprintf("http://%s:%d", addr, port)
+			links = NewShareLinks(addr, port, sport)
 		}
 		writeJSON(w, map[string]any{
-			"sharing":       sharing,
-			"share_address": addr,
-			"share_url":     shareURL,
+			"sharing":        sharing,
+			"share_address":  addr,
+			"share_url":      links.HTTP,
+			"https_url":      links.HTTPS,
+			"https_name_url": links.HTTPSName,
 		})
 	}
 }
@@ -761,8 +831,8 @@ func (c *Collection) handleShareOn(lm *listenerManager, logger *log.Logger) http
 		var body struct {
 			Address string `json:"address"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Address == "" {
-			writeJSONError(w, http.StatusBadRequest, "address required")
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || net.ParseIP(body.Address).To4() == nil {
+			writeJSONError(w, http.StatusBadRequest, "an IPv4 address is required")
 			return
 		}
 		if err := c.SetShareAddress(body.Address); err != nil {
@@ -1827,7 +1897,7 @@ Returns 403 if the file is outside the collection's audioDir.
 ## Share
 
 ` + "```" + `
-GET  /api/share/status     — {sharing, share_address, share_url}
+GET  /api/share/status     — {sharing, share_address, share_url, https_url, https_name_url}
 GET  /api/share/addresses  — []string of available LAN IPv4 addresses
 POST /api/share/on         — body: {"address":"192.168.1.5"}; responds immediately with {status, poll_url}
 POST /api/share/off        — responds immediately with {status, poll_url}
@@ -1835,6 +1905,9 @@ POST /api/share/off        — responds immediately with {status, poll_url}
 
 share/on and share/off restart the listener asynchronously. Poll share/status until
 sharing changes. POST endpoints are blocked (403) for non-loopback clients.
+
+While shared, the server also answers HTTPS on the share address, on httpsPort
+(default 8443), with a self-signed certificate it keeps in its home folder.
 
 ## Playlists
 
@@ -1905,7 +1978,8 @@ the address BonBon adds ?q=WORDS to. Both use the Host of the request.
 
 Every request, to every route, is answered only when its Host header names the server: an IP
 address (but not 0.0.0.0 or ::), localhost, or, while sharing, the machine's own hostname and
-HOSTNAME.local, each with the port the server listens on (403 "host not allowed" otherwise).
+HOSTNAME.local, each with the port the server listens on, or httpsPort for an HTTPS request
+(403 "host not allowed" otherwise).
 This keeps a web page that makes the browser reach the server through a name it controls
 (DNS rebinding) from using it. A shared audiobox can be reached by IP address or by hostname.
 

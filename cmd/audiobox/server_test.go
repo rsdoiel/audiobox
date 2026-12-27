@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -46,6 +47,8 @@ func serverHome(t *testing.T) (home, ab, port string) {
 	home, ab, port = t.TempDir(), t.TempDir(), freePort(t)
 	wantExit(t, runHome(t, home, ab, "init"), 0)
 	wantExit(t, runHome(t, home, ab, "config", "set", "port", port), 0)
+	// A free one, so no test listens on 8443.
+	wantExit(t, runHome(t, home, ab, "config", "set", "httpsPort", freePort(t)), 0)
 	wantExit(t, runHome(t, home, ab, "config", "set", "openBrowser", "false"), 0)
 	return home, ab, port
 }
@@ -60,10 +63,20 @@ type runningServer struct {
 // startServer runs a server until the test ends and returns when it answers.
 func startServer(t *testing.T, home, ab, port string, args ...string) *runningServer {
 	t.Helper()
+	return startServerTo(t, nil, home, ab, port, args...)
+}
+
+// startServerTo is startServer with the server's output also going to log.
+func startServerTo(t *testing.T, log *os.File, home, ab, port string, args ...string) *runningServer {
+	t.Helper()
 	cmd := exec.Command(binPath, args...)
 	cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home, "AUDIOBOX_HOME="+ab)
 	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
+	var w io.Writer = &out
+	if log != nil {
+		w = io.MultiWriter(&out, log)
+	}
+	cmd.Stdout, cmd.Stderr = w, w
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

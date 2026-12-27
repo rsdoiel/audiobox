@@ -52,7 +52,7 @@ func writeM3U(w http.ResponseWriter, r *http.Request, tracks []AudioInfo) {
 		if secs <= 0 {
 			secs = -1
 		}
-		fmt.Fprintf(&b, "#EXTINF:%d,%s\nhttp://%s/api/audio/%s\n", secs, label, r.Host, url.PathEscape(t.ID))
+		fmt.Fprintf(&b, "#EXTINF:%d,%s\n%s/api/audio/%s\n", secs, label, baseURL(r), url.PathEscape(t.ID))
 	}
 	w.Header().Set("Content-Type", m3uContentType)
 	w.Header().Set("X-Content-Type-Options", "nosniff")

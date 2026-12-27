@@ -1333,7 +1333,7 @@ func (c *Collection) GetAlbumEntries(excludeFolders ...string) ([]Album, error) 
 		nameCounts[name]++
 	}
 
-	var albums []Album
+	albums := []Album{}
 	for _, r := range raws {
 		displayName := r.name
 		if nameCounts[r.name] > 1 {
@@ -1664,7 +1664,7 @@ func (c *Collection) queryDistinctColumn(col string, excludeFolders ...string) (
 	}
 	defer rows.Close()
 
-	var items []string
+	items := []string{}
 	for rows.Next() {
 		var s string
 		if err := rows.Scan(&s); err != nil {

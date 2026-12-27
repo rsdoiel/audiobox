@@ -26,37 +26,42 @@ embedded file system, and streams audio over HTTP. It uses
 "https://github.com/dhowden/tag" to extract embedded metadata from audio
 files.</p>
 <p>This software is for Lourdes.</p>
+<h2 id="listening-away-from-the-server-experimental">Listening away from
+the server (experimental)</h2>
+<p>A shared audiobox also answers HTTPS, so a phone can save albums,
+playlists and podcast episodes and play them with no connection to it.
+It is expected to work in Firefox; other browsers may not work offline.
+See <a
+href="user_manual.html#listening-away-from-the-server-experimental">Listening
+away from the server</a>.</p>
 <h2 id="release-notes">Release Notes</h2>
 <ul>
-<li><p>version: 0.0.8</p></li>
+<li><p>version: 0.0.10</p></li>
 <li><p>status: active</p></li>
-<li><p>released: 2026-12-26</p></li>
-<li><p>Removing a podcast now deletes its episodes, their files and the
-empty folder, except episodes marked keep (issue #6). The player asks
-first and says how many; <code>audiobox podcast remove LABEL</code> only
-says what it would delete until you add <code>--yes</code>. For scripts:
-removing a show that has episodes now needs <code>--yes</code>, and it
-no longer keeps them</p></li>
-<li><p>A show left over from an earlier unsubscribe can be removed: open
-it and press Delete show, or use <code>podcast remove</code></p></li>
-<li><p>Sweep Podcasts and <code>podcast sweep</code> also remove empty
-folders under <code>Podcasts/</code> (issue #7). Listened episodes are
-still removed only after the retention period (14 days by
-default)</p></li>
-<li><p>New routes: <code>GET /api/podcasts/shows/{label}/removal</code>
-and <code>DELETE /api/podcasts/shows/{label}</code></p></li>
-<li><p><code>audiobox server share</code> no longer needs an address
-(issue #11): it uses the saved one while this machine has it, else the
-address of the current network connection, and prints the NAME.local
-address too</p></li>
-<li><p>The Subscribe form is at the top of the Podcasts tab (issue
-#10)</p></li>
-<li><p>Every verb has a web page and man page linked from the user
-manual (issue #9). Help text is now Markdown in man page structure, so
-<code>audiobox help TOPIC</code> shows Markdown. The website also
-publishes the Markdown pages and a table of contents for Markdown
-browsers</p></li>
-<li><p>Go 1.27.5 or later is required to build</p></li>
+<li><p>released: 2026-12-27</p></li>
+<li><p>Listening away from the server, experimental: a listener on
+another device can save albums and playlists, and with the server out of
+reach plays them and saved podcast episodes. Firefox is expected; other
+browsers may not work offline (issue #17)</p></li>
+<li><p>While shared, the server also answers HTTPS on port 8443 (new
+setting <code>httpsPort</code>) with a self-signed certificate that
+audiobox makes. The browser warns the first time</p></li>
+<li><p>A dark display, chosen with a header button and remembered in the
+browser. The header shows the version (issue #16)</p></li>
+<li><p><code>podcast unsubscribe</code> is a second name for
+<code>podcast remove</code> (issue #15); <code>podcast list</code>
+quotes a show's name when a shell needs it, and its help says the name
+is the ID (issue #14)</p></li>
+<li><p>Changed: a shared server's addresses are listed with
+<code>https</code> first, and Copy gives the <code>https</code> address
+by name. <code>server status -fmt json</code> gains
+<code>httpsURL</code> and <code>httpsNameURL</code>;
+<code>shareURL</code> is still the plain <code>http</code>
+address</p></li>
+<li><p>Changed: <code>POST /api/share/on</code> refuses an address that
+is not IPv4</p></li>
+<li><p>Fixed: an empty library answers <code>[]</code> for its albums
+and titles, not <code>null</code></p></li>
 </ul>
 <h2 id="software-requirements">Software Requirements</h2>
 <ul>

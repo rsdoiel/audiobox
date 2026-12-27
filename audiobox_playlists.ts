@@ -58,6 +58,27 @@ export class BrowserPlaylists {
     return id;
   }
 
+  /** playable returns the playlists, newest first, whose every track has a
+   * copy of its audio here, so they play with no server.
+   *
+   * Parameters:
+   *   has (function) — whether a track's audio is held
+   *
+   * Returns:
+   *   Promise<PlaylistInfo[]> — the playlists; an empty one is left out
+   *
+   * Example:
+   *   await lists.playable((id) => audio.has(id));
+   */
+  async playable(has: (id: string) => boolean): Promise<PlaylistInfo[]> {
+    const held = new Set(
+      (await this.backend.all())
+        .filter((p) => p.tracks.length > 0 && p.tracks.every((t) => has(t.ID)))
+        .map((p) => p.id),
+    );
+    return (await this.list()).filter((p) => held.has(p.id));
+  }
+
   /** load returns a playlist's tracks; it rejects when there is no such list. */
   async load(id: string): Promise<AudioInfo[]> {
     const p = await this.backend.get(id);

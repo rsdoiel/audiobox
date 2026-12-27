@@ -2,8 +2,8 @@
 title: "audiobox"
 section: 1
 header: user manual
-footer: "version 0.0.9 8e4331e"
-date: 2026-12-26
+footer: "version 0.0.10 56195e7"
+date: 2026-12-27
 author: R. S. Doiel
 ---
 
@@ -66,7 +66,7 @@ playlist list|show|save|delete|export|import
 : Work with saved playlists, including OPML export and import; see
   "audiobox help playlist".
 
-podcast list|add|remove|sync|get|get-since|get-range|mark|delete|migrate|sweep
+podcast list|add|remove|unsubscribe|sync|get|get-since|get-range|mark|delete|migrate|sweep
 : Subscribe to podcasts, sync feeds and manage episodes; see
   "audiobox help podcast".
 

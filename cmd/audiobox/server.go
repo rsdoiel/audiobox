@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"strconv"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -170,10 +171,7 @@ func shareRunningServer(addr string, format OutputFormat) (handled bool, err err
 	if !changed {
 		what = "already shared on"
 	}
-	fmt.Printf("%s %s\n", what, status.ShareURL)
-	if status.NameURL != "" {
-		fmt.Printf("by name, where the network resolves it: %s\n", status.NameURL)
-	}
+	printAddresses(what+" ", status.Links())
 	return true, nil
 }
 
@@ -193,13 +191,21 @@ func shareAddress(typed, saved string) (string, error) {
 }
 
 func printServerStatus(s *audiobox.ServerStatus) {
-	shared := "no"
+	fmt.Printf("running:  %s\n", s.URL)
 	if s.Shared {
-		shared = s.ShareURL
-		if s.NameURL != "" {
-			shared += " (" + s.NameURL + ")"
-		}
+		printAddresses("shared:   ", s.Links())
+	} else {
+		fmt.Println("shared:   no")
 	}
-	fmt.Printf("running:  %s\nshared:   %s\nversion:  %s\nname:     %s\naudio:    %s\ntracks:   %d\n",
-		s.URL, shared, s.Version, s.Name, s.AudioDir, s.Tracks)
+	fmt.Printf("version:  %s\nname:     %s\naudio:    %s\ntracks:   %d\n",
+		s.Version, s.Name, s.AudioDir, s.Tracks)
+}
+
+// printAddresses prints a shared server's addresses, HTTPS first, one to a
+// line under the first.
+func printAddresses(label string, l audiobox.ShareLinks) {
+	for _, a := range append(l.HTTPSAddresses(), l.HTTPAddresses()...) {
+		fmt.Printf("%s%s\n", label, a)
+		label = strings.Repeat(" ", len(label))
+	}
 }

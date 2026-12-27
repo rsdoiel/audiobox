@@ -12,7 +12,7 @@ authors:
 
 
 repository_code: https://github.com/rsdoiel/audiobox
-version: 0.0.9
+version: 0.0.10
 license_url: https://www.gnu.org/licenses/agpl-3.0.txt
 
 programming_language:
@@ -20,26 +20,21 @@ programming_language:
   - TypeScript
 
 
-date_released: 2026-12-26
+date_released: 2026-12-27
 ---
 
 About this software
 ===================
 
-## audiobox 0.0.9
+## audiobox 0.0.10
 
-- Changed: `audiobox server` and plain `audiobox` are never shared, even with a `shareAddress` saved. Use `audiobox server share` or `server start share`; a systemd unit that should share must run `server start share` (issue #5)
-- Changed: Sweep Podcasts and `podcast sweep` remove listened episodes at once. Set `podcastRetentionDays` to wait that many days; a negative value turns the sweep off (issue #7)
-- Changed: an episode that is swept, deleted or moved to the library stays gone; a later sync no longer lists it as new (issue #7)
-- Changed: Sweep refuses to run without `--yes` when none of the cataloged files are there, so an unplugged drive no longer empties the catalog. A missing audio folder stops every library command (issue #8)
-- Changed: Scan skips the `Podcasts/` folder (issue #8)
-- Changed: a port held by another program is an error (exit 69), not a server running with nothing listening
-- Choose your audio folder with `audiobox init AUDIO_DIR`, show and change settings with `config` and `config set`, and run a second instance with `AUDIOBOX_HOME`. New settings `podcastFolder` and `openBrowser`, and a documented systemd user service (issue #8)
-- New `server start`, `start share`, `share`, `unshare`, `status` and `stop`; `server share` switches sharing on in a running server. New `version` and `license` verbs (issue #5)
-- On another device the player shows only the controls that work there, and playlists saved there are kept in that browser. Every control is still there at `localhost`; the share or `.local` address counts as another device, even on the server's own computer (issue #12)
-- On another device the next track is downloaded while the current one plays, to limit buffering (issue #4)
-- On another device a downloaded podcast episode can be saved in the browser, played from there and swept once listened to (issue #13)
-- `GET /api/status` reports `writable`: whether the request may make changes
+- Listening away from the server, experimental: a listener on another device can save albums and playlists, and with the server out of reach plays them and saved podcast episodes. Firefox is expected; other browsers may not work offline (issue #17)
+- While shared, the server also answers HTTPS on port 8443 (new setting `httpsPort`) with a self-signed certificate that audiobox makes. The browser warns the first time
+- A dark display, chosen with a header button and remembered in the browser. The header shows the version (issue #16)
+- `podcast unsubscribe` is a second name for `podcast remove` (issue #15); `podcast list` quotes a show's name when a shell needs it, and its help says the name is the ID (issue #14)
+- Changed: a shared server's addresses are listed with `https` first, and Copy gives the `https` address by name. `server status -fmt json` gains `httpsURL` and `httpsNameURL`; `shareURL` is still the plain `http` address
+- Changed: `POST /api/share/on` refuses an address that is not IPv4
+- Fixed: an empty library answers `[]` for its albums and titles, not `null`
 
 ## Authors
 

@@ -2,6 +2,29 @@
 
 Reconstructed for v0.0.1 to v0.0.5 from each tag's `codemeta.json` release notes; maintained going forward.
 
+## v0.0.10 — 2026-12-27
+
+### Added
+
+- **Listening away from the server, experimental** (issue #17): a listener on another device can save albums and playlists,
+  and with the server out of reach plays them and saved podcast episodes. Firefox is expected; other browsers may not work
+  offline. See the user manual.
+- **HTTPS while shared:** on the share address, port 8443 (new setting `httpsPort`), with a self-signed certificate that
+  audiobox makes and keeps in its home folder. The browser warns the first time.
+- **A dark display** (issue #16), chosen with a header button and remembered in the browser. The header shows the version.
+- `podcast unsubscribe` is a second name for `podcast remove` (issue #15).
+
+### Changed
+
+- A shared server's addresses are listed with `https` first, and **Copy** gives the `https` address by name. For scripts:
+  `server status -fmt json` gains `httpsURL` and `httpsNameURL`; `shareURL` is still the plain `http` address.
+- `POST /api/share/on` refuses an address that is not IPv4.
+- `podcast list` quotes a show's name when a shell needs it, and its help says the name is the ID (issue #14).
+
+### Fixed
+
+- An empty library answers `[]` for its albums and titles, not `null`.
+
 ## v0.0.9 — 2026-12-26
 
 ### Added
