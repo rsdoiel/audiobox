@@ -64,7 +64,7 @@ To match the workspace standard (knowledge and opml are the models; Go 1.27.3 ac
       After unsubscribing from a Podcast the Podcast remains listsed. I think this is because
       the directory still exists. There needs to be a means of cleanup those stale directories without
       having to use a file manager or terminal session to remove the directory
-- [ ] issue #7 Bug, Sweep Podcast not working as expected
+- [x] issue #7 Bug, Sweep Podcast not working as expected
       I would expect sweep podcast to remove the files I've listened too aready. This doesn't seem
       to happen. I would also expect sweep to remove the stale Podcast directories for Podcasts I am
       no longer subscribed to.
@@ -73,10 +73,10 @@ To match the workspace standard (knowledge and opml are the models; Go 1.27.3 ac
 
           1. A swept episode comes back. Sweep deletes the episode's record, so a later sync that reads the feed lists it again as new (it is not downloaded again automatically). Sweeping should remove the file and remember that the episode was listened to. `podcast delete` removes the record the same way.
           2. Listened episodes are only swept after podcastRetentionDays (14 by default). Decide whether that is what is wanted.
-- [ ] issue #4 Improved streaming support
+- [x] issue #4 Improved streaming support
       When I use audiobox in sharing mode the web server needs to help with the streaming while the client
       pre-fetches songs to limit buffering issues on the remote client.
-- [ ] issue #5 modernize cli DSL
+- [x] issue #5 modernize cli DSL
       audiobox needs to be modernize to reflect my current practices around verb/sub-verb phrases.
       This would include configuration, setup and running audiobox in server mode so that audio can be enjoyed
       across my local network.
@@ -93,7 +93,7 @@ To match the workspace standard (knowledge and opml are the models; Go 1.27.3 ac
       We can re-use the elements visible, so if I search and "ablum" is active then the album is the search listing target, if "artists" then I am asking to return a list of artists, otherwise if title is active then titles are returned.
 
       I should be able to add a whole search list result set to the queue.
-- [ ] issue #8 using a different audio directory
+- [x] issue #8 using a different audio directory
       I need to be able to designate where to find the audio directory used by audio box. It is not clear from the documentation how to do this.
 - [x] issue #9 documentation missing
       There should be documentation for each verb with corresponding man and web pages linked in on the website.
@@ -101,11 +101,11 @@ To match the workspace standard (knowledge and opml are the models; Go 1.27.3 ac
       Adding a podcast element should be at the top of the list.
 - [x] issue #11 default share address
       If the IP_ADDRESS is not provided when share is expressed on the command line then it should default to the IP address associated with the network connection and hostname 
-- [ ] issue #12 Player for a remote listener: show only the actions that work
+- [x] issue #12 Player for a remote listener: show only the actions that work
       A listener on another device can browse and play, but the server refuses every change (403 "read-only in share mode"). The player still shows the buttons for those changes.
 
       Show a control only when this listener can use it, and omit it otherwise. This covers Scan, Sweep, Sync Podcasts, Sweep Podcasts, Share, Power Off, importing, saving and deleting playlists, subscribing and unsubscribing, the podcast episode actions, and merge or keep under Duplicates. The test is where the request comes from, not whether sharing is on: the owner on the server's own machine keeps every control while sharing.
-- [ ] issue #13 Explore keeping podcasts in the browser for a remote listener
+- [x] issue #13 Explore keeping podcasts in the browser for a remote listener
       A remote listener could download and queue an episode into the browser's own storage, play it from there, and free the space with a sweep once it has been listened to.
 
       First decide whether this belongs in the next release (the author is inclined to support it). It needs a design record before any code. Open questions: which storage to use (audio is too big for localStorage, and service worker caching needs https or localhost, so IndexedDB is the likely choice over plain http); where "listened" is kept, since a remote listener cannot record it on the server; and whether a remote listener can get an episode the server has not downloaded.
