@@ -925,9 +925,12 @@ func dispatch(appName string, args []string, format OutputFormat) error {
 	case "help":
 		return handleHelp(appName, args)
 	case "server":
-		share, addr, err := parseServerArgs(args)
+		verb, addr, err := parseServerArgs(args)
 		if err != nil {
 			return err
+		}
+		if verb == "status" {
+			return handleServerStatus(format)
 		}
 		// server auto-inits on first run just like the no-arg default.
 		col, err := loadOrInit()
@@ -935,7 +938,7 @@ func dispatch(appName string, args []string, format OutputFormat) error {
 			return fmt.Errorf("opening collection: %w", err)
 		}
 		defer col.Close()
-		if share {
+		if verb == "share" {
 			return handleServerShare(col, addr)
 		}
 		return handleServer(col)
@@ -978,28 +981,31 @@ func dispatch(appName string, args []string, format OutputFormat) error {
 	return usagef("unknown action %q (run %q for the list)", action, appName+" help")
 }
 
-// parseServerArgs reads what follows "server": nothing, "start",
-// "share [IP]" or "start share [IP]". It reports whether the server is to be
-// shared and the address typed, "" when none was. Anything else is a usage
-// error.
-func parseServerArgs(args []string) (share bool, addr string, err error) {
+// parseServerArgs reads what follows "server": nothing, "start", "status",
+// "share [IP]" or "start share [IP]". It returns "start", "status" or "share"
+// (a shared server), with the address typed, "" when none was. Anything else
+// is a usage error.
+func parseServerArgs(args []string) (verb, addr string, err error) {
+	if len(args) == 1 && strings.EqualFold(args[0], "status") {
+		return "status", "", nil
+	}
 	rest := args
 	if len(rest) > 0 && strings.EqualFold(rest[0], "start") {
 		rest = rest[1:]
 	}
 	if len(rest) == 0 {
-		return false, "", nil
+		return "start", "", nil
 	}
 	if !strings.EqualFold(rest[0], "share") || len(rest) > 2 {
-		return false, "", usagef("unknown server command %q: use start, share [IP_ADDRESS] or start share [IP_ADDRESS]", strings.Join(args, " "))
+		return "", "", usagef("unknown server command %q: use start, status, share [IP_ADDRESS] or start share [IP_ADDRESS]", strings.Join(args, " "))
 	}
 	if len(rest) == 2 {
 		addr = rest[1]
 		if ip := net.ParseIP(addr); ip == nil || ip.To4() == nil {
-			return false, "", usagef("invalid IPv4 address: %q", addr)
+			return "", "", usagef("invalid IPv4 address: %q", addr)
 		}
 	}
-	return true, addr, nil
+	return "share", addr, nil
 }
 
 // checkArgs returns a usage error when action's arguments are missing or not
