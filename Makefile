@@ -110,7 +110,7 @@ installer.ps1: .FORCE
 
 bundle: htdocs/module/audiobox.js
 
-htdocs/module/audiobox.js: audiobox_player.ts audiobox_api.ts audiobox_curate.ts audiobox_playlists.ts audiobox_prefetch.ts deno.json
+htdocs/module/audiobox.js: audiobox_player.ts audiobox_api.ts audiobox_curate.ts audiobox_playlists.ts audiobox_prefetch.ts audiobox_db.ts audiobox_episodes.ts deno.json
 	@mkdir -p htdocs/module
 	deno task bundle
 

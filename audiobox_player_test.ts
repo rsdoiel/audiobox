@@ -40,6 +40,7 @@ import {
   podcastRemovalQuestion,
   removeOwnerControls,
   renderPlaylistList,
+  renderSavedEpisodes,
 } from "./audiobox_player.ts";
 
 // ---------------------------------------------------------------------------
@@ -1178,12 +1179,13 @@ Deno.test("removeOwnerControls - a remote listener's page has none of the owner'
 
 const downloaded = { ID: "e1", Title: "T", Status: "downloaded" } as PodcastEpisode;
 
-Deno.test("renderPodcastEpisodeRow - a remote listener can queue a downloaded episode and nothing else", () => {
+Deno.test("renderPodcastEpisodeRow - a remote listener can queue or save a downloaded episode, nothing else", () => {
   for (const status of ["downloaded", "listened"]) {
     const doc = parseHtml(renderPodcastEpisodeRow({ ...downloaded, Status: status } as PodcastEpisode, false));
     const buttons = Array.from(doc.querySelectorAll("button"));
-    assertEquals(buttons.length, 1, status);
+    assertEquals(buttons.length, 2, status);
     assert(doc.querySelector("[data-podcast-queue]"));
+    assert(doc.querySelector("[data-podcast-save]"));
   }
   const fresh = parseHtml(renderPodcastEpisodeRow({ ...downloaded, Status: "new" } as PodcastEpisode, false));
   assertEquals(fresh.querySelectorAll("button").length, 0);
@@ -1226,4 +1228,44 @@ Deno.test("renderPlaylistList - a remote listener deletes only the browser's pla
 Deno.test("renderPlaylistList - nothing saved anywhere says so", () => {
   const doc = parseHtml(renderPlaylistList([], [], false, exportUrl));
   assert(doc.querySelector(".list-empty"));
+});
+
+// ---------------------------------------------------------------------------
+// Episodes kept in the browser (issue 13)
+// ---------------------------------------------------------------------------
+
+Deno.test("renderPodcastEpisodeRow - a remote listener can save a downloaded episode once", () => {
+  const unsaved = parseHtml(renderPodcastEpisodeRow(downloaded, false, false));
+  assert(unsaved.querySelector('[data-podcast-save="e1"]'));
+  const saved = parseHtml(renderPodcastEpisodeRow(downloaded, false, true));
+  assertEquals(saved.querySelector("[data-podcast-save]"), null);
+  assert(saved.body.textContent.includes("saved"));
+  const owner = parseHtml(renderPodcastEpisodeRow(downloaded, true, false));
+  assertEquals(owner.querySelector("[data-podcast-save]"), null);
+});
+
+const savedRecord = (id: string, listened: boolean) => ({
+  id,
+  episode: { ID: id, Title: "T<" + id, ShowLabel: "Show" } as PodcastEpisode,
+  audio: new Blob(["x".repeat(2000)]),
+  listened,
+  savedAt: "",
+});
+
+Deno.test("renderSavedEpisodes - each copy can be queued, marked and removed", () => {
+  const doc = parseHtml(renderSavedEpisodes([savedRecord("a", false), savedRecord("b", true)]));
+  assert(doc.querySelector('[data-saved-queue="a"]'));
+  assert(doc.querySelector('[data-saved-listen="a"]'));
+  assert(doc.querySelector('[data-saved-unlisten="b"]'));
+  assert(doc.querySelector('[data-saved-remove="a"]'));
+  assertEquals(doc.querySelector("[data-saved-sweep]")!.getAttribute("disabled"), null);
+  const text = doc.body.textContent;
+  assert(text.includes("Saved in this browser (2 · 4.0 kB)"), text);
+  assert(text.includes("T<a") && text.includes("Show"));
+});
+
+Deno.test("renderSavedEpisodes - nothing listened, nothing to sweep; nothing saved, no section", () => {
+  const doc = parseHtml(renderSavedEpisodes([savedRecord("a", false)]));
+  assert(doc.querySelector("[data-saved-sweep]")!.getAttribute("disabled") !== null);
+  assertEquals(renderSavedEpisodes([]), "");
 });

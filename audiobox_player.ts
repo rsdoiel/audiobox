@@ -15,6 +15,11 @@ import { AudioInfoAPI } from "./audiobox_api.ts";
 import { CurationController, escapeHtml } from "./audiobox_curate.ts";
 import { BrowserPlaylists, indexedDBBackend } from "./audiobox_playlists.ts";
 import { NextTrack } from "./audiobox_prefetch.ts";
+import {
+  indexedEpisodes,
+  type SavedEpisode,
+  SavedEpisodes,
+} from "./audiobox_episodes.ts";
 
 // ---------------------------------------------------------------------------
 // Pure utility functions — exported for testing without a DOM environment
@@ -838,6 +843,7 @@ export function podcastDurationText(ep: PodcastEpisode): string {
 export function renderPodcastEpisodeRow(
   ep: PodcastEpisode,
   writable = true,
+  saved = false,
 ): string {
   const id = escapeHtml(ep.ID);
   const sub = [
@@ -852,6 +858,11 @@ export function renderPodcastEpisodeRow(
     if (ep.Status !== "new") {
       buttons.push(
         `<button class="podcast-ep-btn podcast-queue-btn" title="Add to the play queue" data-podcast-queue="${id}">⊕ Queue</button>`,
+      );
+      buttons.push(
+        saved
+          ? `<span class="lib-status ok">✓ saved</span>`
+          : `<button class="podcast-ep-btn" title="Keep a copy in this browser" data-podcast-save="${id}">⬇ Save</button>`,
       );
     }
   } else if (ep.Status === "new") {
@@ -1574,6 +1585,54 @@ export function renderPlaylistList(
     ).join("");
 }
 
+/** renderSavedEpisodes draws the Podcasts tab's section for the copies kept
+ * in this browser.
+ *
+ * Parameters:
+ *   saved (SavedEpisode[]) — the copies, in the order to show them
+ *
+ * Returns:
+ *   string — HTML, or "" when nothing is saved
+ *
+ * Example:
+ *   html = renderSavedEpisodes(await store.list()) + html;
+ */
+export function renderSavedEpisodes(saved: SavedEpisode[]): string {
+  if (saved.length === 0) return "";
+  const size = saved.reduce((sum, r) => sum + r.audio.size, 0);
+  const sweepable = saved.some((r) => r.listened);
+  const rows = saved.map((r) => {
+    const id = escapeHtml(r.id);
+    const sub = [
+      r.episode.ShowLabel,
+      formatPodcastSize(r.audio.size),
+      r.listened ? "listened" : "",
+    ].filter(Boolean).join(" · ");
+    return `<div class="list-item">` +
+      `<div class="list-item-main">` +
+      `<div class="list-item-title">${escapeHtml(r.episode.Title)}</div>` +
+      `<div class="list-item-sub">${escapeHtml(sub)}</div>` +
+      `</div>` +
+      `<button class="podcast-ep-btn" title="Add to the play queue" data-saved-queue="${id}">⊕ Queue</button>` +
+      (r.listened
+        ? `<button class="podcast-ep-btn" title="Mark unlistened" data-saved-unlisten="${id}">↺</button>`
+        : `<button class="podcast-ep-btn" title="Mark listened" data-saved-listen="${id}">✓</button>`) +
+      `<button class="podcast-ep-remove-btn" title="Remove from this browser" data-saved-remove="${id}">✕</button>` +
+      `</div>`;
+  }).join("");
+  return `<div class="search-group">` +
+    `<div class="search-group-header">` +
+    `<span class="search-group-label">Saved in this browser (${saved.length} · ${
+      formatPodcastSize(size)
+    })</span>` +
+    `<button class="lib-btn" title="Remove the listened copies" data-saved-sweep${
+      sweepable ? "" : " disabled"
+    }>Sweep</button>` +
+    `</div>` +
+    rows +
+    `</div>`;
+}
+
 // ---------------------------------------------------------------------------
 // Web Component
 // ---------------------------------------------------------------------------
@@ -1612,6 +1671,11 @@ export class AudioInfoPlayer extends _Base {
   private browserPlaylists = new BrowserPlaylists(indexedDBBackend());
   /** A remote listener's copy of the next track. */
   private nextTrack = new NextTrack();
+  /** A remote listener's saved episodes, and the last list read from them. */
+  private episodeStore = new SavedEpisodes(indexedEpisodes());
+  private saved = new Map<string, SavedEpisode>();
+  /** The address of the saved copy now in the player. */
+  private savedUrl = "";
   private queue: QueueTrack[] = [];
   private currentIndex = -1;
   /** True once playback has actually started (play() called) for the
@@ -1688,7 +1752,10 @@ export class AudioInfoPlayer extends _Base {
     try {
       const s: CollectionStatus = await this.api.status();
       this.writable = s.writable !== false;
-      if (!this.writable) removeOwnerControls(this.shadow);
+      if (!this.writable) {
+        removeOwnerControls(this.shadow);
+        await this._readSaved();
+      }
       if (!s.initialized) {
         this._showInitScreen();
       } else {
@@ -2257,15 +2324,16 @@ export class AudioInfoPlayer extends _Base {
       ]);
       const rows = mergePodcastShows(subs, shows);
       this._setPodcastListContent(
-        renderPodcastsTab(
+        renderSavedEpisodes([...this.saved.values()]) + renderPodcastsTab(
           rows.length,
           this._renderPodcastRows(rows),
           this.writable ? this._renderPodcastSubscribeForm() : "",
         ),
       );
     } catch (e) {
-      this._setListContent(
-        `<div class="list-empty">${this._escHtml(String(e))}</div>`,
+      this._setPodcastListContent(
+        renderSavedEpisodes([...this.saved.values()]) +
+          `<div class="list-empty">${this._escHtml(String(e))}</div>`,
       );
     }
   }
@@ -2368,12 +2436,16 @@ export class AudioInfoPlayer extends _Base {
 
     const dated = episodes.map((e) => e.Published).filter(Boolean)
       .sort().reverse();
-    const catchUp = this.writable ? renderPodcastCatchUp(dated) : "";
+    // The catch-up panel carries the view's status line; a remote listener,
+    // who has no panel, gets the line alone.
+    const catchUp = this.writable
+      ? renderPodcastCatchUp(dated)
+      : `<div class="podcast-catchup"><span class="lib-status podcast-catchup-status"></span></div>`;
     this._setPodcastListContent(backBar + catchUp + body);
   }
 
   private _renderPodcastEpisodeRow(ep: PodcastEpisode): string {
-    return renderPodcastEpisodeRow(ep, this.writable);
+    return renderPodcastEpisodeRow(ep, this.writable, this.saved.has(ep.ID));
   }
 
   /** _handlePodcastEpisodeAction dispatches a click on one of an episode
@@ -2386,7 +2458,7 @@ export class AudioInfoPlayer extends _Base {
   private async _handlePodcastEpisodeAction(btn: HTMLElement): Promise<void> {
     const d = btn.dataset;
     const id = d.podcastDownload ?? d.podcastQueue ?? d.podcastListen ??
-      d.podcastUnlisten ?? d.podcastKeep ?? d.podcastMigrate ??
+      d.podcastUnlisten ?? d.podcastKeep ?? d.podcastMigrate ?? d.podcastSave ??
       d.podcastDelete ?? "";
     const before = this.podcastEpisodesMap.get(id);
     if (!before) return;
@@ -2394,7 +2466,10 @@ export class AudioInfoPlayer extends _Base {
     let action: PodcastAction;
     let after: PodcastEpisode = before;
     try {
-      if (d.podcastDownload !== undefined) {
+      if (d.podcastSave !== undefined) {
+        await this._saveEpisode(before, btn);
+        return;
+      } else if (d.podcastDownload !== undefined) {
         action = "download";
         this._setCatchUpStatus(`Downloading “${before.Title}”…`, "");
         btn.setAttribute("disabled", "");
@@ -2437,6 +2512,88 @@ export class AudioInfoPlayer extends _Base {
       console.warn("podcast episode action:", String(e));
       btn.removeAttribute("disabled");
       this._setCatchUpStatus(`Failed: ${String(e)}`, "error");
+    }
+  }
+
+  // ---- episodes kept in the browser ---------------------------------------
+
+  /** _readSaved rereads the saved copies; a browser that refuses storage has
+   * none. */
+  private async _readSaved(): Promise<void> {
+    try {
+      const list = await this.episodeStore.list();
+      this.saved = new Map(list.map((r) => [r.id, r]));
+    } catch (e) {
+      console.warn("list saved episodes:", String(e));
+    }
+  }
+
+  private async _saveEpisode(
+    ep: PodcastEpisode,
+    btn: HTMLElement,
+  ): Promise<void> {
+    btn.setAttribute("disabled", "");
+    this._setCatchUpStatus(`Saving “${ep.Title}”…`, "");
+    try {
+      const resp = await fetch(this.api.podcastEpisodeAudioUrl(ep.ID));
+      if (!resp.ok) throw new Error(resp.statusText);
+      await this.episodeStore.save(ep, await resp.blob());
+    } catch (e) {
+      btn.removeAttribute("disabled");
+      this._setCatchUpStatus(`Could not save “${ep.Title}”: ${String(e)}`, "error");
+      return;
+    }
+    await this._readSaved();
+    this._prefetchNext(); // a queued copy needs no pre-fetch now
+    // The listener may have left the show while the audio was coming.
+    if (btn.isConnected) {
+      btn.outerHTML = '<span class="lib-status ok">✓ saved</span>';
+    }
+    this._setCatchUpStatus(`Saved “${ep.Title}” in this browser`, "ok");
+  }
+
+  private async _setSavedListened(id: string, listened: boolean): Promise<void> {
+    if (!this.saved.has(id)) return;
+    try {
+      await this.episodeStore.setListened(id, listened);
+    } catch (e) {
+      console.warn("mark saved episode:", String(e));
+    }
+    await this._savedChanged();
+  }
+
+  /** _savedChanged rereads the copies and redraws the Podcasts tab if its
+   * list of shows is what is on screen. */
+  private async _savedChanged(): Promise<void> {
+    await this._readSaved();
+    if (
+      this.currentBrowseTab === "podcasts" &&
+      this.shadow.querySelector("[data-saved-queue], [data-podcast-show]")
+    ) {
+      await this._loadPodcastsTab();
+    }
+  }
+
+  private async _handleSavedAction(btn: HTMLElement): Promise<void> {
+    const d = btn.dataset;
+    try {
+      if (d.savedQueue !== undefined) {
+        const rec = this.saved.get(d.savedQueue);
+        if (rec) this._addToQueue([podcastEpisodeToTrack(rec.episode)]);
+      } else if (d.savedListen !== undefined) {
+        await this._setSavedListened(d.savedListen, true);
+      } else if (d.savedUnlisten !== undefined) {
+        await this._setSavedListened(d.savedUnlisten, false);
+      } else if (d.savedRemove !== undefined) {
+        if (!confirm("Remove this episode from this browser?")) return;
+        await this.episodeStore.remove(d.savedRemove);
+        await this._savedChanged();
+      } else {
+        await this.episodeStore.sweep();
+        await this._savedChanged();
+      }
+    } catch (e) {
+      console.warn("saved episode:", String(e));
     }
   }
 
@@ -2670,7 +2827,14 @@ export class AudioInfoPlayer extends _Base {
    */
   private _audioSrcFor(info: QueueTrack): string {
     const url = this._audioUrlFor(info);
-    return this.writable ? url : this.nextTrack.take(url);
+    if (this.writable) return url;
+    const streamed = this.nextTrack.take(url);
+    const copy = info.SourceType === "podcast"
+      ? this.saved.get(info.ID)
+      : undefined;
+    if (this.savedUrl) URL.revokeObjectURL(this.savedUrl);
+    this.savedUrl = copy ? URL.createObjectURL(copy.audio) : "";
+    return this.savedUrl || streamed;
   }
 
   private _audioUrlFor(info: QueueTrack): string {
@@ -2688,7 +2852,9 @@ export class AudioInfoPlayer extends _Base {
       ? undefined
       : this.queue[this.currentIndex + 1];
     this.nextTrack.want(
-      next ? this._audioUrlFor(next) : null,
+      next && !(next.SourceType === "podcast" && this.saved.has(next.ID))
+        ? this._audioUrlFor(next)
+        : null,
       this.hasPlaybackStarted && this.audioEl.readyState === 4,
     );
   }
@@ -2816,7 +2982,9 @@ export class AudioInfoPlayer extends _Base {
     }
     this.audioEl.addEventListener("ended", () => {
       const finished = this.queue[this.currentIndex];
-      if (finished?.SourceType === "podcast" && this.writable) {
+      if (finished?.SourceType === "podcast" && !this.writable) {
+        this._setSavedListened(finished.ID, true);
+      } else if (finished?.SourceType === "podcast") {
         this.api.markPodcastEpisodeListened(finished.ID)
           .catch((e) => console.warn("mark podcast episode listened:", e));
       }
@@ -2884,10 +3052,20 @@ export class AudioInfoPlayer extends _Base {
 
     // Browse/result list clicks (delegated on list-panel)
     this.qs(".list-panel").addEventListener("click", (e: Event) => {
+      // The copies kept in this browser.
+      const savedBtn = (e.target as Element).closest<HTMLElement>(
+        "[data-saved-queue], [data-saved-listen], [data-saved-unlisten], " +
+          "[data-saved-remove], [data-saved-sweep]",
+      );
+      if (savedBtn) {
+        this._handleSavedAction(savedBtn);
+        return;
+      }
+
       // Podcast episode action buttons (download/queue/listen/keep/migrate/delete).
       const podcastBtn = (e.target as Element).closest<HTMLElement>(
         "[data-podcast-download], [data-podcast-queue], [data-podcast-listen], " +
-          "[data-podcast-unlisten], [data-podcast-keep], [data-podcast-migrate], [data-podcast-delete]",
+          "[data-podcast-unlisten], [data-podcast-keep], [data-podcast-migrate], [data-podcast-delete], [data-podcast-save]",
       );
       if (podcastBtn) {
         this._handlePodcastEpisodeAction(podcastBtn);
