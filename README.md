@@ -14,18 +14,17 @@ work offline. See [Listening away from the server](user_manual.md#listening-away
 
 ## Release Notes
 
-- version: 0.0.8
+- version: 0.0.10
 - status: active
-- released: 2026-12-26
+- released: 2026-12-27
 
-- Removing a podcast now deletes its episodes, their files and the empty folder, except episodes marked keep (issue #6). The player asks first and says how many; `audiobox podcast remove LABEL` only says what it would delete until you add `--yes`. For scripts: removing a show that has episodes now needs `--yes`, and it no longer keeps them
-- A show left over from an earlier unsubscribe can be removed: open it and press Delete show, or use `podcast remove`
-- Sweep Podcasts and `podcast sweep` also remove empty folders under `Podcasts/` (issue #7). Listened episodes are still removed only after the retention period (14 days by default)
-- New routes: `GET /api/podcasts/shows/{label}/removal` and `DELETE /api/podcasts/shows/{label}`
-- `audiobox server share` no longer needs an address (issue #11): it uses the saved one while this machine has it, else the address of the current network connection, and prints the NAME.local address too
-- The Subscribe form is at the top of the Podcasts tab (issue #10)
-- Every verb has a web page and man page linked from the user manual (issue #9). Help text is now Markdown in man page structure, so `audiobox help TOPIC` shows Markdown. The website also publishes the Markdown pages and a table of contents for Markdown browsers
-- Go 1.27.5 or later is required to build
+- Listening away from the server, experimental: a listener on another device can save albums and playlists, and with the server out of reach plays them and saved podcast episodes. Firefox is expected; other browsers may not work offline (issue #17)
+- While shared, the server also answers HTTPS on port 8443 (new setting `httpsPort`) with a self-signed certificate that audiobox makes. The browser warns the first time
+- A dark display, chosen with a header button and remembered in the browser. The header shows the version (issue #16)
+- `podcast unsubscribe` is a second name for `podcast remove` (issue #15); `podcast list` quotes a show's name when a shell needs it, and its help says the name is the ID (issue #14)
+- Changed: a shared server's addresses are listed with `https` first, and Copy gives the `https` address by name. `server status -fmt json` gains `httpsURL` and `httpsNameURL`; `shareURL` is still the plain `http` address
+- Changed: `POST /api/share/on` refuses an address that is not IPv4
+- Fixed: an empty library answers `[]` for its albums and titles, not `null`
 
 ## Software Requirements
 

@@ -17,8 +17,8 @@ func TestLibrarianSortKey(t *testing.T) {
 		{"Eagles", "eagles"},
 		{"Theatre of Tragedy", "theatre of tragedy"}, // "The" glued to more letters, not a standalone article
 		{"Anaconda", "anaconda"},                     // starts with "An" but not a standalone article
-		{"A-ha", "a-ha"},                              // "A" not followed by whitespace — not a standalone article
-		{"The", "the"},                                // article with nothing after it — leave as-is
+		{"A-ha", "a-ha"},                             // "A" not followed by whitespace — not a standalone article
+		{"The", "the"},                               // article with nothing after it — leave as-is
 		{"A", "a"},
 		{"", ""},
 	}

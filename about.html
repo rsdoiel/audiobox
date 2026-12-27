@@ -19,48 +19,30 @@
 </nav>
 <section id="main-content">
 <h1 id="about-this-software">About this software</h1>
-<h2 id="audiobox-0.0.9">audiobox 0.0.9</h2>
+<h2 id="audiobox-0.0.10">audiobox 0.0.10</h2>
 <ul>
-<li>Changed: <code>audiobox server</code> and plain
-<code>audiobox</code> are never shared, even with a
-<code>shareAddress</code> saved. Use <code>audiobox server share</code>
-or <code>server start share</code>; a systemd unit that should share
-must run <code>server start share</code> (issue #5)</li>
-<li>Changed: Sweep Podcasts and <code>podcast sweep</code> remove
-listened episodes at once. Set <code>podcastRetentionDays</code> to wait
-that many days; a negative value turns the sweep off (issue #7)</li>
-<li>Changed: an episode that is swept, deleted or moved to the library
-stays gone; a later sync no longer lists it as new (issue #7)</li>
-<li>Changed: Sweep refuses to run without <code>--yes</code> when none
-of the cataloged files are there, so an unplugged drive no longer
-empties the catalog. A missing audio folder stops every library command
-(issue #8)</li>
-<li>Changed: Scan skips the <code>Podcasts/</code> folder (issue
-#8)</li>
-<li>Changed: a port held by another program is an error (exit 69), not a
-server running with nothing listening</li>
-<li>Choose your audio folder with <code>audiobox init AUDIO_DIR</code>,
-show and change settings with <code>config</code> and
-<code>config set</code>, and run a second instance with
-<code>AUDIOBOX_HOME</code>. New settings <code>podcastFolder</code> and
-<code>openBrowser</code>, and a documented systemd user service (issue
-#8)</li>
-<li>New <code>server start</code>, <code>start share</code>,
-<code>share</code>, <code>unshare</code>, <code>status</code> and
-<code>stop</code>; <code>server share</code> switches sharing on in a
-running server. New <code>version</code> and <code>license</code> verbs
-(issue #5)</li>
-<li>On another device the player shows only the controls that work
-there, and playlists saved there are kept in that browser. Every control
-is still there at <code>localhost</code>; the share or
-<code>.local</code> address counts as another device, even on the
-server's own computer (issue #12)</li>
-<li>On another device the next track is downloaded while the current one
-plays, to limit buffering (issue #4)</li>
-<li>On another device a downloaded podcast episode can be saved in the
-browser, played from there and swept once listened to (issue #13)</li>
-<li><code>GET /api/status</code> reports <code>writable</code>: whether
-the request may make changes</li>
+<li>Listening away from the server, experimental: a listener on another
+device can save albums and playlists, and with the server out of reach
+plays them and saved podcast episodes. Firefox is expected; other
+browsers may not work offline (issue #17)</li>
+<li>While shared, the server also answers HTTPS on port 8443 (new
+setting <code>httpsPort</code>) with a self-signed certificate that
+audiobox makes. The browser warns the first time</li>
+<li>A dark display, chosen with a header button and remembered in the
+browser. The header shows the version (issue #16)</li>
+<li><code>podcast unsubscribe</code> is a second name for
+<code>podcast remove</code> (issue #15); <code>podcast list</code>
+quotes a show's name when a shell needs it, and its help says the name
+is the ID (issue #14)</li>
+<li>Changed: a shared server's addresses are listed with
+<code>https</code> first, and Copy gives the <code>https</code> address
+by name. <code>server status -fmt json</code> gains
+<code>httpsURL</code> and <code>httpsNameURL</code>;
+<code>shareURL</code> is still the plain <code>http</code> address</li>
+<li>Changed: <code>POST /api/share/on</code> refuses an address that is
+not IPv4</li>
+<li>Fixed: an empty library answers <code>[]</code> for its albums and
+titles, not <code>null</code></li>
 </ul>
 <h2 id="authors">Authors</h2>
 <ul>

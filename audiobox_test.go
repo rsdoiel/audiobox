@@ -12,7 +12,7 @@ import (
 
 const (
 	testCollectionName = "test_collection"
-	testMusicDir        = "./testdata"
+	testMusicDir       = "./testdata"
 	testDescription    = "Test Collection"
 )
 

@@ -24,6 +24,7 @@
 <pre><code>audiobox podcast list [SHOW]
 audiobox podcast add LABEL FEED_URL
 audiobox podcast remove LABEL [--yes]
+audiobox podcast unsubscribe LABEL [--yes]
 audiobox podcast sync
 audiobox podcast get ID
 audiobox podcast get-since SHOW DATE
@@ -38,18 +39,21 @@ audiobox podcast sweep</code></pre>
 <dt>list</dt>
 <dd>
 prints the subscribed shows with their episode counts and the last sync
-error, or, given a SHOW label, that show's episodes, newest first: ID,
-status, listened and keep flags, date published, size, duration, title.
-The date is UTC; when the date where you are differs, it follows in
-parentheses. The size is what the feed declares, and a duration marked ~
-is a guess from the size.
+error. The name that starts each line is the show's ID, the SHOW or
+LABEL the other subcommands take; it is printed in quotes when a shell
+needs them, and must match exactly, capitals included. The URL is the
+feed, not an ID. Or, given a SHOW label, that show's episodes, newest
+first: ID, status, listened and keep flags, date published, size,
+duration, title. The date is UTC; when the date where you are differs,
+it follows in parentheses. The size is what the feed declares, and a
+duration marked ~ is a guess from the size.
 </dd>
 <dt>add</dt>
 <dd>
 subscribes to a feed under LABEL (it is added to subscriptions.md in the
 podcast folder: Podcasts, or podcastFolder in audio.yaml).
 </dd>
-<dt>remove</dt>
+<dt>remove, unsubscribe</dt>
 <dd>
 unsubscribes and deletes the show's episodes and files, except those
 marked keep, and the folder left empty. Without --yes it only says how

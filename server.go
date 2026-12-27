@@ -49,9 +49,9 @@ var ErrListen = errors.New("cannot listen")
 
 // listenRequest asks the listenerManager to swap to a new bind address.
 type listenRequest struct {
-	addr      string       // TCP address, e.g. "127.0.0.1:8010" or "0.0.0.0:8010"
-	sharing   bool         // new sharing value to record in shareState
-	shareAddr string       // human-readable LAN address stored in shareState
+	addr      string        // TCP address, e.g. "127.0.0.1:8010" or "0.0.0.0:8010"
+	sharing   bool          // new sharing value to record in shareState
+	shareAddr string        // human-readable LAN address stored in shareState
 	done      chan struct{} // closed by manager after state is updated
 }
 
@@ -806,8 +806,8 @@ func handleShareStatus(ss *shareState, port, sport int) http.HandlerFunc {
 			links = NewShareLinks(addr, port, sport)
 		}
 		writeJSON(w, map[string]any{
-			"sharing":       sharing,
-			"share_address": addr,
+			"sharing":        sharing,
+			"share_address":  addr,
 			"share_url":      links.HTTP,
 			"https_url":      links.HTTPS,
 			"https_name_url": links.HTTPSName,

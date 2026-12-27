@@ -24,6 +24,11 @@ stops sharing; `server status` and `server stop` report on it and shut it down. 
 one run: a plain `audiobox` is never shared. To serve your home network from a second audiobox
 running as a service, see [audiobox server](audiobox-server.7.md).
 
+## Dark display
+
+The button in the player's header switches between the light and dark display. Each browser
+remembers its own choice. The header also shows the version of audiobox you are using.
+
 ## Listening away from the server (experimental)
 
 A phone or another computer can save albums, playlists and podcast episodes from your shared

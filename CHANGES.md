@@ -2,7 +2,7 @@
 
 Reconstructed for v0.0.1 to v0.0.5 from each tag's `codemeta.json` release notes; maintained going forward.
 
-## Unreleased
+## v0.0.10 — 2026-12-27
 
 ### Added
 
