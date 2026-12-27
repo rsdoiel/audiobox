@@ -1741,9 +1741,9 @@ existing result, and it rejects a response whose Content-Type does not start
 with ` + "`audio/`" + `.
 
 The sweep removes an episode (file and row) only when its status is
-` + "`listened`" + `, its ` + "`keep`" + ` flag is false, and it was listened to longer ago
-than the collection's ` + "`podcastRetentionDays`" + ` (audio.yaml; default 14, a
-negative value disables the sweep entirely). Completed sweep status includes
+` + "`listened`" + ` and its ` + "`keep`" + ` flag is false. With ` + "`podcastRetentionDays`" + `
+in audio.yaml it waits that many days after the episode was listened to; a
+negative value turns the sweep off. Completed sweep status includes
 ` + "`episodes_removed`" + `.
 
 Migrate moves the episode's file into ` + "`destination`" + ` (relative to AudioDir,

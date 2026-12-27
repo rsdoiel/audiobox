@@ -644,7 +644,8 @@ mark
   sweep (keep) or puts it back under it (unkeep).
 
 delete
-: removes an episode and its downloaded file.
+: removes an episode and its downloaded file. A later sync does not
+  list it again.
 
 migrate
 : moves a downloaded episode into the music library, under
@@ -652,10 +653,10 @@ migrate
   and makes it a library track.
 
 sweep
-: removes listened episodes older than the retention period (14 days
-  unless audio.yaml says otherwise), except
-  those marked keep, and prints how many. It also removes empty folders
-  under Podcasts/.
+: removes listened episodes, except those marked keep, and prints how
+  many. With podcastRetentionDays in audio.yaml it waits that many days
+  after an episode was listened to; a negative number turns sweep off. A later sync does not list
+  them again. It also removes empty folders under Podcasts/.
 
 A feed request waits up to 60 seconds.
 

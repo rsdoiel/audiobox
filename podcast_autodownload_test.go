@@ -199,10 +199,10 @@ func TestSyncPodcastsAutoDownloadFailureIsReported(t *testing.T) {
 	}
 }
 
-// The sweep deletes a listened episode's row, so the next sync re-catalogs
-// it as new. That resurrected episode is old news and must not be fetched
-// again; an episode published since the last sync still is.
-func TestSyncPodcastsAutoDownloadSkipsResurrectedEpisodes(t *testing.T) {
+// An old episode that turns up in a feed late (a back catalog) is cataloged
+// but is old news, so it is not fetched; one published since the last sync
+// is. A deleted episode stays deleted.
+func TestSyncPodcastsAutoDownloadSkipsOldAndDeletedEpisodes(t *testing.T) {
 	col, cleanup := setupTestCollection(t)
 	defer cleanup()
 	col.cfg.PodcastAutoDownload = 0
@@ -220,27 +220,32 @@ func TestSyncPodcastsAutoDownloadSkipsResurrectedEpisodes(t *testing.T) {
 		t.Fatalf("audio fetches after first sync = %d, want 3", *hits)
 	}
 
-	// Simulate the sweep removing the newest episode, and a fresh release.
+	// Delete the newest episode; then an old one appears and a new one is released.
 	if err := col.DeletePodcastEpisode(statusByGUID(t, col, feed.URL)["ep-5"].ID); err != nil {
 		t.Fatalf("DeletePodcastEpisode: %v", err)
 	}
 	// SQLite's CURRENT_TIMESTAMP has one-second resolution; make sure the
 	// first sync's last_synced_at is strictly before the new release.
-	items = append(items, testFeedItem{guid: "ep-6", pub: time.Now().Add(time.Hour)})
+	items = append(items,
+		testFeedItem{guid: "ep-0", pub: time.Now().AddDate(-1, 0, 0)},
+		testFeedItem{guid: "ep-6", pub: time.Now().Add(time.Hour)})
 
 	res, err := col.SyncPodcasts()
 	if err != nil {
 		t.Fatalf("SyncPodcasts (second): %v", err)
 	}
 	if res.NewEpisodes != 2 {
-		t.Errorf("NewEpisodes = %d, want 2 (resurrected ep-5 and new ep-6)", res.NewEpisodes)
+		t.Errorf("NewEpisodes = %d, want 2 (old ep-0 and new ep-6)", res.NewEpisodes)
 	}
 	if res.Downloaded != 1 {
 		t.Errorf("Downloaded = %d, want 1 (only ep-6)", res.Downloaded)
 	}
 	got := statusByGUID(t, col, feed.URL)
-	if got["ep-5"].Status != PodcastStatusNew {
-		t.Errorf("resurrected ep-5 status = %q, want new", got["ep-5"].Status)
+	if _, ok := got["ep-5"]; ok {
+		t.Error("deleted ep-5 was listed again")
+	}
+	if got["ep-0"].Status != PodcastStatusNew {
+		t.Errorf("old ep-0 status = %q, want new", got["ep-0"].Status)
 	}
 	if got["ep-6"].Status != PodcastStatusDownloaded {
 		t.Errorf("ep-6 status = %q, want downloaded", got["ep-6"].Status)

@@ -50,8 +50,8 @@ or from the command line. Both do the same things; `audiobox help podcast` is th
 - **Listen.** Downloaded episodes have a Queue button and play in the same queue as music, so an
   episode's end moves on to the next queued track. Mark an episode listened, or keep it to exempt it
   from the sweep.
-- **Tidy up.** Sweep Podcasts (or `podcast sweep`) deletes listened episodes older than the retention
-  period, except those marked keep, and removes empty podcast folders.
+- **Tidy up.** Sweep Podcasts (or `podcast sweep`) deletes listened episodes, except those marked keep, and removes empty podcast folders. An episode that is swept, deleted
+  or moved into the library is not listed again by a later sync.
 - **Remove a show.** Open it and press Unsubscribe (Delete show, for one with no subscription), or run
   `audiobox podcast remove LABEL`. Its episodes and their files are deleted, except those marked keep,
   along with the folder left empty. The player asks first, saying how many; the command only says what

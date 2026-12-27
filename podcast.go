@@ -696,11 +696,35 @@ func nullableString(s string) interface{} {
 	return s
 }
 
+// forgetEpisode deletes an episode's row. One that came from a feed is noted
+// in podcast_gone, so the next sync does not list it again; one added by hand
+// has no feed to bring it back.
+func (c *Collection) forgetEpisode(id string) error {
+	tx, err := c.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`
+		INSERT OR IGNORE INTO podcast_gone (feed_url, guid)
+		SELECT feed_url, guid FROM podcast_episodes
+		WHERE id = ? AND feed_url IS NOT NULL AND guid IS NOT NULL AND guid != ''`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM podcast_episodes WHERE id = ?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // episodeExists reports whether an episode with this feed_url/guid pair is
-// already stored, so a repeat sync does not insert a duplicate.
+// already stored or was removed, so a repeat sync does not insert it.
 func (c *Collection) episodeExists(feedURL, guid string) (bool, error) {
 	var one int
-	err := c.db.QueryRow(`SELECT 1 FROM podcast_episodes WHERE feed_url = ? AND guid = ?`, feedURL, guid).Scan(&one)
+	err := c.db.QueryRow(`
+		SELECT 1 FROM podcast_episodes WHERE feed_url = ? AND guid = ?
+		UNION ALL
+		SELECT 1 FROM podcast_gone WHERE feed_url = ? AND guid = ?`, feedURL, guid, feedURL, guid).Scan(&one)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -1395,24 +1419,17 @@ func (c *Collection) DownloadPodcastEpisodesBetweenWithClient(client *http.Clien
 }
 
 /** PodcastRetentionDays returns how many days a listened episode is kept
- * before the sweep deletes it. The config field's zero value (unset) means
- * "use the default of 14"; a negative value means "sweep is disabled".
+ * before a sweep may delete it: the config's podcastRetentionDays. Unset (0)
+ * means no wait; a negative value means sweeping is turned off.
  *
  * Returns:
- *   int — retention window in days, or 0 if the sweep is disabled
+ *   int — days to wait; 0 for none; negative when the sweep is off
  *
  * Example:
- *   days := col.PodcastRetentionDays() // 14 unless configured otherwise
+ *   days := col.PodcastRetentionDays() // 0 unless configured otherwise
  */
 func (c *Collection) PodcastRetentionDays() int {
-	switch {
-	case c.cfg.PodcastRetentionDays < 0:
-		return 0
-	case c.cfg.PodcastRetentionDays == 0:
-		return 14
-	default:
-		return c.cfg.PodcastRetentionDays
-	}
+	return c.cfg.PodcastRetentionDays
 }
 
 /** MarkPodcastEpisodeListened sets an episode's status to "listened" and
@@ -1510,7 +1527,7 @@ func (c *Collection) SetPodcastEpisodeKeep(id string, keep bool) (PodcastEpisode
 }
 
 /** DeletePodcastEpisode removes an episode's row and, if present, its
- * downloaded audio file. A file that is already missing is not an error —
+ * downloaded audio file. A later sync does not list it again. A file that is already missing is not an error —
  * the row is removed either way.
  *
  * Parameters:
@@ -1537,17 +1554,18 @@ func (c *Collection) DeletePodcastEpisode(id string) error {
 			return fmt.Errorf("deleting file %s: %w", path, err)
 		}
 	}
-	if _, err := c.db.Exec(`DELETE FROM podcast_episodes WHERE id = ?`, id); err != nil {
+	if err := c.forgetEpisode(id); err != nil {
 		return fmt.Errorf("deleting podcast episode %s: %w", id, err)
 	}
 	return nil
 }
 
 /** SweepPodcastEpisodes deletes every episode (row and downloaded file) whose
- * status is "listened", whose Keep flag is false, and whose ListenedAt is
- * older than PodcastRetentionDays. When PodcastRetentionDays reports 0 (the
- * sweep disabled via a negative config value), no episode is removed. Either
- * way, empty folders under Podcasts/ are removed.
+ * status is "listened" and whose Keep flag is false, once it has been
+ * listened to for PodcastRetentionDays (by default, at once). A later sync
+ * does not list them again. A negative PodcastRetentionDays turns the sweep
+ * off and no episode is removed. Either way, empty folders under Podcasts/
+ * are removed.
  *
  * Returns:
  *   int   — number of episodes removed
@@ -1563,7 +1581,7 @@ func (c *Collection) SweepPodcastEpisodes() (int, error) {
 	}
 	// Folders emptied by this or an earlier removal go whatever the retention.
 	retentionDays := c.PodcastRetentionDays()
-	if retentionDays <= 0 {
+	if retentionDays < 0 {
 		return 0, c.removeEmptyPodcastDirs()
 	}
 
@@ -1600,7 +1618,7 @@ func (c *Collection) SweepPodcastEpisodes() (int, error) {
 				return removed, fmt.Errorf("sweep: removing file %s: %w", path, err)
 			}
 		}
-		if _, err := c.db.Exec(`DELETE FROM podcast_episodes WHERE id = ?`, s.id); err != nil {
+		if err := c.forgetEpisode(s.id); err != nil {
 			return removed, fmt.Errorf("sweep: deleting episode %s: %w", s.id, err)
 		}
 		removed++
@@ -1739,7 +1757,7 @@ func (c *Collection) MigratePodcastEpisodeToLibrary(id, destination string) (str
 		return "", fmt.Errorf("moving %s to %s: %w", oldPath, newPath, err)
 	}
 
-	if _, err := c.db.Exec(`DELETE FROM podcast_episodes WHERE id = ?`, id); err != nil {
+	if err := c.forgetEpisode(id); err != nil {
 		return "", fmt.Errorf("removing podcast episode %s after migration: %w", id, err)
 	}
 	return newID, nil

@@ -564,6 +564,25 @@ func setListenedAt(t *testing.T, col *Collection, id string, daysAgo int) {
 	}
 }
 
+// With no podcastRetentionDays set, a sweep removes what has just been
+// listened to (issue 7).
+func TestSweepRemovesJustListenedByDefault(t *testing.T) {
+	col, cleanup := setupTestCollection(t)
+	defer cleanup()
+	audioSrv, _ := newAudioTestServer(t, []byte("fake mp3 bytes"), "audio/mpeg")
+	defer audioSrv.Close()
+	id := syncOneEpisode(t, col, "Show A", audioSrv.URL)
+	if _, err := col.DownloadPodcastEpisodeWithClient(http.DefaultClient, id); err != nil {
+		t.Fatalf("download: %v", err)
+	}
+	if _, err := col.MarkPodcastEpisodeListened(id); err != nil {
+		t.Fatalf("mark listened: %v", err)
+	}
+	if n, err := col.SweepPodcastEpisodes(); err != nil || n != 1 {
+		t.Fatalf("SweepPodcastEpisodes: n=%d err=%v; want 1", n, err)
+	}
+}
+
 func TestSweepPodcastEpisodesRemovesOnlyStaleListened(t *testing.T) {
 	col, cleanup := setupTestCollection(t)
 	defer cleanup()
@@ -575,7 +594,7 @@ func TestSweepPodcastEpisodesRemovesOnlyStaleListened(t *testing.T) {
 	if _, err := col.DownloadPodcastEpisodeWithClient(http.DefaultClient, staleID); err != nil {
 		t.Fatalf("download stale: %v", err)
 	}
-	setListenedAt(t, col, staleID, 20) // older than the 14-day default
+	setListenedAt(t, col, staleID, 20) // older than the 14-day wait set below
 
 	keptID := syncOneEpisode(t, col, "Show A", audioSrv.URL)
 	if _, err := col.DownloadPodcastEpisodeWithClient(http.DefaultClient, keptID); err != nil {
@@ -590,13 +609,14 @@ func TestSweepPodcastEpisodesRemovesOnlyStaleListened(t *testing.T) {
 	if _, err := col.DownloadPodcastEpisodeWithClient(http.DefaultClient, recentID); err != nil {
 		t.Fatalf("download recent: %v", err)
 	}
-	setListenedAt(t, col, recentID, 1) // within the 14-day default
+	setListenedAt(t, col, recentID, 1) // within the 14-day wait
 
 	unlistenedID := syncOneEpisode(t, col, "Show A", audioSrv.URL)
 	if _, err := col.DownloadPodcastEpisodeWithClient(http.DefaultClient, unlistenedID); err != nil {
 		t.Fatalf("download unlistened: %v", err)
 	}
 
+	col.cfg.PodcastRetentionDays = 14
 	n, err := col.SweepPodcastEpisodes()
 	if err != nil {
 		t.Fatalf("SweepPodcastEpisodes: %v", err)
@@ -643,13 +663,13 @@ func TestPodcastRetentionDays(t *testing.T) {
 	col, cleanup := setupTestCollection(t)
 	defer cleanup()
 
-	if got := col.PodcastRetentionDays(); got != 14 {
-		t.Errorf("expected default retention of 14 days, got %d", got)
+	if got := col.PodcastRetentionDays(); got != 0 {
+		t.Errorf("expected no wait by default, got %d", got)
 	}
 
 	col.cfg.PodcastRetentionDays = -1
-	if got := col.PodcastRetentionDays(); got != 0 {
-		t.Errorf("expected negative retention to disable (0), got %d", got)
+	if got := col.PodcastRetentionDays(); got != -1 {
+		t.Errorf("expected negative retention to stay negative (off), got %d", got)
 	}
 
 	col.cfg.PodcastRetentionDays = 30

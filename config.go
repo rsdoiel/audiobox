@@ -67,8 +67,8 @@ type CollectionConfig struct {
 	ShareAddress    string   `yaml:"shareAddress,omitempty"`
 	ExcludedFolders []string `yaml:"excludedFolders,omitempty"`
 	// PodcastRetentionDays is how many days a listened podcast episode is
-	// kept before the sweep deletes it. 0 (unset) means the default of 14;
-	// a negative value disables the age-based sweep. See PodcastRetentionDays().
+	// kept before a sweep may delete it. 0 (unset) means no wait; a negative
+	// value turns the sweep off. See PodcastRetentionDays().
 	PodcastRetentionDays int `yaml:"podcastRetentionDays,omitempty"`
 	// PodcastAutoDownload is how many of a subscription's newest episodes a
 	// sync downloads automatically. 0 (unset) means the default of 3; a
@@ -569,6 +569,14 @@ func initSchema(db *sql.DB) error {
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_podcast_episodes_feed_guid
 			ON podcast_episodes(feed_url, guid)
 			WHERE feed_url IS NOT NULL AND guid IS NOT NULL AND guid != ''`,
+		// Episodes removed from a feed's list (swept, deleted or moved into
+		// the library), so a later sync does not list them again. It has no
+		// foreign key: it must outlast the feed's podcast_feeds row.
+		`CREATE TABLE IF NOT EXISTS podcast_gone (
+			feed_url TEXT NOT NULL,
+			guid     TEXT NOT NULL,
+			PRIMARY KEY (feed_url, guid)
+		)`,
 	}
 	for _, s := range stmts {
 		if _, err := db.Exec(s); err != nil {
