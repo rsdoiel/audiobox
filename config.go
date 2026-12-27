@@ -46,6 +46,7 @@ func resolveYAMLPath(path string) string {
  *   AudioDir    (string) — audio directory of the audio file tree to scan
  *   Htdocs      (string) — document root for the web server's static files (optional)
  *   Port        (int)    — port the web server listens on; 0 means default (8010)
+ *   HTTPSPort   (int)    — port a shared server answers HTTPS on; 0 means default (8443)
  *   CORSOrigin  (string) — Access-Control-Allow-Origin value: one origin, or "*"; "" (the default), "off" and "none" send no CORS header
  *
  * Example:
@@ -59,13 +60,15 @@ func resolveYAMLPath(path string) string {
  *   }
  */
 type CollectionConfig struct {
-	Name         string `yaml:"name"`
-	Description  string `yaml:"description"`
-	Database     string `yaml:"database"`
-	AudioDir     string `yaml:"audioDir"`
-	Htdocs       string `yaml:"htdocs,omitempty"`
-	Port         int    `yaml:"port,omitempty"`
-	CORSOrigin   string `yaml:"corsOrigin,omitempty"`
+	Name        string `yaml:"name"`
+	Description string `yaml:"description"`
+	Database    string `yaml:"database"`
+	AudioDir    string `yaml:"audioDir"`
+	Htdocs      string `yaml:"htdocs,omitempty"`
+	Port        int    `yaml:"port,omitempty"`
+	CORSOrigin  string `yaml:"corsOrigin,omitempty"`
+	// HTTPSPort is the port a shared server answers HTTPS on; 0 means 8443.
+	HTTPSPort       int      `yaml:"httpsPort,omitempty"`
 	ShareAddress    string   `yaml:"shareAddress,omitempty"`
 	ExcludedFolders []string `yaml:"excludedFolders,omitempty"`
 	// PodcastFolder is where subscriptions and downloads are kept, relative
@@ -229,7 +232,7 @@ func NewCollection(name, audioDir, description string) (*Collection, error) {
 		Name:        name,
 		Description: description,
 		Database:    dbFile,
-		AudioDir:     absRoot,
+		AudioDir:    absRoot,
 	}
 
 	db, err := openDB(dbFile)

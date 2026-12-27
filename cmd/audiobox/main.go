@@ -276,6 +276,9 @@ audioDir
 port
 : the server's port (default 8010)
 
+httpsPort
+: the port a shared server answers HTTPS on (default 8443)
+
 podcastFolder
 : where subscriptions and downloads are kept, inside the audio folder:
   Podcasts (the default) or a folder inside it, such as Podcasts/lan
@@ -705,7 +708,9 @@ corsOrigin names one.
 # SHARING (LAN access)
 
 A shared server is bound to 0.0.0.0:PORT, so other devices on the same network
-can reach it. They get read-only access (browse and stream); changes (scan,
+can reach it. It also answers HTTPS on that address, port 8443 (httpsPort),
+with a self-signed certificate it makes, so a browser warns the first time.
+They get read-only access (browse and stream); changes (scan,
 sweep, switching sharing) are restricted to 127.0.0.1.
 
 The player shows a listener on another device only the controls that work for
@@ -1466,7 +1471,7 @@ func serverError(err error, port int) error {
 	case err == nil:
 		return nil
 	case errors.Is(err, audiobox.ErrListen):
-		return classErrorf(classUnavailable, "cannot use port %d: %w; set another with: %s config set port N", port, err, programName())
+		return classErrorf(classUnavailable, "cannot use port %d: %w; set another with: %s config set port N (or httpsPort N for the HTTPS one)", port, err, programName())
 	}
 	return fmt.Errorf("server: %w", err)
 }

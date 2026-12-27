@@ -15,16 +15,16 @@ import (
  *
  * Parameters:
  *   name  (string)   — the collection's name, untrusted
- *   host  (string)   — the Host the request was checked against
+ *   base  (string)   — the scheme and Host the request was made to
  *   pages ([]mdLink) — the pages, home first; each Path is the address to list
  *
  * Returns:
  *   string — the OPML document, text from tags escaped for XML
  *
  * Example:
- *   renderTOC("Music", "harvey.local:8010", []mdLink{{"Home", "/"}})
+ *   renderTOC("Music", "http://harvey.local:8010", []mdLink{{"Home", "/"}})
  */
-func renderTOC(name, host string, pages []mdLink) string {
+func renderTOC(name, base string, pages []mdLink) string {
 	title := mdClean(name)
 	if title == "" {
 		title = "audiobox"
@@ -49,7 +49,7 @@ func renderTOC(name, host string, pages []mdLink) string {
 		}
 		fmt.Fprintf(&b, "\t\t<outline text=\"%s\">\n", xmlText(name))
 		for _, p := range byGroup[g] {
-			fmt.Fprintf(&b, "\t\t\t<outline text=\"%s\" url=\"%s\"></outline>\n", xmlText(p.Title), xmlText("http://"+host+p.Path))
+			fmt.Fprintf(&b, "\t\t\t<outline text=\"%s\" url=\"%s\"></outline>\n", xmlText(p.Title), xmlText(base+p.Path))
 		}
 		b.WriteString("\t\t</outline>\n")
 	}
@@ -70,7 +70,7 @@ func (c *Collection) handleTOC() http.HandlerFunc {
 		}
 		w.Header().Set("Content-Type", "text/x-opml; charset=utf-8")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		fmt.Fprint(w, renderTOC(c.cfg.Name, r.Host, pages))
+		fmt.Fprint(w, renderTOC(c.cfg.Name, baseURL(r), pages))
 	}
 }
 
@@ -80,7 +80,7 @@ func (c *Collection) handleTOC() http.HandlerFunc {
 // query; cmarkbrowser's discovery adds q={searchTerms} to the same form.
 func handleBonbonJSON() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		b, err := json.Marshal(map[string]string{"urlSearch": "http://" + r.Host + "/search"})
+		b, err := json.Marshal(map[string]string{"urlSearch": baseURL(r) + "/search"})
 		if err != nil {
 			http.Error(w, "error", http.StatusInternalServerError)
 			return

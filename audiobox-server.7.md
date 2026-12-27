@@ -147,7 +147,9 @@ corsOrigin names one.
 # SHARING (LAN access)
 
 A shared server is bound to 0.0.0.0:PORT, so other devices on the same network
-can reach it. They get read-only access (browse and stream); changes (scan,
+can reach it. It also answers HTTPS on that address, port 8443 (httpsPort),
+with a self-signed certificate it makes, so a browser warns the first time.
+They get read-only access (browse and stream); changes (scan,
 sweep, switching sharing) are restricted to 127.0.0.1.
 
 The player shows a listener on another device only the controls that work for

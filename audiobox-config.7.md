@@ -29,6 +29,9 @@ audioDir
 port
 : the server's port (default 8010)
 
+httpsPort
+: the port a shared server answers HTTPS on (default 8443)
+
 podcastFolder
 : where subscriptions and downloads are kept, inside the audio folder:
   Podcasts (the default) or a folder inside it, such as Podcasts/lan

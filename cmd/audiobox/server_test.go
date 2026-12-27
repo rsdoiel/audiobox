@@ -46,6 +46,8 @@ func serverHome(t *testing.T) (home, ab, port string) {
 	home, ab, port = t.TempDir(), t.TempDir(), freePort(t)
 	wantExit(t, runHome(t, home, ab, "init"), 0)
 	wantExit(t, runHome(t, home, ab, "config", "set", "port", port), 0)
+	// A free one, so no test listens on 8443.
+	wantExit(t, runHome(t, home, ab, "config", "set", "httpsPort", freePort(t)), 0)
 	wantExit(t, runHome(t, home, ab, "config", "set", "openBrowser", "false"), 0)
 	return home, ab, port
 }
