@@ -15,7 +15,17 @@
       font-family: system-ui, sans-serif;
       background: #f0f0f0;
     }
+    html.dark { color-scheme: dark; }
+    html.dark body { background: #121212; }
   </style>
+  <script>
+    // Before first paint, so a dark display does not flash white.
+    try {
+      if (localStorage.getItem("audiobox.theme") === "dark") {
+        document.documentElement.classList.add("dark");
+      }
+    } catch (_e) { /* storage refused: light */ }
+  </script>
 </head>
 <body>
   <audiobox-player></audiobox-player>

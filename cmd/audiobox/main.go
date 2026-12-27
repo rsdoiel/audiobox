@@ -105,7 +105,7 @@ playlist list|show|save|delete|export|import
 : Work with saved playlists, including OPML export and import; see
   "{app_name} help playlist".
 
-podcast list|add|remove|sync|get|get-since|get-range|mark|delete|migrate|sweep
+podcast list|add|remove|unsubscribe|sync|get|get-since|get-range|mark|delete|migrate|sweep
 : Subscribe to podcasts, sync feeds and manage episodes; see
   "{app_name} help podcast".
 
@@ -819,6 +819,7 @@ author: R. S. Doiel
     {app_name} podcast list [SHOW]
     {app_name} podcast add LABEL FEED_URL
     {app_name} podcast remove LABEL [--yes]
+    {app_name} podcast unsubscribe LABEL [--yes]
     {app_name} podcast sync
     {app_name} podcast get ID
     {app_name} podcast get-since SHOW DATE
@@ -834,7 +835,10 @@ The same podcast feature the web player has.
 
 list
 : prints the subscribed shows with their episode counts and the last
-  sync error, or, given a SHOW label, that show's episodes, newest
+  sync error. The name that starts each line is the show's ID, the SHOW
+  or LABEL the other subcommands take; it is printed in quotes when a
+  shell needs them, and must match exactly, capitals included. The URL
+  is the feed, not an ID. Or, given a SHOW label, that show's episodes, newest
   first: ID, status, listened and keep flags, date published, size,
   duration, title. The date is UTC; when the date where you are
   differs, it follows in parentheses. The size is what the feed
@@ -844,7 +848,7 @@ add
 : subscribes to a feed under LABEL (it is added to subscriptions.md in
   the podcast folder: Podcasts, or podcastFolder in audio.yaml).
 
-remove
+remove, unsubscribe
 : unsubscribes and deletes the show's episodes and files, except those
   marked keep, and the folder left empty. Without --yes it only says how
   many would be deleted and changes nothing; a show with no episodes is

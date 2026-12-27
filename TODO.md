@@ -60,6 +60,25 @@ To match the workspace standard (knowledge and opml are the models; Go 1.27.3 ac
 
 ## GitHub
 
+- [ ] issue #16 Dark mode
+      The current CSS implements a nice back on white display.
+      I would would like to also be able to switch to a dark mode
+      display and have the switch remembered between session. This
+      should work for both localhost audiobox as well as indepenently
+      for a remote listener
+- [ ] issue #17 Remote listeners as PWA
+      I would like to implement off-line ability for remote listeners.
+      While connected I would like to be able to download to browser
+      storage playlists, albums and podcasts for listening. That way
+      I could run a remote listener on my phone and listen to the music
+      or podcast even if I am not logged into my local network.
+- [ ] issue #14 podcast list should include the id
+      Right now podcast list shows name, episode count and URL.
+      Is the URL the id or is there something shorter? Does
+      the ID need to be quoted if it is the name?
+- [ ] issue #15 podcast unsubscribe PODCAST_ID
+      It should be possible to unsubscribe from a podcast
+      via the cli, not just WEB UI
 - [x] issue #6 Bug, onsubscribing not working as expected
       After unsubscribing from a Podcast the Podcast remains listsed. I think this is because
       the directory still exists. There needs to be a means of cleanup those stale directories without

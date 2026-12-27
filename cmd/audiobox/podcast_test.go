@@ -90,7 +90,7 @@ func TestPodcastVerbs(t *testing.T) {
 		t.Fatalf("sync: exit %d, %v, %q (%s)", r.code, err, r.stdout, r.stderr)
 	}
 	r = runAudiobox(t, home, "podcast", "list")
-	if r.code != 0 || !strings.Contains(r.stdout, "Test Show (3 episodes)") {
+	if r.code != 0 || !strings.Contains(r.stdout, `"Test Show" (3 episodes)`) {
 		t.Errorf("list shows: exit %d, %q", r.code, r.stdout)
 	}
 	if r := runAudiobox(t, home, "podcast", "sync"); r.code != 0 || !strings.Contains(r.stdout, "0 new") {
@@ -463,5 +463,46 @@ func TestPodcastSyncSaysWhenAFeedHasNoAudio(t *testing.T) {
 	r = runAudiobox(t, home, "podcast", "list")
 	if !strings.Contains(r.stdout, "Topics (0 episodes)") || !strings.Contains(r.stdout, "no audio in this feed") {
 		t.Errorf("list: %q", r.stdout)
+	}
+}
+
+// The name list prints is the show's ID: it is quoted when a shell would
+// split or change it, so it can be pasted into another podcast verb.
+func TestPodcastShowID(t *testing.T) {
+	for name, want := range map[string]string{
+		"Radiolab":           "Radiolab",
+		"99-Invisible_v2.0":  "99-Invisible_v2.0",
+		"Tiny Desk Concerts": `"Tiny Desk Concerts"`,
+		"Kids' Hour":         `"Kids' Hour"`,
+		`The "Daily"`:        `'The "Daily"'`,
+		"$ense & Money":      "'$ense & Money'",
+		`Bob's "$5"`:         `'Bob'\''s "$5"'`,
+		"Café":               "Café",
+	} {
+		if got := showID(name); got != want {
+			t.Errorf("showID(%q) = %s, want %s", name, got, want)
+		}
+	}
+}
+
+// unsubscribe is a second name for remove, with the same --yes rule.
+func TestPodcastUnsubscribe(t *testing.T) {
+	home := podcastHome(t)
+	if r := runAudiobox(t, home, "podcast", "add", "Test Show", "http://127.0.0.1:9/feed.xml"); r.code != 0 {
+		t.Fatalf("add: exit %d: %s", r.code, r.stderr)
+	}
+	r := runAudiobox(t, home, "podcast", "unsubscribe", "Test Show")
+	if r.code != 0 || !strings.Contains(r.stdout, `Removed "Test Show"`) {
+		t.Fatalf("unsubscribe: exit %d, %q (%s)", r.code, r.stdout, r.stderr)
+	}
+	if r := runAudiobox(t, home, "podcast", "list"); strings.Contains(r.stdout, "Test Show") {
+		t.Errorf("still listed: %q", r.stdout)
+	}
+	if r := runAudiobox(t, home, "podcast", "unsubscribe", "Test Show"); r.code != 1 {
+		t.Errorf("unknown show: exit %d, want 1", r.code)
+	}
+	r = runAudiobox(t, home, "podcast", "unsubscribe")
+	if r.code != 2 || !strings.Contains(r.stderr, "podcast unsubscribe needs") {
+		t.Errorf("no label: exit %d, %q", r.code, r.stderr)
 	}
 }
