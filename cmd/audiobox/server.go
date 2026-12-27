@@ -44,8 +44,25 @@ func handleServerStatus(format OutputFormat) error {
 	if err != nil {
 		return classErrorf(classUnavailable, "%w", err)
 	}
+	if format != FormatText {
+		if err := printServerReport(status, format); err != nil {
+			return err
+		}
+	} else if status != nil {
+		printServerStatus(status)
+	}
+	if status == nil {
+		return negativef("not running on port %d", port)
+	}
+	return nil
+}
+
+// printServerReport writes the server as it now is, nil for none, in a
+// structured format.
+func printServerReport(status *audiobox.ServerStatus, format OutputFormat) error {
 	report := serverReport{Running: status != nil, ServerStatus: status}
 	var data []byte
+	var err error
 	switch format {
 	case FormatJSON:
 		data, err = json.MarshalIndent(report, "", "  ")
@@ -53,19 +70,57 @@ func handleServerStatus(format OutputFormat) error {
 		data, err = yaml.Marshal(report)
 	case FormatXML:
 		data, err = xml.MarshalIndent(report, "", "  ")
-	default:
-		if status != nil {
-			printServerStatus(status)
-		}
 	}
 	if err != nil {
 		return err
 	}
-	if len(data) > 0 {
-		fmt.Println(string(data))
+	fmt.Println(string(data))
+	return nil
+}
+
+// handleServerStop shuts the server on this home's port down. None running is
+// not an error: it is already as asked.
+func handleServerStop(format OutputFormat) error {
+	port, err := serverPort()
+	if err != nil {
+		return err
 	}
-	if status == nil {
-		return negativef("not running on port %d", port)
+	stopped, err := audiobox.StopServer(port)
+	if err != nil {
+		return classErrorf(classUnavailable, "%w", err)
+	}
+	if format != FormatText {
+		return printServerReport(nil, format)
+	}
+	if stopped {
+		fmt.Printf("stopped the server on port %d\n", port)
+	} else {
+		fmt.Printf("nothing to stop: not running on port %d\n", port)
+	}
+	return nil
+}
+
+// handleServerUnshare switches sharing off on the server on this home's port.
+// Nothing running or nothing shared is not an error.
+func handleServerUnshare(format OutputFormat) error {
+	port, err := serverPort()
+	if err != nil {
+		return err
+	}
+	status, changed, err := audiobox.UnshareServer(port)
+	if err != nil {
+		return classErrorf(classUnavailable, "%w", err)
+	}
+	if format != FormatText {
+		return printServerReport(status, format)
+	}
+	switch {
+	case changed:
+		fmt.Printf("no longer shared; still at %s\n", status.URL)
+	case status != nil:
+		fmt.Println("nothing is shared")
+	default:
+		fmt.Printf("nothing is shared: not running on port %d\n", port)
 	}
 	return nil
 }

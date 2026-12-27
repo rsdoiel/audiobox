@@ -50,8 +50,15 @@ func serverHome(t *testing.T) (home, ab, port string) {
 	return home, ab, port
 }
 
+// runningServer is a server started by a test; exited is closed when its
+// process ends, and err is then what Wait returned.
+type runningServer struct {
+	exited chan struct{}
+	err    error
+}
+
 // startServer runs a server until the test ends and returns when it answers.
-func startServer(t *testing.T, home, ab, port string, args ...string) {
+func startServer(t *testing.T, home, ab, port string, args ...string) *runningServer {
 	t.Helper()
 	cmd := exec.Command(binPath, args...)
 	cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home, "AUDIOBOX_HOME="+ab)
@@ -60,20 +67,26 @@ func startServer(t *testing.T, home, ab, port string, args ...string) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	srv := &runningServer{exited: make(chan struct{})}
+	go func() {
+		srv.err = cmd.Wait()
+		close(srv.exited)
+	}()
 	t.Cleanup(func() {
 		cmd.Process.Kill()
-		cmd.Wait()
+		<-srv.exited
 		if t.Failed() {
 			t.Logf("server %v:\n%s", args, out.String())
 		}
 	})
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
 		if audiobox.ServerRunningAt("http://127.0.0.1:" + port) {
-			return
+			return srv
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatalf("server %v did not answer on port %s", args, port)
+	return nil
 }
 
 func sharing(t *testing.T, port string) bool {

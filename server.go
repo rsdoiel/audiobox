@@ -65,6 +65,20 @@ type listenerManager struct {
 	logger  *log.Logger
 }
 
+// closeServer stops srv, giving requests in flight five seconds to finish and
+// then closing what is left: a listener must be cut off by "unshare", and a
+// slow one must not turn a stop into a failure.
+func closeServer(srv *http.Server, logger *log.Logger) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err := srv.Shutdown(ctx)
+	if errors.Is(err, context.DeadlineExceeded) {
+		logger.Printf("closing connections still open")
+		return srv.Close()
+	}
+	return err
+}
+
 // run starts the initial listener and blocks until shutdownCh is closed. An
 // address it cannot listen on at the start is returned as ErrListen.
 // On each listenRequest the current server is cleanly shut down and a new
@@ -83,11 +97,9 @@ func (lm *listenerManager) run(initialAddr string, shutdownCh <-chan struct{}) e
 	for {
 		select {
 		case req := <-lm.ctrl:
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			if err := srv.Shutdown(ctx); err != nil {
+			if err := closeServer(srv, lm.logger); err != nil {
 				lm.logger.Printf("listener swap shutdown: %v", err)
 			}
-			cancel()
 			srv = &http.Server{Addr: req.addr, Handler: lm.handler}
 			lm.logger.Printf("audiobox server listening on http://%s", req.addr)
 			go srv.ListenAndServe() //nolint:errcheck
@@ -98,9 +110,7 @@ func (lm *listenerManager) run(initialAddr string, shutdownCh <-chan struct{}) e
 			close(req.done)
 		case <-shutdownCh:
 			lm.logger.Printf("audiobox server shutting down")
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			return srv.Shutdown(ctx)
+			return closeServer(srv, lm.logger)
 		}
 	}
 }

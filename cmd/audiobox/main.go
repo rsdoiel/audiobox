@@ -929,8 +929,13 @@ func dispatch(appName string, args []string, format OutputFormat) error {
 		if err != nil {
 			return err
 		}
-		if verb == "status" {
+		switch verb {
+		case "status":
 			return handleServerStatus(format)
+		case "stop":
+			return handleServerStop(format)
+		case "unshare":
+			return handleServerUnshare(format)
 		}
 		// server auto-inits on first run just like the no-arg default.
 		col, err := loadOrInit()
@@ -982,12 +987,15 @@ func dispatch(appName string, args []string, format OutputFormat) error {
 }
 
 // parseServerArgs reads what follows "server": nothing, "start", "status",
-// "share [IP]" or "start share [IP]". It returns "start", "status" or "share"
-// (a shared server), with the address typed, "" when none was. Anything else
-// is a usage error.
+// "stop", "unshare", "share [IP]" or "start share [IP]". It returns "start",
+// "status", "stop", "unshare" or "share" (a shared server), with the address
+// typed, "" when none was. Anything else is a usage error.
 func parseServerArgs(args []string) (verb, addr string, err error) {
-	if len(args) == 1 && strings.EqualFold(args[0], "status") {
-		return "status", "", nil
+	if len(args) == 1 {
+		switch v := strings.ToLower(args[0]); v {
+		case "status", "stop", "unshare":
+			return v, "", nil
+		}
 	}
 	rest := args
 	if len(rest) > 0 && strings.EqualFold(rest[0], "start") {
@@ -997,7 +1005,7 @@ func parseServerArgs(args []string) (verb, addr string, err error) {
 		return "start", "", nil
 	}
 	if !strings.EqualFold(rest[0], "share") || len(rest) > 2 {
-		return "", "", usagef("unknown server command %q: use start, status, share [IP_ADDRESS] or start share [IP_ADDRESS]", strings.Join(args, " "))
+		return "", "", usagef("unknown server command %q: use start, status, stop, unshare, share [IP_ADDRESS] or start share [IP_ADDRESS]", strings.Join(args, " "))
 	}
 	if len(rest) == 2 {
 		addr = rest[1]

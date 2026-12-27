@@ -123,3 +123,89 @@ func getJSON(client *http.Client, url string, v any) (code int, reason string, e
 	}
 	return resp.StatusCode, "", json.Unmarshal(body, v)
 }
+
+// controlWait is how long StopServer and UnshareServer wait for the server to
+// make the change.
+const controlWait = 10 * time.Second
+
+/** StopServer shuts down the audiobox server on port and returns when nothing
+ * answers there.
+ *
+ * Parameters:
+ *   port (int) — the server's port
+ *
+ * Returns:
+ *   bool  — false when no server was running, so nothing was done
+ *   error — the server refused, or still answers after ten seconds
+ *
+ * Example:
+ *   stopped, err := audiobox.StopServer(8010)
+ */
+func StopServer(port int) (bool, error) {
+	status, err := QueryServer(port)
+	if err != nil || status == nil {
+		return false, err
+	}
+	if err := postServer(status.URL + "/api/shutdown"); err != nil {
+		return false, err
+	}
+	for deadline := time.Now().Add(controlWait); time.Now().Before(deadline); {
+		if s, err := QueryServer(port); s == nil && err == nil {
+			return true, nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return false, fmt.Errorf("the server at %s still answers after %s", status.URL, controlWait)
+}
+
+/** UnshareServer switches sharing off on the server on port and returns when
+ * the server reports it.
+ *
+ * Parameters:
+ *   port (int) — the server's port
+ *
+ * Returns:
+ *   *ServerStatus — the server afterwards; nil when no server is running
+ *   bool          — false when nothing was shared, so nothing was done
+ *   error         — the server refused, or still shares after ten seconds
+ *
+ * Example:
+ *   status, changed, err := audiobox.UnshareServer(8010)
+ */
+func UnshareServer(port int) (*ServerStatus, bool, error) {
+	status, err := QueryServer(port)
+	if err != nil || status == nil || !status.Shared {
+		return status, false, err
+	}
+	if err := postServer(status.URL + "/api/share/off"); err != nil {
+		return nil, false, err
+	}
+	for deadline := time.Now().Add(controlWait); time.Now().Before(deadline); {
+		// Nothing answers while the listener is being replaced, so a failed
+		// query is only a reason to ask again.
+		if s, err := QueryServer(port); err == nil && s != nil && !s.Shared {
+			return s, true, nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return nil, false, fmt.Errorf("the server at %s still shares after %s", status.URL, controlWait)
+}
+
+// postServer posts an empty request to url; any reply but 200 is an error
+// carrying the server's reason.
+func postServer(url string) error {
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Post(url, "application/json", nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusOK {
+		return nil
+	}
+	var e struct {
+		Error string `json:"error"`
+	}
+	json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&e) //nolint:errcheck
+	return fmt.Errorf("%s: %d %s", url, resp.StatusCode, e.Error)
+}
