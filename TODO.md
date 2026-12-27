@@ -101,3 +101,11 @@ To match the workspace standard (knowledge and opml are the models; Go 1.27.3 ac
       Adding a podcast element should be at the top of the list.
 - [x] issue #11 default share address
       If the IP_ADDRESS is not provided when share is expressed on the command line then it should default to the IP address associated with the network connection and hostname 
+- [ ] issue #12 Player for a remote listener: show only the actions that work
+      A listener on another device can browse and play, but the server refuses every change (403 "read-only in share mode"). The player still shows the buttons for those changes.
+
+      Show a control only when this listener can use it, and omit it otherwise. This covers Scan, Sweep, Sync Podcasts, Sweep Podcasts, Share, Power Off, importing, saving and deleting playlists, subscribing and unsubscribing, the podcast episode actions, and merge or keep under Duplicates. The test is where the request comes from, not whether sharing is on: the owner on the server's own machine keeps every control while sharing.
+- [ ] issue #13 Explore keeping podcasts in the browser for a remote listener
+      A remote listener could download and queue an episode into the browser's own storage, play it from there, and free the space with a sweep once it has been listened to.
+
+      First decide whether this belongs in the next release (the author is inclined to support it). It needs a design record before any code. Open questions: which storage to use (audio is too big for localStorage, and service worker caching needs https or localhost, so IndexedDB is the likely choice over plain http); where "listened" is kept, since a remote listener cannot record it on the server; and whether a remote listener can get an episode the server has not downloaded.
