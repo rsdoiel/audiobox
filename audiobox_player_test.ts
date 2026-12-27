@@ -1,4 +1,4 @@
-import { assertEquals } from "@std/assert";
+import { assert, assertEquals } from "@std/assert";
 import { DOMParser } from "deno-dom";
 
 // Pure utility functions — no DOM required
@@ -38,6 +38,8 @@ import {
   splitGenres,
   renderPodcastsTab,
   podcastRemovalQuestion,
+  removeOwnerControls,
+  renderPlaylistList,
 } from "./audiobox_player.ts";
 
 // ---------------------------------------------------------------------------
@@ -1137,4 +1139,91 @@ Deno.test("podcastRemovalQuestion - says what is deleted and what stays", () => 
     podcastRemovalQuestion({ label: "B", subscribed: false, delete: 0, kept: 0 }),
     'Delete "B"?',
   );
+});
+
+// ---------------------------------------------------------------------------
+// A remote listener: only the controls that work (issue 12)
+// ---------------------------------------------------------------------------
+
+function parseHtml(html: string) {
+  return new DOMParser().parseFromString(`<html><body>${html}</body></html>`, "text/html")!;
+}
+
+const OWNER_ONLY = [
+  ".scan-btn",
+  ".sweep-btn",
+  ".podcast-sync-btn",
+  ".podcast-sweep-btn",
+  ".import-opml-btn",
+  ".opml-file-input",
+  ".share-btn",
+  ".duplicates-btn",
+  ".shutdown-btn",
+];
+
+Deno.test("removeOwnerControls - a remote listener's page has none of the owner's controls, and no empty group", () => {
+  const doc = parseHtml(PLAYER_TEMPLATE);
+  for (const sel of OWNER_ONLY) assert(doc.querySelector(sel), `${sel} is in the template`);
+  removeOwnerControls(doc as unknown as ParentNode);
+  for (const sel of OWNER_ONLY) assertEquals(doc.querySelector(sel), null, sel);
+  const groups = Array.from(doc.querySelectorAll(".library-group-title")).map((e) =>
+    e.textContent
+  );
+  assertEquals(groups, ["Playlists"]);
+  for (const sel of [".build-playlist-btn", ".save-playlist-btn", ".play-pause-btn"]) {
+    assert(doc.querySelector(sel), `${sel} stays`);
+  }
+  removeOwnerControls(doc as unknown as ParentNode); // a Retry runs it again
+});
+
+const downloaded = { ID: "e1", Title: "T", Status: "downloaded" } as PodcastEpisode;
+
+Deno.test("renderPodcastEpisodeRow - a remote listener can queue a downloaded episode and nothing else", () => {
+  for (const status of ["downloaded", "listened"]) {
+    const doc = parseHtml(renderPodcastEpisodeRow({ ...downloaded, Status: status } as PodcastEpisode, false));
+    const buttons = Array.from(doc.querySelectorAll("button"));
+    assertEquals(buttons.length, 1, status);
+    assert(doc.querySelector("[data-podcast-queue]"));
+  }
+  const fresh = parseHtml(renderPodcastEpisodeRow({ ...downloaded, Status: "new" } as PodcastEpisode, false));
+  assertEquals(fresh.querySelectorAll("button").length, 0);
+});
+
+Deno.test("renderPodcastBackBar - a remote listener gets Back and no Unsubscribe", () => {
+  const doc = parseHtml(renderPodcastBackBar("Show", "Show", false));
+  assert(doc.querySelector("[data-podcast-back]"));
+  assertEquals(doc.querySelector("[data-podcast-drop]"), null);
+});
+
+Deno.test("renderPodcastsTab - no form, no empty box for it", () => {
+  const doc = parseHtml(renderPodcastsTab(1, "<div></div>", ""));
+  assertEquals(doc.querySelectorAll(".search-group").length, 1);
+});
+
+const serverList = [{ id: "s1", name: "Server", trackCount: 2, created: "" }];
+const browserList = [{ id: "b1", name: "Mine <1>", trackCount: 1, created: "" }];
+const exportUrl = (id: string) => `/x/${id}`;
+
+Deno.test("renderPlaylistList - the owner loads, exports and deletes the server's playlists", () => {
+  const doc = parseHtml(renderPlaylistList(serverList, [], true, exportUrl));
+  assert(doc.querySelector('[data-playlist-load="s1"]'));
+  assert(doc.querySelector('[data-playlist-delete="s1"]'));
+  assert(doc.querySelector('a[href="/x/s1"]'));
+});
+
+Deno.test("renderPlaylistList - a remote listener deletes only the browser's playlists", () => {
+  const doc = parseHtml(renderPlaylistList(serverList, browserList, false, exportUrl));
+  assert(doc.querySelector('[data-playlist-load="s1"]'));
+  assert(doc.querySelector('a[href="/x/s1"]'));
+  assertEquals(doc.querySelector('[data-playlist-delete="s1"]'), null);
+  assert(doc.querySelector('[data-local-load="b1"]'));
+  assert(doc.querySelector('[data-local-delete="b1"]'));
+  assertEquals(doc.querySelector('a[href="/x/b1"]'), null);
+  assert(doc.body.textContent.includes("Mine <1>"));
+  assert(doc.body.textContent.includes("in this browser"));
+});
+
+Deno.test("renderPlaylistList - nothing saved anywhere says so", () => {
+  const doc = parseHtml(renderPlaylistList([], [], false, exportUrl));
+  assert(doc.querySelector(".list-empty"));
 });

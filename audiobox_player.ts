@@ -13,6 +13,7 @@ import type {
 } from "./audiobox_api.ts";
 import { AudioInfoAPI } from "./audiobox_api.ts";
 import { CurationController, escapeHtml } from "./audiobox_curate.ts";
+import { BrowserPlaylists, indexedDBBackend } from "./audiobox_playlists.ts";
 
 // ---------------------------------------------------------------------------
 // Pure utility functions — exported for testing without a DOM environment
@@ -662,14 +663,21 @@ export function setStatusKind(
  * Example:
  *   const bar = renderPodcastBackBar("Marketplace", "Marketplace");
  */
-export function renderPodcastBackBar(label: string, subLabel: string): string {
+export function renderPodcastBackBar(
+  label: string,
+  subLabel: string,
+  writable = true,
+): string {
+  const drop = writable
+    ? `<button class="lib-btn podcast-unsubscribe-btn" data-podcast-drop="${
+      escapeHtml(subLabel || label)
+    }" title="Delete this show's episodes, except those marked keep">` +
+      `${subLabel ? "Unsubscribe" : "Delete show"}</button>`
+    : "";
   return `<div class="drill-back-bar">` +
     `<button class="drill-back-btn" data-podcast-back>← Back</button>` +
     `<span class="drill-context-label">🎙 ${escapeHtml(label)}</span>` +
-    `<button class="lib-btn podcast-unsubscribe-btn" data-podcast-drop="${
-      escapeHtml(subLabel || label)
-    }" title="Delete this show's episodes, except those marked keep">` +
-    `${subLabel ? "Unsubscribe" : "Delete show"}</button>` +
+    drop +
     `</div>`;
 }
 
@@ -709,7 +717,7 @@ export function renderPodcastsTab(
   formHtml: string,
 ): string {
   return (
-    `<div class="search-group">${formHtml}</div>` +
+    (formHtml ? `<div class="search-group">${formHtml}</div>` : "") +
     `<div class="search-group">` +
     `<div class="search-group-header"><span class="search-group-label">Podcasts (${count})</span></div>` +
     rowsHtml +
@@ -826,7 +834,10 @@ export function podcastDurationText(ep: PodcastEpisode): string {
  * Example:
  *   body += renderPodcastEpisodeRow(episode);
  */
-export function renderPodcastEpisodeRow(ep: PodcastEpisode): string {
+export function renderPodcastEpisodeRow(
+  ep: PodcastEpisode,
+  writable = true,
+): string {
   const id = escapeHtml(ep.ID);
   const sub = [
     podcastDurationText(ep),
@@ -835,7 +846,14 @@ export function renderPodcastEpisodeRow(ep: PodcastEpisode): string {
   ].filter(Boolean).join(" · ");
 
   const buttons: string[] = [];
-  if (ep.Status === "new") {
+  if (!writable) {
+    // A remote listener can only queue what the server has already downloaded.
+    if (ep.Status !== "new") {
+      buttons.push(
+        `<button class="podcast-ep-btn podcast-queue-btn" title="Add to the play queue" data-podcast-queue="${id}">⊕ Queue</button>`,
+      );
+    }
+  } else if (ep.Status === "new") {
     buttons.push(
       `<button class="podcast-ep-btn podcast-download-btn" title="Download this episode" data-podcast-download="${id}">⬇ Download</button>`,
     );
@@ -857,9 +875,11 @@ export function renderPodcastEpisodeRow(ep: PodcastEpisode): string {
       `<button class="podcast-ep-btn" title="Move to the music library" data-podcast-migrate="${id}">⇪</button>`,
     );
   }
-  buttons.push(
-    `<button class="podcast-ep-remove-btn" title="Delete" data-podcast-delete="${id}">✕</button>`,
-  );
+  if (writable) {
+    buttons.push(
+      `<button class="podcast-ep-remove-btn" title="Delete" data-podcast-delete="${id}">✕</button>`,
+    );
+  }
 
   return `<div class="list-item">` +
     `<div class="list-item-main">` +
@@ -1456,6 +1476,104 @@ export const PLAYER_TEMPLATE = `
 `;
 
 // ---------------------------------------------------------------------------
+// Remote listener
+// ---------------------------------------------------------------------------
+
+/** removeOwnerControls takes out of the player the controls that change
+ * something on the server, for a listener the server will refuse.
+ *
+ * Parameters:
+ *   root (ParentNode) — the player's shadow root
+ *
+ * Example:
+ *   if (!status.writable) removeOwnerControls(this.shadowRoot!);
+ */
+export function removeOwnerControls(root: ParentNode): void {
+  const controls = [
+    ".scan-btn",
+    ".sweep-btn",
+    ".podcast-sync-btn",
+    ".podcast-sweep-btn",
+    ".import-opml-btn",
+    ".share-btn",
+    ".duplicates-btn",
+    ".shutdown-btn",
+  ];
+  for (const sel of controls) {
+    const el = root.querySelector(sel);
+    if (!el) continue;
+    // A library control goes with its whole row (status line, file input).
+    (el.closest(".library-row") ?? el).remove();
+  }
+  root.querySelectorAll(".library-group").forEach((group) => {
+    if (!group.querySelector(".library-row")) group.remove();
+  });
+}
+
+/** renderPlaylistList draws the Playlists tab: the browser's own playlists,
+ * then the server's.
+ *
+ * Parameters:
+ *   server    (PlaylistInfo[]) — playlists saved on the server
+ *   local     (PlaylistInfo[]) — playlists kept in this browser
+ *   writable  (boolean)        — false for a remote listener, who cannot delete the server's
+ *   exportUrl (function)       — the OPML download address of a server playlist
+ *
+ * Returns:
+ *   string — HTML
+ *
+ * Example:
+ *   this._setListContent(renderPlaylistList(lists, [], true, (id) => api.opmlExportUrl(id)));
+ */
+export function renderPlaylistList(
+  server: PlaylistInfo[],
+  local: PlaylistInfo[],
+  writable: boolean,
+  exportUrl: (id: string) => string,
+): string {
+  if (server.length === 0 && local.length === 0) {
+    return '<div class="list-empty">No saved playlists</div>';
+  }
+  const row = (pl: PlaylistInfo, note: string, buttons: string) =>
+    `<div class="list-item">` +
+    `<div class="list-item-main">` +
+    `<div class="list-item-title">${escapeHtml(pl.name)}</div>` +
+    `<div class="list-item-sub">${pl.trackCount} track${
+      pl.trackCount !== 1 ? "s" : ""
+    }${note}</div>` +
+    `</div>` +
+    buttons +
+    `</div>`;
+  const load = (attr: string, id: string) =>
+    `<button class="row-add-btn" title="Load playlist into queue" ${attr}="${
+      escapeHtml(id)
+    }">▶</button>`;
+  const remove = (attr: string, id: string) =>
+    `<button class="row-remove-btn" title="Delete playlist" ${attr}="${
+      escapeHtml(id)
+    }">✕</button>`;
+
+  return local.map((pl) =>
+    row(
+      pl,
+      " · in this browser",
+      load("data-local-load", pl.id) + remove("data-local-delete", pl.id),
+    )
+  ).join("") +
+    server.map((pl) =>
+      row(
+        pl,
+        "",
+        load("data-playlist-load", pl.id) +
+          `<a class="row-add-btn" title="Export as OPML" href="${
+            escapeHtml(exportUrl(pl.id))
+          }" download="${escapeHtml(pl.name)}.opml">⇩</a>` +
+          (writable ? remove("data-playlist-delete", pl.id) : ""),
+      )
+    ).join("");
+}
+
+// ---------------------------------------------------------------------------
 // Web Component
 // ---------------------------------------------------------------------------
 
@@ -1488,6 +1606,9 @@ export class AudioInfoPlayer extends _Base {
 
   private api!: AudioInfoAPI;
   private audioEl!: HTMLAudioElement;
+  /** False when the server refuses this listener's changes. */
+  private writable = true;
+  private browserPlaylists = new BrowserPlaylists(indexedDBBackend());
   private queue: QueueTrack[] = [];
   private currentIndex = -1;
   /** True once playback has actually started (play() called) for the
@@ -1563,12 +1684,14 @@ export class AudioInfoPlayer extends _Base {
   private async _checkStatus(): Promise<void> {
     try {
       const s: CollectionStatus = await this.api.status();
+      this.writable = s.writable !== false;
+      if (!this.writable) removeOwnerControls(this.shadow);
       if (!s.initialized) {
         this._showInitScreen();
       } else {
         this._initPlayer();
         await this._loadFolderEnabledFromServer();
-        this._initShareStatus();
+        if (this.writable) this._initShareStatus();
         this._loadTab("albums");
       }
     } catch (_e) {
@@ -1672,7 +1795,19 @@ export class AudioInfoPlayer extends _Base {
         this._renderFolderList(folders);
       } else if (tab === "playlists") {
         const lists = await this.api.listPlaylists();
-        this._renderPlaylistList(lists);
+        // A browser that refuses storage still shows the server's playlists.
+        const local = this.writable
+          ? []
+          : await this.browserPlaylists.list().catch((e) => {
+            console.warn("list browser playlists:", e);
+            return [];
+          });
+        this._setListContent(renderPlaylistList(
+          lists,
+          local,
+          this.writable,
+          (id) => this.api.opmlExportUrl(id),
+        ));
       } else if (tab === "podcasts") {
         await this._loadPodcastsTab();
       } else {
@@ -2106,34 +2241,6 @@ export class AudioInfoPlayer extends _Base {
     this._setListContent(html);
   }
 
-  private _renderPlaylistList(lists: PlaylistInfo[]): void {
-    if (lists.length === 0) {
-      this._setListContent('<div class="list-empty">No saved playlists</div>');
-      return;
-    }
-    this._setListContent(
-      lists.map((pl) =>
-        `<div class="list-item">` +
-        `<div class="list-item-main">` +
-        `<div class="list-item-title">${this._escHtml(pl.name)}</div>` +
-        `<div class="list-item-sub">${pl.trackCount} track${
-          pl.trackCount !== 1 ? "s" : ""
-        }</div>` +
-        `</div>` +
-        `<button class="row-add-btn" title="Load playlist into queue" data-playlist-load="${
-          this._escAttr(pl.id)
-        }">▶</button>` +
-        `<a class="row-add-btn" title="Export as OPML" href="${
-          this._escAttr(this.api.opmlExportUrl(pl.id))
-        }" download="${this._escAttr(pl.name)}.opml">⇩</a>` +
-        `<button class="row-remove-btn" title="Delete playlist" data-playlist-delete="${
-          this._escAttr(pl.id)
-        }">✕</button>` +
-        `</div>`
-      ).join(""),
-    );
-  }
-
   /** _loadPodcastsTab fetches subscriptions and synced shows in parallel and
    * renders them in the list panel: the Subscribe form, then one row per
    * podcast (each drills down into that show's episodes). Callable directly
@@ -2150,7 +2257,7 @@ export class AudioInfoPlayer extends _Base {
         renderPodcastsTab(
           rows.length,
           this._renderPodcastRows(rows),
-          this._renderPodcastSubscribeForm(),
+          this.writable ? this._renderPodcastSubscribeForm() : "",
         ),
       );
     } catch (e) {
@@ -2177,7 +2284,9 @@ export class AudioInfoPlayer extends _Base {
    */
   private _renderPodcastRows(rows: PodcastRow[]): string {
     if (rows.length === 0) {
-      return '<div class="list-empty">No podcasts yet — add a subscription above, then Sync Podcasts (Library panel).</div>';
+      return this.writable
+        ? '<div class="list-empty">No podcasts yet — add a subscription above, then Sync Podcasts (Library panel).</div>'
+        : '<div class="list-empty">No podcasts yet</div>';
     }
     return rows.map((r) => {
       const detail = r.synced
@@ -2185,7 +2294,9 @@ export class AudioInfoPlayer extends _Base {
           (r.lastSyncedAt
             ? ` · synced ${this._escHtml(formatPodcastDate(r.lastSyncedAt))}`
             : "")
-        : "not synced yet — press Sync Podcasts";
+        : this.writable
+        ? "not synced yet — press Sync Podcasts"
+        : "not synced yet";
       return `<div class="list-item podcast-row" data-podcast-show="${
         this._escAttr(r.label)
       }" data-podcast-sub="${
@@ -2229,14 +2340,20 @@ export class AudioInfoPlayer extends _Base {
     this.podcastEpisodesMap.clear();
     for (const ep of episodes) this.podcastEpisodesMap.set(ep.ID, ep);
 
-    const backBar = renderPodcastBackBar(label, this.podcastDrilldownSubLabel);
+    const backBar = renderPodcastBackBar(
+      label,
+      this.podcastDrilldownSubLabel,
+      this.writable,
+    );
 
     const groups = groupPodcastEpisodes(episodes);
 
     if (groups.length === 0) {
       this._setPodcastListContent(
         backBar +
-          '<div class="list-empty">No episodes yet — press Sync Podcasts (Library panel).</div>',
+          (this.writable
+            ? '<div class="list-empty">No episodes yet — press Sync Podcasts (Library panel).</div>'
+            : '<div class="list-empty">No episodes yet</div>'),
       );
       return;
     }
@@ -2248,11 +2365,12 @@ export class AudioInfoPlayer extends _Base {
 
     const dated = episodes.map((e) => e.Published).filter(Boolean)
       .sort().reverse();
-    this._setPodcastListContent(backBar + renderPodcastCatchUp(dated) + body);
+    const catchUp = this.writable ? renderPodcastCatchUp(dated) : "";
+    this._setPodcastListContent(backBar + catchUp + body);
   }
 
   private _renderPodcastEpisodeRow(ep: PodcastEpisode): string {
-    return renderPodcastEpisodeRow(ep);
+    return renderPodcastEpisodeRow(ep, this.writable);
   }
 
   /** _handlePodcastEpisodeAction dispatches a click on one of an episode
@@ -2671,7 +2789,7 @@ export class AudioInfoPlayer extends _Base {
     this.audioEl.addEventListener("pause", () => this._refreshPlayState(false));
     this.audioEl.addEventListener("ended", () => {
       const finished = this.queue[this.currentIndex];
-      if (finished?.SourceType === "podcast") {
+      if (finished?.SourceType === "podcast" && this.writable) {
         this.api.markPodcastEpisodeListened(finished.ID)
           .catch((e) => console.warn("mark podcast episode listened:", e));
       }
@@ -2832,9 +2950,12 @@ export class AudioInfoPlayer extends _Base {
       if (toggleBtn) {
         const path = toggleBtn.dataset.toggleFolder!;
         this.folderEnabled.set(path, !this._isFolderEnabled(path));
-        // Persist to server (fire-and-forget; log errors only).
-        this.api.setExcludedFolders(this._getExcludedFolderPaths())
-          .catch((e) => console.warn("save folder exclusions:", e));
+        // Persist to server (fire-and-forget; log errors only). A remote
+        // listener's choice applies to this page only.
+        if (this.writable) {
+          this.api.setExcludedFolders(this._getExcludedFolderPaths())
+            .catch((e) => console.warn("save folder exclusions:", e));
+        }
         // Re-render the folder tree immediately.
         if (this.folderCache) this._renderFolderList(this.folderCache);
         // Refresh whichever browse tab is active so exclusions take effect.
@@ -2857,6 +2978,27 @@ export class AudioInfoPlayer extends _Base {
         this.api.loadPlaylist(id)
           .then((tracks) => this._addToQueue(tracks))
           .catch((err) => console.warn("load playlist:", String(err)));
+        return;
+      }
+
+      // The same two for a playlist kept in this browser.
+      const localLoad = (e.target as Element).closest<HTMLElement>(
+        "[data-local-load]",
+      );
+      if (localLoad) {
+        this.browserPlaylists.load(localLoad.dataset.localLoad!)
+          .then((tracks) => this._addToQueue(tracks))
+          .catch((err) => console.warn("load playlist:", String(err)));
+        return;
+      }
+      const localDelete = (e.target as Element).closest<HTMLElement>(
+        "[data-local-delete]",
+      );
+      if (localDelete) {
+        if (!confirm("Delete this playlist?")) return;
+        this.browserPlaylists.delete(localDelete.dataset.localDelete!)
+          .then(() => this._loadTab("playlists"))
+          .catch((err) => console.warn("delete playlist:", String(err)));
         return;
       }
 
@@ -3730,7 +3872,11 @@ export class AudioInfoPlayer extends _Base {
     const prev = title.textContent ?? "";
     title.textContent = "Saving…";
     try {
-      await this.api.savePlaylist(name.trim(), musicTracks.map((t) => t.ID));
+      if (this.writable) {
+        await this.api.savePlaylist(name.trim(), musicTracks.map((t) => t.ID));
+      } else {
+        await this.browserPlaylists.save(name.trim(), musicTracks);
+      }
       title.textContent = `Saved as "${name.trim()}"`;
       setTimeout(() => {
         this._updateQueuePanel();
@@ -3741,7 +3887,10 @@ export class AudioInfoPlayer extends _Base {
         if (activeTab?.dataset.tab === "playlists") this._loadTab("playlists");
       }, 1500);
     } catch (e) {
-      title.textContent = prev;
+      title.textContent = "Could not save the playlist";
+      setTimeout(() => {
+        title.textContent = prev;
+      }, 2000);
       console.warn("save playlist:", String(e));
       saveBtn.disabled = false;
     }

@@ -150,6 +150,11 @@ A shared server is bound to 0.0.0.0:PORT, so other devices on the same network
 can reach it. They get read-only access (browse and stream); changes (scan,
 sweep, switching sharing) are restricted to 127.0.0.1.
 
+The player shows a listener on another device only the controls that work for
+it. Playlists saved there are kept in that browser, not in the collection.
+This applies to this computer too when the player is opened by its network
+address; open it at localhost for every control.
+
 Sharing lasts for one run. "server start" is never shared, whatever was done
 before; a shared server comes only from "server share", "server start share"
 or the player's Share button.

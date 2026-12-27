@@ -67,6 +67,8 @@ export interface CollectionStatus {
   collection_name: string;
   audio_dir: string;
   track_count: number;
+  /** False for a listener on another device, whose changes are refused. */
+  writable: boolean;
 }
 
 /** ScanStatus describes the current state of an async collection scan or sweep. */

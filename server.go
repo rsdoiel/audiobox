@@ -494,18 +494,23 @@ func crossSiteMiddleware(corsOrigin string, logger *log.Logger, next http.Handle
 	})
 }
 
+// fromOwner reports whether a request comes from the server's own machine over
+// loopback (127.0.0.1 or ::1), which is who may make changes.
+func fromOwner(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	return host == "127.0.0.1" || host == "::1"
+}
+
 // remoteAccessMiddleware enforces read-only access for non-loopback clients.
 // POST, PUT, and DELETE requests from any address other than 127.0.0.1 or ::1
 // are rejected with 403 so that LAN clients can browse and stream but cannot
 // modify the collection or toggle sharing.
 func remoteAccessMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		host, _, err := net.SplitHostPort(r.RemoteAddr)
-		if err != nil {
-			host = r.RemoteAddr
-		}
-		isLoopback := host == "127.0.0.1" || host == "::1"
-		if !isLoopback {
+		if !fromOwner(r) {
 			switch r.Method {
 			case http.MethodPost, http.MethodPut, http.MethodDelete:
 				writeJSONError(w, http.StatusForbidden, "read-only in share mode")
@@ -545,6 +550,7 @@ func (c *Collection) handleStatus(logger *log.Logger) http.HandlerFunc {
 			"collection_name": c.cfg.Name,
 			"audio_dir":       c.cfg.AudioDir,
 			"track_count":     count,
+			"writable":        fromOwner(r),
 		})
 	}
 }
@@ -1664,7 +1670,8 @@ All endpoints are relative to http://127.0.0.1:<port> (default port 8010).
 ## Status & Init
 
 ` + "```" + `
-GET  /api/status   — collection status (initialized, version, track_count)
+GET  /api/status   — collection status (initialized, version, track_count,
+                     writable: whether this request may make changes)
 POST /api/init     — initialise or upgrade the ~/Audio collection
 ` + "```" + `
 
