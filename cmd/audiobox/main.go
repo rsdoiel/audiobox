@@ -885,12 +885,11 @@ func run(args []string) int {
 		return 0
 	}
 	if *showLicense {
-		fmt.Print(audiobox.LicenseText)
+		printLicense()
 		return 0
 	}
 	if *showVersion {
-		fmt.Println(audiobox.FmtHelp("{app_name} {version} (released {release_date}, commit {release_hash})",
-			appName, audiobox.Version, audiobox.ReleaseDate, audiobox.ReleaseHash))
+		printVersion(appName)
 		return 0
 	}
 
@@ -901,6 +900,15 @@ func run(args []string) int {
 	err = dispatch(appName, flags.Args(), format)
 	return reportError(os.Stdout, os.Stderr, format == FormatJSON, err)
 }
+
+// printVersion is what -v and "version" print.
+func printVersion(appName string) {
+	fmt.Println(audiobox.FmtHelp("{app_name} {version} (released {release_date}, commit {release_hash})",
+		appName, audiobox.Version, audiobox.ReleaseDate, audiobox.ReleaseHash))
+}
+
+// printLicense is what -l and "license" print.
+func printLicense() { fmt.Print(audiobox.LicenseText) }
 
 // dispatch runs the action named by the first of args and returns its error.
 func dispatch(appName string, args []string, format OutputFormat) error {
@@ -924,6 +932,16 @@ func dispatch(appName string, args []string, format OutputFormat) error {
 		return handleConfig(args, format)
 	case "help":
 		return handleHelp(appName, args)
+	case "version", "license":
+		if len(args) > 0 {
+			return usagef("%s takes no arguments (got %q)", action, args[0])
+		}
+		if action == "version" {
+			printVersion(appName)
+		} else {
+			printLicense()
+		}
+		return nil
 	case "server":
 		verb, addr, err := parseServerArgs(args)
 		if err != nil {
