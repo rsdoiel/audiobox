@@ -936,6 +936,10 @@ func dispatch(appName string, args []string, format OutputFormat) error {
 			return handleServerStop(format)
 		case "unshare":
 			return handleServerUnshare(format)
+		case "share":
+			if handled, err := shareRunningServer(addr, format); handled {
+				return err
+			}
 		}
 		// server auto-inits on first run just like the no-arg default.
 		col, err := loadOrInit()
@@ -943,7 +947,7 @@ func dispatch(appName string, args []string, format OutputFormat) error {
 			return fmt.Errorf("opening collection: %w", err)
 		}
 		defer col.Close()
-		if verb == "share" {
+		if verb == "share" || verb == "start share" {
 			return handleServerShare(col, addr)
 		}
 		return handleServer(col)
@@ -988,7 +992,7 @@ func dispatch(appName string, args []string, format OutputFormat) error {
 
 // parseServerArgs reads what follows "server": nothing, "start", "status",
 // "stop", "unshare", "share [IP]" or "start share [IP]". It returns "start",
-// "status", "stop", "unshare" or "share" (a shared server), with the address
+// "status", "stop", "unshare", "share" or "start share", with the address
 // typed, "" when none was. Anything else is a usage error.
 func parseServerArgs(args []string) (verb, addr string, err error) {
 	if len(args) == 1 {
@@ -997,9 +1001,9 @@ func parseServerArgs(args []string) (verb, addr string, err error) {
 			return v, "", nil
 		}
 	}
-	rest := args
+	rest, verb := args, "share"
 	if len(rest) > 0 && strings.EqualFold(rest[0], "start") {
-		rest = rest[1:]
+		rest, verb = rest[1:], "start share"
 	}
 	if len(rest) == 0 {
 		return "start", "", nil
@@ -1013,7 +1017,7 @@ func parseServerArgs(args []string) (verb, addr string, err error) {
 			return "", "", usagef("invalid IPv4 address: %q", addr)
 		}
 	}
-	return "share", addr, nil
+	return verb, addr, nil
 }
 
 // checkArgs returns a usage error when action's arguments are missing or not
@@ -1392,22 +1396,16 @@ func handleServerShare(col *audiobox.Collection, shareAddr string) error {
 		port = 8010
 	}
 
-	if shareAddr == "" {
-		addr, err := audiobox.DefaultShareAddress(cfg.ShareAddress)
-		if err != nil {
-			return classErrorf(classUnavailable, "finding a share address: %w", err)
-		}
-		if addr == "" {
-			return classErrorf(classUnavailable, "no network address to share on; connect to a network, or run: %s server share IP_ADDRESS", programName())
-		}
-		shareAddr = addr
+	shareAddr, err := shareAddress(shareAddr, cfg.ShareAddress)
+	if err != nil {
+		return err
 	}
 
 	if err := checkPortFree(cfg, port); err != nil {
 		return err
 	}
 	if cfg.OpensBrowser() && openRunningServer(port, fmt.Sprintf("http://127.0.0.1:%d", port), logger) {
-		logger.Printf("sharing was not changed; use the Share button in the player")
+		logger.Printf("sharing was not changed; to share the running server: %s server share", programName())
 		return nil
 	}
 	if shareAddr != cfg.ShareAddress {

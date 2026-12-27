@@ -150,5 +150,5 @@ func TestServerPortTakenWithoutBrowser(t *testing.T) {
 	wantExit(t, runHome(t, home, ab, "config", "set", "port", port), 0)
 	wantExit(t, runHome(t, home, ab, "config", "set", "openBrowser", "false"), 0)
 	wantExit(t, runHome(t, home, ab, "server"), 69, port)
-	wantExit(t, runHome(t, home, ab, "server", "share", "127.0.0.1"), 69, port)
+	wantExit(t, runHome(t, home, ab, "server", "start", "share", "127.0.0.1"), 69, port)
 }

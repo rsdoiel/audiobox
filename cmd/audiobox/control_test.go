@@ -127,3 +127,51 @@ func TestServerStopAndUnshareFail(t *testing.T) {
 		})
 	}
 }
+
+// "share" switches sharing on in a running server, browser or none.
+func TestServerShareARunningServer(t *testing.T) {
+	lan := lanAddress(t)
+	home, ab, port := serverHome(t)
+	startServer(t, home, ab, port, "server")
+	url := "http://" + net.JoinHostPort(lan, port)
+	wantExit(t, runBounded(t, home, ab, "server", "share", lan), 0, "sharing on "+url)
+	// It returned only once the change was made, so no polling here.
+	if !sharing(t, port) || !reachable(lan, port, true) {
+		t.Errorf("not shared on %s", lan)
+	}
+	// Again with no address: the same one, and listeners are not cut off.
+	c := holdRequest(t, lan, port)
+	wantExit(t, runBounded(t, home, ab, "server", "share"), 0, "already shared on "+url)
+	c.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+	_, err := c.Read(make([]byte, 1))
+	if ne, ok := err.(net.Error); !ok || !ne.Timeout() {
+		t.Errorf("sharing again cut a listener off: %v", err)
+	}
+	// Another address updates the report.
+	other := "http://127.0.0.1:" + port
+	wantExit(t, runBounded(t, home, ab, "server", "share", "127.0.0.1"), 0, other)
+	wantExit(t, runBounded(t, home, ab, "server", "status"), 0, "shared:   "+other)
+
+	r := runBounded(t, home, ab, "-fmt", "json", "server", "share", lan)
+	wantExit(t, r, 0)
+	var s statusReport
+	if err := json.Unmarshal([]byte(r.stdout), &s); err != nil || !s.Running || !s.Shared || s.ShareURL != url {
+		t.Errorf("json: %v %q", err, r.stdout)
+	}
+}
+
+// A share that cannot listen on the network is not a success, and the server
+// stays where it was.
+func TestServerShareCannotListen(t *testing.T) {
+	lan := lanAddress(t)
+	home, ab, port := serverHome(t)
+	startServer(t, home, ab, port, "server")
+	l, err := net.Listen("tcp", net.JoinHostPort(lan, port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	// Not runBounded: the wait itself takes ten seconds.
+	wantExit(t, runHome(t, home, ab, "server", "share", lan), 69, "not shared")
+	wantExit(t, runBounded(t, home, ab, "server", "status"), 0, "shared:   no")
+}

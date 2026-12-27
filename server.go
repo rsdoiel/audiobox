@@ -93,6 +93,7 @@ func (lm *listenerManager) run(initialAddr string, shutdownCh <-chan struct{}) e
 	srv := &http.Server{Handler: lm.handler}
 	lm.logger.Printf("audiobox server listening on http://%s", initialAddr)
 	go srv.Serve(listener) //nolint:errcheck
+	current := initialAddr
 
 	for {
 		select {
@@ -100,13 +101,27 @@ func (lm *listenerManager) run(initialAddr string, shutdownCh <-chan struct{}) e
 			if err := closeServer(srv, lm.logger); err != nil {
 				lm.logger.Printf("listener swap shutdown: %v", err)
 			}
-			srv = &http.Server{Addr: req.addr, Handler: lm.handler}
-			lm.logger.Printf("audiobox server listening on http://%s", req.addr)
-			go srv.ListenAndServe() //nolint:errcheck
-			lm.state.mu.Lock()
-			lm.state.sharing = req.sharing
-			lm.state.shareAddr = req.shareAddr
-			lm.state.mu.Unlock()
+			// An address that cannot be listened on leaves the server, and
+			// what it reports, as they were.
+			next, err := net.Listen("tcp", req.addr)
+			changed := err == nil
+			if !changed {
+				lm.logger.Printf("cannot listen on %s: %v", req.addr, err)
+				if next, err = net.Listen("tcp", current); err != nil {
+					return fmt.Errorf("%w on %s: %w", ErrListen, current, err)
+				}
+			} else {
+				current = req.addr
+			}
+			srv = &http.Server{Handler: lm.handler}
+			lm.logger.Printf("audiobox server listening on http://%s", current)
+			go srv.Serve(next) //nolint:errcheck
+			if changed {
+				lm.state.mu.Lock()
+				lm.state.sharing = req.sharing
+				lm.state.shareAddr = req.shareAddr
+				lm.state.mu.Unlock()
+			}
 			close(req.done)
 		case <-shutdownCh:
 			lm.logger.Printf("audiobox server shutting down")

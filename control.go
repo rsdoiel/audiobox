@@ -1,6 +1,7 @@
 package audiobox
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -146,7 +147,7 @@ func StopServer(port int) (bool, error) {
 	if err != nil || status == nil {
 		return false, err
 	}
-	if err := postServer(status.URL + "/api/shutdown"); err != nil {
+	if err := postServer(status.URL+"/api/shutdown", nil); err != nil {
 		return false, err
 	}
 	for deadline := time.Now().Add(controlWait); time.Now().Before(deadline); {
@@ -177,7 +178,7 @@ func UnshareServer(port int) (*ServerStatus, bool, error) {
 	if err != nil || status == nil || !status.Shared {
 		return status, false, err
 	}
-	if err := postServer(status.URL + "/api/share/off"); err != nil {
+	if err := postServer(status.URL+"/api/share/off", nil); err != nil {
 		return nil, false, err
 	}
 	for deadline := time.Now().Add(controlWait); time.Now().Before(deadline); {
@@ -191,11 +192,11 @@ func UnshareServer(port int) (*ServerStatus, bool, error) {
 	return nil, false, fmt.Errorf("the server at %s still shares after %s", status.URL, controlWait)
 }
 
-// postServer posts an empty request to url; any reply but 200 is an error
-// carrying the server's reason.
-func postServer(url string) error {
+// postServer posts body, which may be nil, to url; any reply but 200 is an
+// error carrying the server's reason.
+func postServer(url string, body []byte) error {
 	client := &http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Post(url, "application/json", nil)
+	resp, err := client.Post(url, "application/json", bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -208,4 +209,45 @@ func postServer(url string) error {
 	}
 	json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&e) //nolint:errcheck
 	return fmt.Errorf("%s: %d %s", url, resp.StatusCode, e.Error)
+}
+
+/** ShareServer switches sharing on, at addr, in the server on port and
+ * returns when the server reports it. A server already shared there is left
+ * alone, so its listeners are not cut off.
+ *
+ * Parameters:
+ *   port (int)    — the server's port
+ *   addr (string) — this machine's address on the network
+ *
+ * Returns:
+ *   *ServerStatus — the server afterwards; nil when no server is running
+ *   bool          — false when it was already shared at addr
+ *   error         — the server refused, or does not share after ten seconds
+ *
+ * Example:
+ *   status, changed, err := audiobox.ShareServer(8010, "192.168.1.5")
+ */
+func ShareServer(port int, addr string) (*ServerStatus, bool, error) {
+	status, err := QueryServer(port)
+	if err != nil || status == nil {
+		return nil, false, err
+	}
+	want := fmt.Sprintf("http://%s:%d", addr, port)
+	if status.Shared && status.ShareURL == want {
+		return status, false, nil
+	}
+	body, err := json.Marshal(map[string]string{"address": addr})
+	if err != nil {
+		return nil, false, err
+	}
+	if err := postServer(status.URL+"/api/share/on", body); err != nil {
+		return nil, false, err
+	}
+	for deadline := time.Now().Add(controlWait); time.Now().Before(deadline); {
+		if s, err := QueryServer(port); err == nil && s != nil && s.Shared && s.ShareURL == want {
+			return s, true, nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return nil, false, fmt.Errorf("the server at %s is not shared on %s after %s; see its log", status.URL, addr, controlWait)
 }

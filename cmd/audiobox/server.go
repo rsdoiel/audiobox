@@ -3,7 +3,9 @@ package main
 import (
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
+	"io/fs"
 	"strconv"
 
 	"gopkg.in/yaml.v3"
@@ -123,6 +125,71 @@ func handleServerUnshare(format OutputFormat) error {
 		fmt.Printf("nothing is shared: not running on port %d\n", port)
 	}
 	return nil
+}
+
+// shareRunningServer switches sharing on in the server on this home's port,
+// opening no browser. handled is false when there is none, and the caller
+// then starts a shared one.
+func shareRunningServer(addr string, format OutputFormat) (handled bool, err error) {
+	_, settings, err := audiobox.Settings()
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil // a fresh system: nothing can be running
+	} else if err != nil {
+		return true, err
+	}
+	saved := ""
+	for _, s := range settings {
+		if s.Key == "shareAddress" {
+			saved = s.Value
+		}
+	}
+	port, err := serverPort()
+	if err != nil {
+		return true, err
+	}
+	status, err := audiobox.QueryServer(port)
+	if err != nil {
+		return true, classErrorf(classUnavailable, "%w", err)
+	}
+	if status == nil {
+		return false, nil
+	}
+	if addr, err = shareAddress(addr, saved); err != nil {
+		return true, err
+	}
+	status, changed, err := audiobox.ShareServer(port, addr)
+	switch {
+	case err != nil:
+		return true, classErrorf(classUnavailable, "%w", err)
+	case status == nil:
+		return false, nil // it stopped meanwhile
+	case format != FormatText:
+		return true, printServerReport(status, format)
+	}
+	what := "sharing on"
+	if !changed {
+		what = "already shared on"
+	}
+	fmt.Printf("%s %s\n", what, status.ShareURL)
+	if status.NameURL != "" {
+		fmt.Printf("by name, where the network resolves it: %s\n", status.NameURL)
+	}
+	return true, nil
+}
+
+// shareAddress is the address typed or, when none was, the default one.
+func shareAddress(typed, saved string) (string, error) {
+	if typed != "" {
+		return typed, nil
+	}
+	addr, err := audiobox.DefaultShareAddress(saved)
+	if err != nil {
+		return "", classErrorf(classUnavailable, "finding a share address: %w", err)
+	}
+	if addr == "" {
+		return "", classErrorf(classUnavailable, "no network address to share on; connect to a network, or run: %s server share IP_ADDRESS", programName())
+	}
+	return addr, nil
 }
 
 func printServerStatus(s *audiobox.ServerStatus) {
