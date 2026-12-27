@@ -24,6 +24,47 @@ stops sharing; `server status` and `server stop` report on it and shut it down. 
 one run: a plain `audiobox` is never shared. To serve your home network from a second audiobox
 running as a service, see [audiobox server](audiobox-server.7.md).
 
+## Listening away from the server (experimental)
+
+A phone or another computer can save albums, playlists and podcast episodes from your shared
+audiobox and play them with no connection to it. This is experimental. It is expected to work in
+Firefox; Chrome and other browsers may not work offline.
+
+### Set up the phone
+
+1. On the computer with the music, run `audiobox server share` (or press **Share** in the player).
+2. On the phone, on the same network, open the `https` address it shows, such as
+   `https://harvey.local:8443`. If the phone cannot find the name, use the `https` IP address.
+3. Firefox warns of a security risk, because audiobox made the certificate itself and no
+   certificate authority has signed it. Choose **Advanced**, then **Accept the Risk and Continue**.
+4. If you like, add the page to the home screen from Firefox's menu, so it opens like an app.
+
+### Save while you are home
+
+- **Albums and playlists:** press **⬇ Save** beside one. The button counts the tracks as they are
+  stored and then reads **✓ Saved**. Press it again to take up changes to a playlist.
+- **Podcast episodes:** press **⬇ Save** beside a downloaded episode.
+
+**Saved in this browser**, at the top of each of those tabs, shows what you have saved and the
+space it uses, and removes it. A track in two saved lists is stored once.
+
+### Away from home
+
+Open the player. It says it is offline and shows the **Albums**, **Playlists** and **Podcasts**
+tabs, listing what is saved. A playlist you made on the phone is listed too when all of its tracks
+are saved. When the server can be reached again the whole library returns; **Retry** asks at once.
+
+### Things to know
+
+- **The warning comes back** when the certificate is replaced: after a year, or after the
+  computer's name or IP address changes, the next time sharing starts. Accept it again.
+- **Saved music belongs to the address** you saved it from. Music saved at the name is not there at
+  the IP address. Use the name where you can, since it stays the same when the router gives the
+  computer a new IP address.
+- **The browser may delete saved music** when the phone runs low on space.
+- A plain `http` address still plays music, but cannot be used offline.
+- To move the HTTPS port: `audiobox config set httpsPort 9443`, then start the server again.
+
 ## Using audiobox from a Markdown browser
 
 The server that opens the player also answers Markdown browsers such as BonBon and cmarkbrowser.

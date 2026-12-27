@@ -6,6 +6,12 @@ audiobox is a Go + TypeScript application for managing an audio collection. It s
 
 This software is for Lourdes.
 
+## Listening away from the server (experimental)
+
+A shared audiobox also answers HTTPS, so a phone can save albums, playlists and podcast episodes
+and play them with no connection to it. It is expected to work in Firefox; other browsers may not
+work offline. See [Listening away from the server](user_manual.md#listening-away-from-the-server-experimental).
+
 ## Release Notes
 
 - version: 0.0.8

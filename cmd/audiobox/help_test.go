@@ -139,3 +139,18 @@ func TestHelpServerSubVerbs(t *testing.T) {
 		}
 	}
 }
+
+// The server's help says how to listen away from it, and that this is
+// experimental (issue #17).
+func TestHelpServerCoversOfflineListening(t *testing.T) {
+	r := runAudiobox(t, t.TempDir(), "help", "server")
+	text := strings.Join(strings.Fields(r.stdout), " ")
+	for _, want := range []string{
+		"# OFFLINE LISTENING", "experimental", "Firefox", "may not work offline",
+		"Accept the Risk and Continue", "https://NAME.local:8443", "Save",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("help server lacks %q", want)
+		}
+	}
+}
