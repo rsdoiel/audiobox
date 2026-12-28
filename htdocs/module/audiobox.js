@@ -2003,6 +2003,30 @@ function buildFolderTree(folders) {
     ...nodes.values()
   ];
 }
+function folderIsOpen(path, open) {
+  return open.get(path) ?? !path.includes("/");
+}
+function shownFolders(tree, open) {
+  return tree.filter((n) => {
+    const parts = n.path.split("/");
+    return parts.slice(0, -1).every((_, i) => folderIsOpen(parts.slice(0, i + 1).join("/"), open));
+  });
+}
+var OPEN_FOLDERS_KEY = "audiobox.openFolders";
+function readOpenFolders(store) {
+  try {
+    const s = (store ?? globalThis.localStorage).getItem(OPEN_FOLDERS_KEY);
+    return new Map(Object.entries(JSON.parse(s || "{}")));
+  } catch (_e) {
+    return /* @__PURE__ */ new Map();
+  }
+}
+function saveOpenFolders(open, store) {
+  try {
+    (store ?? globalThis.localStorage).setItem(OPEN_FOLDERS_KEY, JSON.stringify(Object.fromEntries(open)));
+  } catch (_e) {
+  }
+}
 function librarianSortKey(name) {
   const m = name.match(/^(the|an|a)\s+(\S.*)$/i);
   return (m ? m[2] : name).toLowerCase();
@@ -2491,6 +2515,10 @@ var STYLES = `
 .folder-child > .list-item-main .list-item-title,
 .folder-child > .list-item-main .list-item-sub { padding-left: 18px; }
 .folder-child { background: var(--surface-alt); }
+.folder-open-btn {
+  flex: none; width: 2em; background: none; border: none; color: inherit;
+  cursor: pointer; font-size: 14px; padding: 4px 0;
+}
 
 /* ---- grouped search results ---- */
 .search-group { border-bottom: 1px solid var(--rule-soft); }
@@ -2879,6 +2907,7 @@ var AudioInfoPlayer = class extends _Base {
   drilldownLabel = "";
   currentBrowseTab = "albums";
   folderCache = null;
+  folderOpen = readOpenFolders();
   folderEnabled = /* @__PURE__ */ new Map();
   searchResultsMap = /* @__PURE__ */ new Map();
   searchGroups = /* @__PURE__ */ new Map();
@@ -3409,15 +3438,17 @@ var AudioInfoPlayer = class extends _Base {
     }
     const tree = buildFolderTree(folders).sort((a, b) => a.path.localeCompare(b.path));
     let html = "";
-    for (const node of tree) {
+    for (const node of shownFolders(tree, this.folderOpen)) {
       const selfEnabled = this._isFolderEnabled(node.path);
       const effectiveEnabled = this._isFolderEffectivelyEnabled(node.path);
       const name = this._deslugify(node.name);
       const tCls = selfEnabled ? " on" : "";
       const addDis = effectiveEnabled ? "" : " disabled";
       const rowCls = node.depth > 0 ? " folder-child" : "";
-      const indent = node.depth > 0 ? ` style="padding-left: ${node.depth * 1.25}em"` : "";
-      html += `<div class="list-item${rowCls}" data-browse-tab="folders" data-browse-item="${this._escAttr(node.path)}"><div class="list-item-main"${indent}><div class="list-item-title">${this._escHtml(name)}</div><div class="list-item-sub">${node.totalCount} track${node.totalCount !== 1 ? "s" : ""}` + (node.hasChildren ? ` \xB7 sub-folders` : "") + `</div></div><button class="folder-toggle-btn${tCls}" data-toggle-folder="${this._escAttr(node.path)}">${selfEnabled ? "ON" : "OFF"}</button><button class="row-add-btn"${addDis} title="Add to queue" data-add-tab="folders" data-add-item="${this._escAttr(node.path)}">\u2295</button></div>`;
+      const indent = node.depth > 0 ? ` style="margin-left: ${node.depth * 1.25}em"` : "";
+      const isOpen = folderIsOpen(node.path, this.folderOpen);
+      const opener = node.hasChildren ? `<button class="folder-open-btn"${indent} aria-expanded="${isOpen}" title="${isOpen ? "Hide" : "Show"} sub-folders" data-open-folder="${this._escAttr(node.path)}">${isOpen ? "\u25BE" : "\u25B8"}</button>` : `<span class="folder-open-btn"${indent}></span>`;
+      html += `<div class="list-item${rowCls}" data-browse-tab="folders" data-browse-item="${this._escAttr(node.path)}">` + opener + `<div class="list-item-main"><div class="list-item-title">${this._escHtml(name)}</div><div class="list-item-sub">${node.totalCount} track${node.totalCount !== 1 ? "s" : ""}` + (node.hasChildren ? ` \xB7 sub-folders` : "") + `</div></div><button class="folder-toggle-btn${tCls}" data-toggle-folder="${this._escAttr(node.path)}">${selfEnabled ? "ON" : "OFF"}</button><button class="row-add-btn"${addDis} title="Add to queue" data-add-tab="folders" data-add-item="${this._escAttr(node.path)}">\u2295</button></div>`;
     }
     this._setListContent(html);
   }
@@ -4129,6 +4160,14 @@ var AudioInfoPlayer = class extends _Base {
           spacer.style.height = `${panel.clientHeight}px`;
           panel.scrollTop += target.getBoundingClientRect().top - panel.getBoundingClientRect().top - stickyOffset;
         }
+        return;
+      }
+      const openBtn = e.target.closest("[data-open-folder]");
+      if (openBtn) {
+        const path = openBtn.dataset.openFolder;
+        this.folderOpen.set(path, !folderIsOpen(path, this.folderOpen));
+        saveOpenFolders(this.folderOpen);
+        if (this.folderCache) this._renderFolderList(this.folderCache);
         return;
       }
       const toggleBtn = e.target.closest("[data-toggle-folder]");
@@ -5031,6 +5070,7 @@ export {
   catchUpLabel,
   dirOfContentURL,
   findJumpTarget,
+  folderIsOpen,
   formatArtists,
   formatDuration,
   formatPodcastDate,
@@ -5052,6 +5092,7 @@ export {
   podcastDurationText,
   podcastEpisodeToTrack,
   podcastRemovalQuestion,
+  readOpenFolders,
   removeOwnerControls,
   renderJumpBar,
   renderOfflineList,
@@ -5065,11 +5106,13 @@ export {
   renderSavedEpisodes,
   renderSavedLists,
   renderShareStatus,
+  saveOpenFolders,
   scopedSearchQuery,
   searchResultNames,
   setStatusKind,
   shareCopyAddress,
   shelfOf,
+  shownFolders,
   shuffleQueue,
   splitGenres
 };

@@ -31,6 +31,11 @@ or Books, where you open an album or add it to the queue. A tab shows only when 
 something to list. The Albums, Artists, Genres and Titles tabs list music only, which is
 everything else. Switching a folder off in the Folders tab leaves it out of these tabs too.
 
+## Folders
+
+In the Folders tab, ▸ shows a folder's sub-folders and ▾ hides them. The top folders start open
+and the rest closed, and each browser remembers what you opened.
+
 ## Dark display
 
 The button in the player's header switches between the light and dark display. Each browser

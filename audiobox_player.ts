@@ -381,6 +381,81 @@ export function buildFolderTree(folders: FolderEntry[]): FolderTreeNode[] {
   return [...nodes.values()];
 }
 
+/** folderIsOpen says whether a folder shows its sub-folders: what the listener
+ * chose, and until then only the top folders are open.
+ *
+ * Parameters:
+ *   path (string)               — a folder path, "/" separated
+ *   open (Map<string, boolean>) — the listener's choices
+ *
+ * Returns:
+ *   boolean
+ *
+ * Example:
+ *   folderIsOpen("Music/Albums", new Map()) // false
+ */
+export function folderIsOpen(path: string, open: Map<string, boolean>): boolean {
+  return open.get(path) ?? !path.includes("/");
+}
+
+/** shownFolders leaves out the folders that are inside a closed one.
+ *
+ * Parameters:
+ *   tree (FolderTreeNode[])     — from buildFolderTree, in display order
+ *   open (Map<string, boolean>) — the listener's choices
+ *
+ * Returns:
+ *   FolderTreeNode[] — the rows to draw
+ *
+ * Example:
+ *   const rows = shownFolders(tree, readOpenFolders());
+ */
+export function shownFolders(
+  tree: FolderTreeNode[],
+  open: Map<string, boolean>,
+): FolderTreeNode[] {
+  return tree.filter((n) => {
+    const parts = n.path.split("/");
+    return parts.slice(0, -1).every((_, i) => folderIsOpen(parts.slice(0, i + 1).join("/"), open));
+  });
+}
+
+const OPEN_FOLDERS_KEY = "audiobox.openFolders";
+
+type FolderStore = Pick<Storage, "getItem" | "setItem">;
+
+/** readOpenFolders returns the folders opened or closed in this browser; none
+ * when nothing is saved or storage is not available.
+ *
+ * Example:
+ *   const open = readOpenFolders();
+ */
+export function readOpenFolders(store?: FolderStore): Map<string, boolean> {
+  try {
+    const s = (store ?? globalThis.localStorage).getItem(OPEN_FOLDERS_KEY);
+    return new Map(Object.entries(JSON.parse(s || "{}")) as [string, boolean][]);
+  } catch (_e) {
+    return new Map();
+  }
+}
+
+/** saveOpenFolders remembers them; a browser that refuses storage keeps them
+ * only until the page is reloaded.
+ *
+ * Example:
+ *   saveOpenFolders(open);
+ */
+export function saveOpenFolders(open: Map<string, boolean>, store?: FolderStore): void {
+  try {
+    (store ?? globalThis.localStorage).setItem(
+      OPEN_FOLDERS_KEY,
+      JSON.stringify(Object.fromEntries(open)),
+    );
+  } catch (_e) {
+    // Kept in memory only.
+  }
+}
+
 /** librarianSortKey mirrors audiobox.go's librarianSortKey exactly: a
  * leading standalone "The"/"A"/"An" (followed by whitespace and at least one
  * more character) is dropped for comparison purposes only, so "The Dave
@@ -1326,6 +1401,10 @@ const STYLES = `
 .folder-child > .list-item-main .list-item-title,
 .folder-child > .list-item-main .list-item-sub { padding-left: 18px; }
 .folder-child { background: var(--surface-alt); }
+.folder-open-btn {
+  flex: none; width: 2em; background: none; border: none; color: inherit;
+  cursor: pointer; font-size: 14px; padding: 4px 0;
+}
 
 /* ---- grouped search results ---- */
 .search-group { border-bottom: 1px solid var(--rule-soft); }
@@ -1847,6 +1926,7 @@ export class AudioInfoPlayer extends _Base {
   private drilldownLabel = "";
   private currentBrowseTab = "albums";
   private folderCache: FolderEntry[] | null = null;
+  private folderOpen = readOpenFolders();
   private folderEnabled = new Map<string, boolean>();
   private searchResultsMap = new Map<string, AudioInfo>();
   private searchGroups = new Map<string, AudioInfo[]>();
@@ -2569,7 +2649,7 @@ export class AudioInfoPlayer extends _Base {
     );
 
     let html = "";
-    for (const node of tree) {
+    for (const node of shownFolders(tree, this.folderOpen)) {
       const selfEnabled = this._isFolderEnabled(node.path);
       const effectiveEnabled = this._isFolderEffectivelyEnabled(node.path);
       const name = this._deslugify(node.name);
@@ -2577,13 +2657,22 @@ export class AudioInfoPlayer extends _Base {
       const addDis = effectiveEnabled ? "" : " disabled";
       const rowCls = node.depth > 0 ? " folder-child" : "";
       const indent = node.depth > 0
-        ? ` style="padding-left: ${node.depth * 1.25}em"`
+        ? ` style="margin-left: ${node.depth * 1.25}em"`
         : "";
+      // A folder with none under it keeps the button's room, so names line up.
+      const isOpen = folderIsOpen(node.path, this.folderOpen);
+      const opener = node.hasChildren
+        ? `<button class="folder-open-btn"${indent} aria-expanded="${isOpen}" ` +
+          `title="${isOpen ? "Hide" : "Show"} sub-folders" data-open-folder="${
+            this._escAttr(node.path)
+          }">${isOpen ? "▾" : "▸"}</button>`
+        : `<span class="folder-open-btn"${indent}></span>`;
       html +=
         `<div class="list-item${rowCls}" data-browse-tab="folders" data-browse-item="${
           this._escAttr(node.path)
         }">` +
-        `<div class="list-item-main"${indent}>` +
+        opener +
+        `<div class="list-item-main">` +
         `<div class="list-item-title">${this._escHtml(name)}</div>` +
         `<div class="list-item-sub">${node.totalCount} track${
           node.totalCount !== 1 ? "s" : ""
@@ -3575,6 +3664,17 @@ export class AudioInfoPlayer extends _Base {
       }
 
       // Folder toggle button.
+      const openBtn = (e.target as Element).closest<HTMLElement>(
+        "[data-open-folder]",
+      );
+      if (openBtn) {
+        const path = openBtn.dataset.openFolder!;
+        this.folderOpen.set(path, !folderIsOpen(path, this.folderOpen));
+        saveOpenFolders(this.folderOpen);
+        if (this.folderCache) this._renderFolderList(this.folderCache);
+        return;
+      }
+
       const toggleBtn = (e.target as Element).closest<HTMLElement>(
         "[data-toggle-folder]",
       );

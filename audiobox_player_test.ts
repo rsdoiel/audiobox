@@ -6,6 +6,10 @@ import type { AudioInfo, PodcastEpisode, PodcastShowSummary, Subscription } from
 import {
   buildBrowseQuery,
   buildFolderTree,
+  folderIsOpen,
+  readOpenFolders,
+  saveOpenFolders,
+  shownFolders,
   dirOfContentURL,
   musicOnly,
   shelfOf,
@@ -1454,4 +1458,52 @@ Deno.test("PLAYER_TEMPLATE - Theater and Books tabs start hidden", () => {
   for (const t of ["theater", "books"]) {
     assert(doc.querySelector(`.tab[data-tab="${t}"]`)!.hasAttribute("hidden"), t);
   }
+});
+
+// ---------------------------------------------------------------------------
+// Collapsible folders
+// ---------------------------------------------------------------------------
+
+const deepFolders = () =>
+  buildFolderTree([
+    { path: "Music/Albums/One", name: "One", trackCount: 1 },
+    { path: "Music/Seasonal", name: "Seasonal", trackCount: 1 },
+  ]).sort((a, b) => a.path.localeCompare(b.path));
+
+Deno.test("shownFolders - top folders start open, deeper ones closed", () => {
+  const shown = shownFolders(deepFolders(), new Map());
+  assertEquals(shown.map((n) => n.path), ["Music", "Music/Albums", "Music/Seasonal"]);
+});
+
+Deno.test("shownFolders - a closed folder hides everything under it", () => {
+  const paths = (open: Map<string, boolean>) => shownFolders(deepFolders(), open).map((n) => n.path);
+  assertEquals(paths(new Map([["Music/Albums", true]])), [
+    "Music",
+    "Music/Albums",
+    "Music/Albums/One",
+    "Music/Seasonal",
+  ]);
+  // An open child stays hidden while its parent is closed.
+  assertEquals(paths(new Map([["Music", false], ["Music/Albums", true]])), ["Music"]);
+  assertEquals(folderIsOpen("Music", new Map()), true);
+  assertEquals(folderIsOpen("Music/Albums", new Map()), false);
+});
+
+Deno.test("saveOpenFolders - what is saved is read back; bad or refused storage is empty", () => {
+  let held = "";
+  const store = { getItem: () => held, setItem: (_k: string, v: string) => void (held = v) };
+  saveOpenFolders(new Map([["Music/Albums", true]]), store);
+  assertEquals(readOpenFolders(store), new Map([["Music/Albums", true]]));
+  held = "not json";
+  assertEquals(readOpenFolders(store), new Map());
+  const refused = {
+    getItem: () => {
+      throw new Error("no");
+    },
+    setItem: () => {
+      throw new Error("no");
+    },
+  };
+  saveOpenFolders(new Map(), refused);
+  assertEquals(readOpenFolders(refused), new Map());
 });
