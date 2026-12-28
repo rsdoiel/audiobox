@@ -989,6 +989,9 @@ func (c *Collection) Delete(id string) error {
  * os.Stat, and deletes the record (and its search-index entry) for every file
  * that is missing.  The number of removed records is returned.
  *
+ * Records under Podcasts/ are removed too, though their files are left: an
+ * older scan made them, and podcasts are listed under Podcasts only.
+ *
  * Returns:
  *   removed (int)   — count of records deleted
  *   error           — non-nil on database failure
@@ -1024,13 +1027,18 @@ func (c *Collection) sweep(force bool) (int, error) {
 		return 0, fmt.Errorf("sweep: querying records: %w", err)
 	}
 	type record struct{ id, path string }
-	var stale []record
+	var stale, podcasts []record
 	total := 0
 	for rows.Next() {
 		var r record
 		if err := rows.Scan(&r.id, &r.path); err != nil {
 			rows.Close()
 			return 0, fmt.Errorf("sweep: scanning row: %w", err)
+		}
+		// Not counted below: they say nothing about the drive being there.
+		if inPodcasts(r.path) {
+			podcasts = append(podcasts, r)
+			continue
 		}
 		total++
 		if _, err := os.Stat(filepath.Join(c.cfg.AudioDir, r.path)); os.IsNotExist(err) {
@@ -1045,6 +1053,7 @@ func (c *Collection) sweep(force bool) (int, error) {
 	if !force && total > 0 && len(stale) == total {
 		return 0, &StateError{Err: fmt.Errorf("none of the %d cataloged file(s) are in %s; is the drive mounted? \"sweep --yes\" removes their records", total, c.cfg.AudioDir)}
 	}
+	stale = append(stale, podcasts...)
 	for _, r := range stale {
 		if err := c.Delete(r.id); err != nil {
 			return 0, fmt.Errorf("sweep: deleting %s (%s): %w", r.id, r.path, err)
