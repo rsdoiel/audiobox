@@ -988,3 +988,24 @@ for (
     }
   });
 }
+
+Deno.test("listAlbums - names a shelf, with or without exclusions", async () => {
+  const urls: string[] = [];
+  globalThis.fetch = ((input: string | URL | Request) => {
+    urls.push(String(input));
+    return Promise.resolve(new Response("[]"));
+  }) as typeof fetch;
+  try {
+    const api = new AudioInfoAPI("http://localhost:8010");
+    await api.listAlbums();
+    await api.listAlbums([], "theater");
+    await api.listAlbums(["Books/A B"], "books");
+    assertEquals(urls.map((u) => u.slice(u.indexOf("/api"))), [
+      "/api/list/albums",
+      "/api/list/albums?shelf=theater",
+      "/api/list/albums?exclude=Books%2FA%20B&shelf=books",
+    ]);
+  } finally {
+    restoreFetch();
+  }
+});

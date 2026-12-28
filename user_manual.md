@@ -24,6 +24,13 @@ stops sharing; `server status` and `server stop` report on it and shut it down. 
 one run: a plain `audiobox` is never shared. To serve your home network from a second audiobox
 running as a service, see [audiobox server](audiobox-server.7.md).
 
+## Theater and Books
+
+What is under `Theater/` or `Books/` in the audio folder has its own tab in the player, Theater
+or Books, where you open an album or add it to the queue. A tab shows only when its folder has
+something to list. The Albums, Artists, Genres and Titles tabs list music only, which is
+everything else. Switching a folder off in the Folders tab leaves it out of these tabs too.
+
 ## Dark display
 
 The button in the player's header switches between the light and dark display. Each browser

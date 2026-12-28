@@ -7,6 +7,8 @@ import {
   buildBrowseQuery,
   buildFolderTree,
   dirOfContentURL,
+  musicOnly,
+  shelfOf,
   findJumpTarget,
   formatArtists,
   formatDuration,
@@ -436,16 +438,16 @@ Deno.test("shuffleQueue - preserveCurrent=true with current track at the end of 
 // PLAYER_TEMPLATE structure (via deno-dom)
 // ---------------------------------------------------------------------------
 
-Deno.test("PLAYER_TEMPLATE - has eight tab buttons", () => {
+Deno.test("PLAYER_TEMPLATE - has nine tab buttons", () => {
   const doc = new DOMParser().parseFromString(
     `<html><body>${PLAYER_TEMPLATE}</body></html>`,
     "text/html",
   )!;
   const tabs = doc.querySelectorAll(".tab");
-  assertEquals(tabs.length, 7);
+  assertEquals(tabs.length, 9);
 });
 
-Deno.test("PLAYER_TEMPLATE - tab labels are Albums, Artists, Genres, Titles, Folders, Playlists, Podcasts", () => {
+Deno.test("PLAYER_TEMPLATE - tab labels are Albums, Artists, Genres, Titles, Theater, Books, Folders, Playlists, Podcasts", () => {
   const doc = new DOMParser().parseFromString(
     `<html><body>${PLAYER_TEMPLATE}</body></html>`,
     "text/html",
@@ -458,6 +460,8 @@ Deno.test("PLAYER_TEMPLATE - tab labels are Albums, Artists, Genres, Titles, Fol
     "Artists",
     "Genres",
     "Titles",
+    "Theater",
+    "Books",
     "Folders",
     "Playlists",
     "Podcasts",
@@ -1423,4 +1427,31 @@ Deno.test("STYLES - a hidden tab, search bar or Library panel is not shown", () 
 Deno.test("renderOfflineList - what is saved, or that nothing is", () => {
   assertEquals(renderOfflineList("<p>a</p>", "<p>b</p>"), "<p>a</p><p>b</p>");
   assert(renderOfflineList("", "").includes("Nothing is saved in this browser"));
+});
+
+// ---------------------------------------------------------------------------
+// Theater and Books tabs
+// ---------------------------------------------------------------------------
+
+Deno.test("shelfOf - the top folder decides, on either separator", () => {
+  assertEquals(shelfOf("Theater/Far-Flung-Farouk"), "theater");
+  assertEquals(shelfOf("Theater"), "theater");
+  assertEquals(shelfOf("Books\\Novel"), "books");
+  assertEquals(shelfOf("Music/Books/Album"), "");
+  assertEquals(shelfOf("Theatre/Play"), "");
+});
+
+Deno.test("musicOnly - drops Theater and Books tracks", () => {
+  const tracks = ["Music/a.mp3", "Theater/p/b.mp3", "Books/n/c.mp3", "d.mp3"].map((u) => ({
+    ...searchTrack(u, []),
+    ContentURL: u,
+  }));
+  assertEquals(musicOnly(tracks).map((t) => t.ContentURL), ["Music/a.mp3", "d.mp3"]);
+});
+
+Deno.test("PLAYER_TEMPLATE - Theater and Books tabs start hidden", () => {
+  const doc = parseHtml(PLAYER_TEMPLATE);
+  for (const t of ["theater", "books"]) {
+    assert(doc.querySelector(`.tab[data-tab="${t}"]`)!.hasAttribute("hidden"), t);
+  }
 });

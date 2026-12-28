@@ -10,6 +10,7 @@ import type {
   ShareStatus,
   Subscription,
   PodcastRemoval,
+  Shelf,
 } from "./audiobox_api.ts";
 import { AudioInfoAPI } from "./audiobox_api.ts";
 import { CurationController, escapeHtml } from "./audiobox_curate.ts";
@@ -277,6 +278,39 @@ export function dirOfContentURL(url: string): string {
   const parts = url.replace(/\\/g, "/").split("/");
   parts.pop();
   return parts.join("/");
+}
+
+/** shelfOf says which tab a path relative to the audio folder belongs on, by
+ * its top folder, as the server does.
+ *
+ * Parameters:
+ *   path (string) — a ContentURL or an album's dir
+ *
+ * Returns:
+ *   Shelf — "theater", "books", or "" for music
+ *
+ * Example:
+ *   shelfOf("Theater/Far-Flung-Farouk") // "theater"
+ */
+export function shelfOf(path: string): Shelf {
+  const top = path.replace(/\\/g, "/").split("/")[0];
+  return top === "Theater" ? "theater" : top === "Books" ? "books" : "";
+}
+
+/** musicOnly drops the tracks under Theater/ and Books/, for what is queued or
+ * listed from the Artists, Genres and Titles tabs.
+ *
+ * Parameters:
+ *   tracks (AudioInfo[]) — tracks from a search or query
+ *
+ * Returns:
+ *   AudioInfo[] — the music among them
+ *
+ * Example:
+ *   musicOnly(await api.search('title:"Intro"'))
+ */
+export function musicOnly(tracks: AudioInfo[]): AudioInfo[] {
+  return tracks.filter((t) => shelfOf(t.ContentURL ?? "") === "");
 }
 
 /** FolderTreeNode is one navigable row of a fully-expanded, indented folder
@@ -1482,6 +1516,8 @@ export const PLAYER_TEMPLATE = `
     <button class="tab" data-tab="artists">Artists</button>
     <button class="tab" data-tab="genres">Genres</button>
     <button class="tab" data-tab="titles">Titles</button>
+    <button class="tab" data-tab="theater" hidden>Theater</button>
+    <button class="tab" data-tab="books" hidden>Books</button>
     <button class="tab" data-tab="folders">Folders</button>
     <button class="tab" data-tab="playlists">Playlists</button>
     <button class="tab" data-tab="podcasts">Podcasts</button>
@@ -1938,7 +1974,7 @@ export class AudioInfoPlayer extends _Base {
     this.writable = false;
     removeOwnerControls(this.shadow);
     applyOfflineView(this.shadow, true);
-    if (!["albums", "playlists", "podcasts"].includes(this.currentBrowseTab)) {
+    if (!["albums", "theater", "books", "playlists", "podcasts"].includes(this.currentBrowseTab)) {
       this.currentBrowseTab = "albums";
     }
     await this._readSaved();
@@ -2037,6 +2073,7 @@ export class AudioInfoPlayer extends _Base {
     this.shadow.querySelectorAll<HTMLButtonElement>(".tab").forEach((b) => {
       b.classList.toggle("active", b.dataset.tab === tab);
     });
+    this._refreshShelfTabs();
     if (this.offline) {
       await this._loadOfflineTab(tab);
       return;
@@ -2044,9 +2081,14 @@ export class AudioInfoPlayer extends _Base {
     this._setListContent('<div class="list-empty">Loading…</div>');
     try {
       const excl = this._getExcludedFolderPaths();
-      if (tab === "albums") {
-        const albums = await this.api.listAlbums(excl);
-        this._renderAlbumList(albums, false, this._savedSection("album"));
+      if (tab === "albums" || tab === "theater" || tab === "books") {
+        const shelf = tab === "albums" ? "" : tab;
+        const albums = await this.api.listAlbums(excl, shelf);
+        this._renderAlbumList(
+          albums,
+          false,
+          this._savedSection(shelf ? `album:${shelf}` : "album"),
+        );
       } else if (tab === "folders") {
         const folders = await this.api.listFolders();
         this.folderCache = folders;
@@ -2089,9 +2131,28 @@ export class AudioInfoPlayer extends _Base {
     }
   }
 
+  /** _refreshShelfTabs shows the Theater and Books tabs only when they have
+   * something to list: albums on the server that are not switched off in
+   * Folders, or, with no server, albums saved in this browser. */
+  private async _refreshShelfTabs(): Promise<void> {
+    for (const shelf of ["theater", "books"] as const) {
+      const btn = this.shadow.querySelector(`.tab[data-tab="${shelf}"]`);
+      try {
+        const any = this.offline
+          ? this.offlineLists.some((l) => l.kind === "album" && shelfOf(l.id.slice("album:".length)) === shelf)
+          : (await this.api.listAlbums(this._getExcludedFolderPaths(), shelf)).length > 0;
+        btn?.toggleAttribute("hidden", !any);
+      } catch (e) {
+        // The tab being loaded reports a server that has gone.
+        console.warn(`list ${shelf}:`, e);
+      }
+    }
+  }
+
   /** _loadOfflineTab lists what a tab has saved in this browser. */
   private async _loadOfflineTab(tab: string): Promise<void> {
     await this._readSaved();
+    this._refreshShelfTabs();
     let playable: PlaylistInfo[] = [];
     if (tab === "playlists") {
       // A playlist made here plays when all of its tracks are held, saved as a
@@ -2112,7 +2173,9 @@ export class AudioInfoPlayer extends _Base {
         playable.length > 0 ? renderPlaylistList([], playable, false, () => "") : "",
       ));
     } else {
-      this._setListContent(renderOfflineList(this._savedSectionBody("album")));
+      this._setListContent(renderOfflineList(
+        this._savedSectionBody(tab === "theater" || tab === "books" ? `album:${tab}` : "album"),
+      ));
     }
   }
 
@@ -2127,7 +2190,7 @@ export class AudioInfoPlayer extends _Base {
    */
   private _runSearch(q: string): void {
     const tab = this.currentBrowseTab;
-    if (tab === "albums") {
+    if (tab === "albums" || tab === "theater" || tab === "books") {
       this._searchAlbumsTab(q);
     } else if (tab === "artists" || tab === "genres" || tab === "titles") {
       this._searchStringTab(tab, q);
@@ -2199,10 +2262,12 @@ export class AudioInfoPlayer extends _Base {
     if (!trimmed) return;
     this._setListContent('<div class="list-empty">Searching…</div>');
     try {
-      const tracks = await this.api.search(
-        scopedSearchQuery(
-          tab === "artists" ? "artist" : tab === "genres" ? "genre" : "title",
-          trimmed,
+      const tracks = musicOnly(
+        await this.api.search(
+          scopedSearchQuery(
+            tab === "artists" ? "artist" : tab === "genres" ? "genre" : "title",
+            trimmed,
+          ),
         ),
       );
       const names = searchResultNames(tab, tracks, trimmed);
@@ -2244,7 +2309,11 @@ export class AudioInfoPlayer extends _Base {
     const matchedDirs = new Set(
       tracks.map((t) => dirOfContentURL(t.ContentURL ?? "")),
     );
-    const albums = await this.api.listAlbums(this._getExcludedFolderPaths());
+    const tab = this.currentBrowseTab;
+    const albums = await this.api.listAlbums(
+      this._getExcludedFolderPaths(),
+      tab === "theater" || tab === "books" ? tab : "",
+    );
     return albums.filter((a) => matchedDirs.has(a.dir));
   }
 
@@ -2259,7 +2328,7 @@ export class AudioInfoPlayer extends _Base {
     this._setListContent('<div class="list-empty">Loading…</div>');
     try {
       const esc = (s: string) => s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-      const tracks = await this.api.search(`artist:"${esc(artistName)}"`);
+      const tracks = musicOnly(await this.api.search(`artist:"${esc(artistName)}"`));
       if (tracks.length === 0) {
         this._setListContent('<div class="list-empty">No albums found</div>');
         return;
@@ -2781,7 +2850,11 @@ export class AudioInfoPlayer extends _Base {
   }
 
   private _savedSectionBody(kind: string): string {
-    const lists = this.offlineLists.filter((l) => l.kind === kind);
+    // "album" is music's saved albums; "album:theater" and "album:books" the others.
+    const [of, shelf = ""] = kind.split(":");
+    const lists = this.offlineLists.filter((l) =>
+      l.kind === of && (of !== "album" || shelfOf(l.id.slice("album:".length)) === shelf)
+    );
     const ids = new Set(lists.flatMap((l) => l.tracks.map((t) => t.ID)));
     let size = 0;
     for (const id of ids) size += this.offlineAudio.get(id)?.size ?? 0;
@@ -3138,7 +3211,7 @@ export class AudioInfoPlayer extends _Base {
     const q = buildBrowseQuery(tab, item);
     const label = `${tab}: ${item}`;
     this.api.search(q)
-      .then((tracks) => this._showDrilldown(tracks, label))
+      .then((tracks) => this._showDrilldown(musicOnly(tracks), label))
       .catch((err) =>
         this._setListContent(
           `<div class="list-empty">${this._escHtml(String(err))}</div>`,
@@ -3156,7 +3229,7 @@ export class AudioInfoPlayer extends _Base {
       genre,
       excludeFolders: this._getExcludedFolderPaths(),
     })
-      .then((tracks) => this._showDrilldown(tracks, `genres: ${genre}`))
+      .then((tracks) => this._showDrilldown(musicOnly(tracks), `genres: ${genre}`))
       .catch((err) =>
         this._setListContent(
           `<div class="list-empty">${this._escHtml(String(err))}</div>`,
@@ -3516,6 +3589,7 @@ export class AudioInfoPlayer extends _Base {
         }
         // Re-render the folder tree immediately.
         if (this.folderCache) this._renderFolderList(this.folderCache);
+        this._refreshShelfTabs();
         // Refresh whichever browse tab is active so exclusions take effect.
         const activeTab = this.shadow.querySelector<HTMLButtonElement>(
           ".tab.active",
@@ -3628,12 +3702,12 @@ export class AudioInfoPlayer extends _Base {
             genre: item,
             excludeFolders: this._getExcludedFolderPaths(),
           })
-            .then((tracks) => this._addToQueue(tracks))
+            .then((tracks) => this._addToQueue(musicOnly(tracks)))
             .catch((err) => console.warn("add genre to queue:", String(err)));
         } else if (tab) {
           const q = buildBrowseQuery(tab, item);
           this.api.search(q)
-            .then((tracks) => this._addToQueue(tracks))
+            .then((tracks) => this._addToQueue(musicOnly(tracks)))
             .catch((err) => console.warn("add to queue:", String(err)));
         }
         return;

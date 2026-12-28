@@ -38,6 +38,9 @@ export interface AudioInfo {
   ChecksumAlgorithm: string;
 }
 
+/** Shelf is a top-level folder with its own tab; "" is music, everything else. */
+export type Shelf = "" | "theater" | "books";
+
 /** AlbumEntry represents a single album returned by GET /api/list/albums.
  * name is the plain album name used as the search key.
  * displayName is the qualified label shown to the user (may include a
@@ -391,10 +394,15 @@ export class AudioInfoAPI {
    *   const albums = await api.listAlbums();
    *   albums.forEach(a => console.log(a.displayName));
    */
-  async listAlbums(excludeFolders: string[] = []): Promise<AlbumEntry[]> {
-    const q = excludeFolders.length > 0
-      ? `?exclude=${excludeFolders.map(encodeURIComponent).join(",")}`
-      : "";
+  async listAlbums(
+    excludeFolders: string[] = [],
+    shelf: Shelf = "",
+  ): Promise<AlbumEntry[]> {
+    const params = excludeFolders.length > 0
+      ? [`exclude=${excludeFolders.map(encodeURIComponent).join(",")}`]
+      : [];
+    if (shelf) params.push(`shelf=${shelf}`);
+    const q = params.length > 0 ? `?${params.join("&")}` : "";
     return this.getJSON<AlbumEntry[]>(`/api/list/albums${q}`);
   }
 

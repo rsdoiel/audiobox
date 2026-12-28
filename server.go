@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -655,12 +656,18 @@ func parseExcludeFolders(r *http.Request) []string {
 
 func (c *Collection) handleListAlbums(logger *log.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		shelf := r.URL.Query().Get("shelf")
+		if _, ok := shelfFolders[shelf]; shelf != "" && !ok {
+			writeJSONError(w, http.StatusBadRequest, "shelf must be theater or books")
+			return
+		}
 		items, err := c.GetAlbumEntries(parseExcludeFolders(r)...)
 		if err != nil {
 			logger.Printf("list albums: %v", err)
 			writeJSONError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		items = slices.DeleteFunc(items, func(a Album) bool { return !onShelf(a.Dir, shelf) })
 		writeJSON(w, items)
 	}
 }
@@ -681,7 +688,7 @@ func (c *Collection) handleDuplicates(logger *log.Logger) http.HandlerFunc {
 
 func (c *Collection) handleListArtists(logger *log.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		items, err := c.GetArtists(parseExcludeFolders(r)...)
+		items, err := c.GetArtists(musicExcludes(r)...)
 		if err != nil {
 			logger.Printf("list artists: %v", err)
 			writeJSONError(w, http.StatusInternalServerError, err.Error())
@@ -693,7 +700,7 @@ func (c *Collection) handleListArtists(logger *log.Logger) http.HandlerFunc {
 
 func (c *Collection) handleListGenres(logger *log.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		items, err := c.GetGenres(parseExcludeFolders(r)...)
+		items, err := c.GetGenres(musicExcludes(r)...)
 		if err != nil {
 			logger.Printf("list genres: %v", err)
 			writeJSONError(w, http.StatusInternalServerError, err.Error())
@@ -705,7 +712,7 @@ func (c *Collection) handleListGenres(logger *log.Logger) http.HandlerFunc {
 
 func (c *Collection) handleListTitles(logger *log.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		items, err := c.GetTitles(parseExcludeFolders(r)...)
+		items, err := c.GetTitles(musicExcludes(r)...)
 		if err != nil {
 			logger.Printf("list titles: %v", err)
 			writeJSONError(w, http.StatusInternalServerError, err.Error())
@@ -1754,7 +1761,8 @@ POST /api/merge/plan         — body {"keep": FOLDER, "drop": FOLDER}; what mer
 POST /api/merge              — same body; does it, as audiobox merge --yes; answers moved, held, repointed, blocked and errors (a file that failed is put back); nothing is deleted
 POST /api/merge/track/plan   — body {"keep": FILE, "drop": FILE}, two files of one recording in one album; what keeping KEEP and holding DROP would do, as audiobox keep prints it; changes nothing
 POST /api/merge/track        — same body; does it, as audiobox keep --yes: DROP moves to the holding folder, its playlist entries point at KEEP; nothing is deleted
-GET /api/list/albums         — album entries derived from directory structure
+GET /api/list/albums         — album entries derived from directory structure: music, or with
+                               shelf=theater or shelf=books those under Theater/ or Books/
 GET /api/list/artists        — distinct artist names
 GET /api/list/genres         — distinct genres (split on ";", case-insensitive)
 GET /api/list/titles         — distinct recording titles

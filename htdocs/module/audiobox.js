@@ -78,8 +78,12 @@ var AudioInfoAPI = class {
    *   const albums = await api.listAlbums();
    *   albums.forEach(a => console.log(a.displayName));
    */
-  async listAlbums(excludeFolders = []) {
-    const q = excludeFolders.length > 0 ? `?exclude=${excludeFolders.map(encodeURIComponent).join(",")}` : "";
+  async listAlbums(excludeFolders = [], shelf = "") {
+    const params = excludeFolders.length > 0 ? [
+      `exclude=${excludeFolders.map(encodeURIComponent).join(",")}`
+    ] : [];
+    if (shelf) params.push(`shelf=${shelf}`);
+    const q = params.length > 0 ? `?${params.join("&")}` : "";
     return this.getJSON(`/api/list/albums${q}`);
   }
   /** listArtists returns all distinct artist names in the collection.
@@ -1958,6 +1962,13 @@ function dirOfContentURL(url) {
   parts.pop();
   return parts.join("/");
 }
+function shelfOf(path) {
+  const top = path.replace(/\\/g, "/").split("/")[0];
+  return top === "Theater" ? "theater" : top === "Books" ? "books" : "";
+}
+function musicOnly(tracks) {
+  return tracks.filter((t) => shelfOf(t.ContentURL ?? "") === "");
+}
 function buildFolderTree(folders) {
   const nodes = /* @__PURE__ */ new Map();
   const ensure = (path, depth) => {
@@ -2666,6 +2677,8 @@ var PLAYER_TEMPLATE = `
     <button class="tab" data-tab="artists">Artists</button>
     <button class="tab" data-tab="genres">Genres</button>
     <button class="tab" data-tab="titles">Titles</button>
+    <button class="tab" data-tab="theater" hidden>Theater</button>
+    <button class="tab" data-tab="books" hidden>Books</button>
     <button class="tab" data-tab="folders">Folders</button>
     <button class="tab" data-tab="playlists">Playlists</button>
     <button class="tab" data-tab="podcasts">Podcasts</button>
@@ -2975,6 +2988,8 @@ var AudioInfoPlayer = class extends _Base {
     applyOfflineView(this.shadow, true);
     if (![
       "albums",
+      "theater",
+      "books",
       "playlists",
       "podcasts"
     ].includes(this.currentBrowseTab)) {
@@ -3061,6 +3076,7 @@ var AudioInfoPlayer = class extends _Base {
     this.shadow.querySelectorAll(".tab").forEach((b) => {
       b.classList.toggle("active", b.dataset.tab === tab);
     });
+    this._refreshShelfTabs();
     if (this.offline) {
       await this._loadOfflineTab(tab);
       return;
@@ -3068,9 +3084,10 @@ var AudioInfoPlayer = class extends _Base {
     this._setListContent('<div class="list-empty">Loading\u2026</div>');
     try {
       const excl = this._getExcludedFolderPaths();
-      if (tab === "albums") {
-        const albums = await this.api.listAlbums(excl);
-        this._renderAlbumList(albums, false, this._savedSection("album"));
+      if (tab === "albums" || tab === "theater" || tab === "books") {
+        const shelf = tab === "albums" ? "" : tab;
+        const albums = await this.api.listAlbums(excl, shelf);
+        this._renderAlbumList(albums, false, this._savedSection(shelf ? `album:${shelf}` : "album"));
       } else if (tab === "folders") {
         const folders = await this.api.listFolders();
         this.folderCache = folders;
@@ -3096,9 +3113,27 @@ var AudioInfoPlayer = class extends _Base {
       this._setListContent(`<div class="list-empty">${this._escHtml(String(e))}</div>`);
     }
   }
+  /** _refreshShelfTabs shows the Theater and Books tabs only when they have
+   * something to list: albums on the server that are not switched off in
+   * Folders, or, with no server, albums saved in this browser. */
+  async _refreshShelfTabs() {
+    for (const shelf of [
+      "theater",
+      "books"
+    ]) {
+      const btn = this.shadow.querySelector(`.tab[data-tab="${shelf}"]`);
+      try {
+        const any = this.offline ? this.offlineLists.some((l) => l.kind === "album" && shelfOf(l.id.slice("album:".length)) === shelf) : (await this.api.listAlbums(this._getExcludedFolderPaths(), shelf)).length > 0;
+        btn?.toggleAttribute("hidden", !any);
+      } catch (e) {
+        console.warn(`list ${shelf}:`, e);
+      }
+    }
+  }
   /** _loadOfflineTab lists what a tab has saved in this browser. */
   async _loadOfflineTab(tab) {
     await this._readSaved();
+    this._refreshShelfTabs();
     let playable = [];
     if (tab === "playlists") {
       const saved = new Set(this.offlineLists.map((l) => l.id));
@@ -3115,7 +3150,7 @@ var AudioInfoPlayer = class extends _Base {
     } else if (tab === "playlists") {
       this._setListContent(renderOfflineList(this._savedSectionBody("playlist"), playable.length > 0 ? renderPlaylistList([], playable, false, () => "") : ""));
     } else {
-      this._setListContent(renderOfflineList(this._savedSectionBody("album")));
+      this._setListContent(renderOfflineList(this._savedSectionBody(tab === "theater" || tab === "books" ? `album:${tab}` : "album")));
     }
   }
   /** _runSearch dispatches a search-box query to the right handler for the
@@ -3129,7 +3164,7 @@ var AudioInfoPlayer = class extends _Base {
    */
   _runSearch(q) {
     const tab = this.currentBrowseTab;
-    if (tab === "albums") {
+    if (tab === "albums" || tab === "theater" || tab === "books") {
       this._searchAlbumsTab(q);
     } else if (tab === "artists" || tab === "genres" || tab === "titles") {
       this._searchStringTab(tab, q);
@@ -3192,7 +3227,7 @@ var AudioInfoPlayer = class extends _Base {
     if (!trimmed) return;
     this._setListContent('<div class="list-empty">Searching\u2026</div>');
     try {
-      const tracks = await this.api.search(scopedSearchQuery(tab === "artists" ? "artist" : tab === "genres" ? "genre" : "title", trimmed));
+      const tracks = musicOnly(await this.api.search(scopedSearchQuery(tab === "artists" ? "artist" : tab === "genres" ? "genre" : "title", trimmed)));
       const names = searchResultNames(tab, tracks, trimmed);
       if (names.length === 0) {
         this._setListContent(`<div class="list-empty">No matching ${tab}</div>`);
@@ -3215,7 +3250,8 @@ var AudioInfoPlayer = class extends _Base {
    */
   async _albumsMatchingTracks(tracks) {
     const matchedDirs = new Set(tracks.map((t) => dirOfContentURL(t.ContentURL ?? "")));
-    const albums = await this.api.listAlbums(this._getExcludedFolderPaths());
+    const tab = this.currentBrowseTab;
+    const albums = await this.api.listAlbums(this._getExcludedFolderPaths(), tab === "theater" || tab === "books" ? tab : "");
     return albums.filter((a) => matchedDirs.has(a.dir));
   }
   /** _drillDownArtistAlbums shows the albums an artist appears on (each with
@@ -3229,7 +3265,7 @@ var AudioInfoPlayer = class extends _Base {
     this._setListContent('<div class="list-empty">Loading\u2026</div>');
     try {
       const esc = (s) => s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-      const tracks = await this.api.search(`artist:"${esc(artistName)}"`);
+      const tracks = musicOnly(await this.api.search(`artist:"${esc(artistName)}"`));
       if (tracks.length === 0) {
         this._setListContent('<div class="list-empty">No albums found</div>');
         return;
@@ -3554,7 +3590,8 @@ var AudioInfoPlayer = class extends _Base {
     return renderSaveButton(key, name, state);
   }
   _savedSectionBody(kind) {
-    const lists = this.offlineLists.filter((l) => l.kind === kind);
+    const [of, shelf = ""] = kind.split(":");
+    const lists = this.offlineLists.filter((l) => l.kind === of && (of !== "album" || shelfOf(l.id.slice("album:".length)) === shelf));
     const ids = new Set(lists.flatMap((l) => l.tracks.map((t) => t.ID)));
     let size = 0;
     for (const id of ids) size += this.offlineAudio.get(id)?.size ?? 0;
@@ -3839,7 +3876,7 @@ var AudioInfoPlayer = class extends _Base {
     this._setListContent('<div class="list-empty">Loading\u2026</div>');
     const q = buildBrowseQuery(tab, item);
     const label = `${tab}: ${item}`;
-    this.api.search(q).then((tracks) => this._showDrilldown(tracks, label)).catch((err) => this._setListContent(`<div class="list-empty">${this._escHtml(String(err))}</div>`));
+    this.api.search(q).then((tracks) => this._showDrilldown(musicOnly(tracks), label)).catch((err) => this._setListContent(`<div class="list-empty">${this._escHtml(String(err))}</div>`));
   }
   /** _drillDownGenre lists the tracks of one genre. It asks /api/tracks, a
    * whole-genre match, rather than searching: a search for "Rock" would also
@@ -3850,7 +3887,7 @@ var AudioInfoPlayer = class extends _Base {
     this.api.queryTracks({
       genre,
       excludeFolders: this._getExcludedFolderPaths()
-    }).then((tracks) => this._showDrilldown(tracks, `genres: ${genre}`)).catch((err) => this._setListContent(`<div class="list-empty">${this._escHtml(String(err))}</div>`));
+    }).then((tracks) => this._showDrilldown(musicOnly(tracks), `genres: ${genre}`)).catch((err) => this._setListContent(`<div class="list-empty">${this._escHtml(String(err))}</div>`));
   }
   /** _audioSrcFor resolves the streaming URL for a queue entry: the podcast
    * episode audio endpoint for a podcast track, the regular library audio
@@ -4102,6 +4139,7 @@ var AudioInfoPlayer = class extends _Base {
           this.api.setExcludedFolders(this._getExcludedFolderPaths()).catch((e2) => console.warn("save folder exclusions:", e2));
         }
         if (this.folderCache) this._renderFolderList(this.folderCache);
+        this._refreshShelfTabs();
         const activeTab = this.shadow.querySelector(".tab.active");
         const activeTabName = activeTab?.dataset.tab;
         if (activeTabName && activeTabName !== "folders") {
@@ -4180,10 +4218,10 @@ var AudioInfoPlayer = class extends _Base {
           this.api.queryTracks({
             genre: item,
             excludeFolders: this._getExcludedFolderPaths()
-          }).then((tracks) => this._addToQueue(tracks)).catch((err) => console.warn("add genre to queue:", String(err)));
+          }).then((tracks) => this._addToQueue(musicOnly(tracks))).catch((err) => console.warn("add genre to queue:", String(err)));
         } else if (tab) {
           const q = buildBrowseQuery(tab, item);
-          this.api.search(q).then((tracks) => this._addToQueue(tracks)).catch((err) => console.warn("add to queue:", String(err)));
+          this.api.search(q).then((tracks) => this._addToQueue(musicOnly(tracks))).catch((err) => console.warn("add to queue:", String(err)));
         }
         return;
       }
@@ -5007,6 +5045,7 @@ export {
   librarianSortKey,
   literalJumpLetter,
   mergePodcastShows,
+  musicOnly,
   parseDurationSecs,
   podcastActionMessage,
   podcastCatchUpMax,
@@ -5030,6 +5069,7 @@ export {
   searchResultNames,
   setStatusKind,
   shareCopyAddress,
+  shelfOf,
   shuffleQueue,
   splitGenres
 };
