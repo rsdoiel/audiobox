@@ -1716,6 +1716,145 @@ var BrowserPlaylists = class {
   }
 };
 
+// audiobox_mediasession.ts
+var SKIP_SECONDS = 10;
+function mediaDetails(track) {
+  return {
+    title: track.Name || "(untitled)",
+    artist: (track.ByArtist ?? []).map((a) => a.name).filter(Boolean).join(", "),
+    album: track.InAlbum ?? "",
+    artwork: [
+      "192x192",
+      "512x512"
+    ].map((sizes) => ({
+      src: `/icon-${sizes.split("x")[0]}.png`,
+      sizes,
+      type: "image/png"
+    }))
+  };
+}
+var MediaControls = class {
+  player;
+  session;
+  metadata;
+  constructor(player, session = globalThis.navigator?.mediaSession, metadata = (d) => new MediaMetadata(d)) {
+    this.player = player;
+    this.session = session;
+    this.metadata = metadata;
+    const jump = (to) => {
+      if (!isFinite(to)) return;
+      const end = isFinite(player.duration) ? player.duration : to;
+      player.seek(Math.max(0, Math.min(to, end)));
+    };
+    const actions = [
+      [
+        "play",
+        () => player.play()
+      ],
+      [
+        "pause",
+        () => player.pause()
+      ],
+      [
+        "previoustrack",
+        () => player.previous()
+      ],
+      [
+        "nexttrack",
+        () => player.next()
+      ],
+      [
+        "seekbackward",
+        (d) => jump(player.position - (d.seekOffset ?? SKIP_SECONDS))
+      ],
+      [
+        "seekforward",
+        (d) => jump(player.position + (d.seekOffset ?? SKIP_SECONDS))
+      ],
+      [
+        "seekto",
+        (d) => jump(d.seekTime ?? NaN)
+      ]
+    ];
+    for (const [action, handler] of actions) {
+      try {
+        session?.setActionHandler(action, handler);
+      } catch (_e) {
+      }
+    }
+  }
+  /** track names the track now selected; null when there is none. */
+  track(track) {
+    if (!this.session) return;
+    this.session.metadata = track ? this.metadata(mediaDetails(track)) : null;
+    if (!track) this.session.playbackState = "none";
+  }
+  /** playing says whether the track is playing or paused. */
+  playing(playing) {
+    if (this.session) {
+      this.session.playbackState = playing ? "playing" : "paused";
+    }
+  }
+  /** position reports how far into the track the player is. */
+  position() {
+    const { duration, position, rate } = this.player;
+    if (!isFinite(duration) || duration <= 0) return;
+    try {
+      this.session?.setPositionState?.({
+        duration,
+        position: Math.min(position, duration),
+        playbackRate: rate || 1
+      });
+    } catch (_e) {
+    }
+  }
+};
+
+// audiobox_playlog.ts
+var PLAYLOG_KEY = "audiobox.playlog";
+var PlayLog = class {
+  store;
+  now;
+  max;
+  lines;
+  constructor(store, now = () => /* @__PURE__ */ new Date(), max = 300) {
+    this.store = store;
+    this.now = now;
+    this.max = max;
+    this.lines = [];
+    try {
+      this.lines = store?.getItem(PLAYLOG_KEY)?.split("\n").filter(Boolean) ?? [];
+    } catch (_e) {
+    }
+  }
+  /** add records line with the time of day. */
+  add(line) {
+    const d = this.now();
+    const two = (n) => String(n).padStart(2, "0");
+    const time = `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}.` + String(d.getMilliseconds()).padStart(3, "0");
+    this.lines = [
+      ...this.lines,
+      `${time} ${line}`
+    ].slice(-this.max);
+    this.save();
+  }
+  /** text is the whole log, oldest line first. */
+  text() {
+    return this.lines.join("\n");
+  }
+  /** clear empties the log. */
+  clear() {
+    this.lines = [];
+    this.save();
+  }
+  save() {
+    try {
+      this.store?.setItem(PLAYLOG_KEY, this.text());
+    } catch (_e) {
+    }
+  }
+};
+
 // audiobox_prefetch.ts
 var browserIO = {
   fetch: async (url, signal) => {
@@ -2677,7 +2816,8 @@ var PLAYER_TEMPLATE = `
 <div class="header">
   <span class="header-title">audiobox <span class="header-version"></span></span>
   <div class="header-actions">
-    <button class="theme-btn" title="Switch between the light and dark display">\u263E Dark</button>
+    <button class="theme-btn playlog-btn" title="Playback log (temporary)">Log</button>
+    <button class="theme-btn theme-toggle" title="Switch between the light and dark display">\u263E Dark</button>
     <button class="shutdown-btn" title="Shut down the audiobox server">\u23FB Power Off</button>
   </div>
 </div>
@@ -2740,6 +2880,11 @@ var PLAYER_TEMPLATE = `
     <input type="range" class="volume-bar" min="0" max="1" step="0.05" value="1" />
   </div>
   <audio class="audio-el"></audio>
+  <div class="playlog-panel" hidden>
+    <button class="playlog-copy">Select all</button>
+    <button class="playlog-clear">Clear</button>
+    <textarea class="playlog-text" readonly rows="14" style="width:100%;font-size:11px"></textarea>
+  </div>
 </div>
 
 <div class="queue-panel">
@@ -2931,6 +3076,10 @@ var AudioInfoPlayer = class extends _Base {
   auditionIndex = -1;
   auditionId = "";
   curationSeeking = false;
+  /** TEMPORARY: see audiobox_playlog.ts. */
+  playLog;
+  /** The lock screen and notification controls. */
+  media;
   constructor() {
     super();
     const shadow = this.attachShadow({
@@ -2939,13 +3088,35 @@ var AudioInfoPlayer = class extends _Base {
     shadow.innerHTML = PLAYER_TEMPLATE;
     this.api = new AudioInfoAPI(this.getAttribute("api-url") ?? "");
     this.audioEl = shadow.querySelector(".audio-el");
-    this.qs(".theme-btn").addEventListener("click", () => {
+    const audio = this.audioEl;
+    this.media = new MediaControls({
+      get duration() {
+        return audio.duration;
+      },
+      get position() {
+        return audio.currentTime;
+      },
+      get rate() {
+        return audio.playbackRate;
+      },
+      play: () => {
+        audio.play().catch((e) => this.playLog.add(`play() refused: ${e}`));
+      },
+      pause: () => audio.pause(),
+      previous: () => this.qs(".prev-btn").click(),
+      next: () => this.qs(".next-btn").click(),
+      seek: (seconds) => {
+        audio.currentTime = seconds;
+      }
+    });
+    this.qs(".theme-toggle").addEventListener("click", () => {
       const theme = nextTheme(readTheme());
       saveTheme(theme);
       this._applyTheme(theme);
     });
     this._bindControls();
     this._bindAudio();
+    this._bindPlayLog();
   }
   attributeChangedCallback(name, _old, val) {
     if (name === "api-url") {
@@ -2979,7 +3150,7 @@ var AudioInfoPlayer = class extends _Base {
     this.classList.toggle("dark", theme === "dark");
     document.documentElement.classList.toggle("dark", theme === "dark");
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#121212" : "#f0f0f0");
-    this.qs(".theme-btn").textContent = themeButtonLabel(theme);
+    this.qs(".theme-toggle").textContent = themeButtonLabel(theme);
   }
   // ---- startup: status check + init screen --------------------------------
   async _checkStatus() {
@@ -3091,6 +3262,7 @@ var AudioInfoPlayer = class extends _Base {
   // ---- player init --------------------------------------------------------
   /** _initPlayer resets the now-playing panel to an idle state. */
   _initPlayer() {
+    this.media.track(null);
     this.qs(".track-title").textContent = "(No track loaded)";
     this.qs(".track-sub").textContent = "";
     this.qs(".context-info").textContent = "";
@@ -3991,8 +4163,8 @@ var AudioInfoPlayer = class extends _Base {
     this.currentIndex = index;
     const info = this.queue[index];
     this.audioEl.src = this._audioSrcFor(info);
-    this.audioEl.play().catch(() => {
-    });
+    this.playLog.add(`track ${index + 1}/${this.queue.length} "${info.Name}" from ${this.audioEl.src.startsWith("blob:") ? "downloaded copy" : "network"}`);
+    this.audioEl.play().catch((e) => this.playLog.add(`play() refused: ${e}`));
     this._showNowPlaying(info);
     this._updateQueuePanel();
   }
@@ -4007,6 +4179,7 @@ var AudioInfoPlayer = class extends _Base {
     const folder = parts.length >= 2 ? parts[parts.length - 2] : "";
     this.qs(".context-info").textContent = folder ? `\u{1F4C1} ${folder}` : "";
     this._syncCurationBar();
+    this.media.track(info);
   }
   _refreshPlayState(playing) {
     this.qs(".play-pause-btn").textContent = playing ? "\u23F8" : "\u25B6";
@@ -4037,13 +4210,84 @@ var AudioInfoPlayer = class extends _Base {
       return `<div class="queue-item${cls}" data-queue-index="${i}"><span class="queue-item-name">${this._escHtml(t.Name || "(untitled)")}</span><button class="queue-remove-btn" data-remove-index="${i}">\xD7</button></div>`;
     }).join("");
   }
+  // ---- TEMPORARY playback log ----------------------------------------------
+  _bindPlayLog() {
+    let store;
+    try {
+      store = globalThis.localStorage;
+    } catch (_e) {
+      store = void 0;
+    }
+    this.playLog = new PlayLog(store);
+    const audio = this.audioEl;
+    const note = (what) => {
+      const b = audio.buffered;
+      const to = b?.length ? b.end(b.length - 1).toFixed(1) : "-";
+      this.playLog.add(`${what} t=${audio.currentTime?.toFixed(1)} buffered=${to} ready=${audio.readyState} net=${audio.networkState} ${globalThis.document?.visibilityState}` + (audio.error ? ` error=${audio.error.code} ${audio.error.message}` : ""));
+    };
+    for (const event of [
+      "play",
+      "playing",
+      "pause",
+      "ended",
+      "stalled",
+      "waiting",
+      "error",
+      "abort"
+    ]) {
+      audio.addEventListener(event, () => note(event));
+    }
+    let last = 0;
+    audio.addEventListener("timeupdate", () => {
+      if (Date.now() - last < 1e4) return;
+      last = Date.now();
+      note("progress");
+    });
+    globalThis.document?.addEventListener("visibilitychange", () => note("visibility"));
+    globalThis.document?.addEventListener("freeze", () => note("freeze"));
+    globalThis.document?.addEventListener("resume", () => note("resume"));
+    for (const event of [
+      "online",
+      "offline",
+      "pagehide",
+      "pageshow"
+    ]) {
+      globalThis.addEventListener(event, () => note(event));
+    }
+    note("player opened");
+    const panel = this.qs(".playlog-panel");
+    const text = this.qs(".playlog-text");
+    this.qs(".playlog-btn").addEventListener("click", () => {
+      panel.hidden = !panel.hidden;
+      text.value = this.playLog.text();
+      text.scrollTop = text.scrollHeight;
+    });
+    this.qs(".playlog-copy").addEventListener("click", () => text.select());
+    this.qs(".playlog-clear").addEventListener("click", () => {
+      this.playLog.clear();
+      text.value = "";
+    });
+  }
   // ---- audio event binding ------------------------------------------------
   _bindAudio() {
     this.audioEl.addEventListener("play", () => {
       this.hasPlaybackStarted = true;
       this._refreshPlayState(true);
+      this.media.playing(true);
     });
-    this.audioEl.addEventListener("pause", () => this._refreshPlayState(false));
+    this.audioEl.addEventListener("pause", () => {
+      this._refreshPlayState(false);
+      if (this.currentIndex >= 0) this.media.playing(false);
+    });
+    for (const event of [
+      "loadedmetadata",
+      "play",
+      "pause",
+      "seeked",
+      "ratechange"
+    ]) {
+      this.audioEl.addEventListener(event, () => this.media.position());
+    }
     for (const event of [
       "playing",
       "canplaythrough"
@@ -4331,8 +4575,7 @@ var AudioInfoPlayer = class extends _Base {
     this.qs(".play-pause-btn").addEventListener("click", () => {
       if (this.audioEl.paused) {
         if (!this.audioEl.src && this.queue.length > 0) this._playIndex(0);
-        else this.audioEl.play().catch(() => {
-        });
+        else this.audioEl.play().catch((e) => this.playLog.add(`play() refused: ${e}`));
       } else {
         this.audioEl.pause();
       }

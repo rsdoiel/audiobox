@@ -9,6 +9,6 @@
   },
   "tasks": {
     "bundle": "deno bundle --platform browser audiobox_player.ts -o htdocs/module/audiobox.js",
-    "test": "deno test --allow-read audiobox_api_test.ts audiobox_player_test.ts audiobox_curate_test.ts audiobox_playlists_test.ts audiobox_prefetch_test.ts audiobox_episodes_test.ts audiobox_theme_test.ts audiobox_sw_test.ts audiobox_saved_test.ts"
+    "test": "deno test --allow-read audiobox_api_test.ts audiobox_player_test.ts audiobox_curate_test.ts audiobox_playlists_test.ts audiobox_prefetch_test.ts audiobox_mediasession_test.ts audiobox_playlog_test.ts audiobox_episodes_test.ts audiobox_theme_test.ts audiobox_sw_test.ts audiobox_saved_test.ts"
   }
 }

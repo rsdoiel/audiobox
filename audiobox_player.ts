@@ -17,6 +17,8 @@ import { CurationController, escapeHtml } from "./audiobox_curate.ts";
 import { indexedStore } from "./audiobox_db.ts";
 import { type SavedList, SavedLists, type SavedTrack } from "./audiobox_saved.ts";
 import { BrowserPlaylists, indexedDBBackend } from "./audiobox_playlists.ts";
+import { MediaControls } from "./audiobox_mediasession.ts";
+import { PlayLog } from "./audiobox_playlog.ts"; // TEMPORARY
 import { NextTrack } from "./audiobox_prefetch.ts";
 import { nextTheme, readTheme, saveTheme, type Theme, themeButtonLabel } from "./audiobox_theme.ts";
 import {
@@ -1567,7 +1569,8 @@ export const PLAYER_TEMPLATE = `
 <div class="header">
   <span class="header-title">audiobox <span class="header-version"></span></span>
   <div class="header-actions">
-    <button class="theme-btn" title="Switch between the light and dark display">☾ Dark</button>
+    <button class="theme-btn playlog-btn" title="Playback log (temporary)">Log</button>
+    <button class="theme-btn theme-toggle" title="Switch between the light and dark display">☾ Dark</button>
     <button class="shutdown-btn" title="Shut down the audiobox server">⏻ Power Off</button>
   </div>
 </div>
@@ -1630,6 +1633,11 @@ export const PLAYER_TEMPLATE = `
     <input type="range" class="volume-bar" min="0" max="1" step="0.05" value="1" />
   </div>
   <audio class="audio-el"></audio>
+  <div class="playlog-panel" hidden>
+    <button class="playlog-copy">Select all</button>
+    <button class="playlog-clear">Clear</button>
+    <textarea class="playlog-text" readonly rows="14" style="width:100%;font-size:11px"></textarea>
+  </div>
 </div>
 
 <div class="queue-panel">
@@ -1950,6 +1958,10 @@ export class AudioInfoPlayer extends _Base {
   private auditionIndex = -1;
   private auditionId = "";
   private curationSeeking = false;
+  /** TEMPORARY: see audiobox_playlog.ts. */
+  private playLog!: PlayLog;
+  /** The lock screen and notification controls. */
+  private media: MediaControls;
 
   constructor() {
     super();
@@ -1957,13 +1969,35 @@ export class AudioInfoPlayer extends _Base {
     shadow.innerHTML = PLAYER_TEMPLATE;
     this.api = new AudioInfoAPI(this.getAttribute("api-url") ?? "");
     this.audioEl = shadow.querySelector<HTMLAudioElement>(".audio-el")!;
-    this.qs(".theme-btn").addEventListener("click", () => {
+    const audio = this.audioEl;
+    this.media = new MediaControls({
+      get duration() {
+        return audio.duration;
+      },
+      get position() {
+        return audio.currentTime;
+      },
+      get rate() {
+        return audio.playbackRate;
+      },
+      play: () => {
+        audio.play().catch((e) => this.playLog.add(`play() refused: ${e}`));
+      },
+      pause: () => audio.pause(),
+      previous: () => this.qs<HTMLButtonElement>(".prev-btn").click(),
+      next: () => this.qs<HTMLButtonElement>(".next-btn").click(),
+      seek: (seconds) => {
+        audio.currentTime = seconds;
+      },
+    });
+    this.qs(".theme-toggle").addEventListener("click", () => {
       const theme = nextTheme(readTheme());
       saveTheme(theme);
       this._applyTheme(theme);
     });
     this._bindControls();
     this._bindAudio();
+    this._bindPlayLog(); // TEMPORARY
   }
 
   attributeChangedCallback(
@@ -2013,7 +2047,7 @@ export class AudioInfoPlayer extends _Base {
       "content",
       theme === "dark" ? "#121212" : "#f0f0f0",
     );
-    this.qs(".theme-btn").textContent = themeButtonLabel(theme);
+    this.qs(".theme-toggle").textContent = themeButtonLabel(theme);
   }
 
   // ---- startup: status check + init screen --------------------------------
@@ -2137,6 +2171,7 @@ export class AudioInfoPlayer extends _Base {
 
   /** _initPlayer resets the now-playing panel to an idle state. */
   private _initPlayer(): void {
+    this.media.track(null);
     this.qs(".track-title").textContent = "(No track loaded)";
     this.qs(".track-sub").textContent = "";
     this.qs(".context-info").textContent = "";
@@ -3412,7 +3447,12 @@ export class AudioInfoPlayer extends _Base {
     this.currentIndex = index;
     const info = this.queue[index];
     this.audioEl.src = this._audioSrcFor(info);
-    this.audioEl.play().catch(() => {});
+    this.playLog.add(
+      `track ${index + 1}/${this.queue.length} "${info.Name}" from ${
+        this.audioEl.src.startsWith("blob:") ? "downloaded copy" : "network"
+      }`,
+    );
+    this.audioEl.play().catch((e) => this.playLog.add(`play() refused: ${e}`));
     this._showNowPlaying(info);
     this._updateQueuePanel();
   }
@@ -3426,6 +3466,7 @@ export class AudioInfoPlayer extends _Base {
     const folder = parts.length >= 2 ? parts[parts.length - 2] : "";
     this.qs(".context-info").textContent = folder ? `📁 ${folder}` : "";
     this._syncCurationBar();
+    this.media.track(info);
   }
 
   private _refreshPlayState(playing: boolean): void {
@@ -3475,14 +3516,74 @@ export class AudioInfoPlayer extends _Base {
       .join("");
   }
 
+  // ---- TEMPORARY playback log ----------------------------------------------
+
+  private _bindPlayLog(): void {
+    let store: Storage | undefined;
+    try {
+      store = globalThis.localStorage;
+    } catch (_e) {
+      store = undefined;
+    }
+    this.playLog = new PlayLog(store);
+    const audio = this.audioEl;
+    const note = (what: string) => {
+      const b = audio.buffered;
+      const to = b?.length ? b.end(b.length - 1).toFixed(1) : "-";
+      this.playLog.add(
+        `${what} t=${audio.currentTime?.toFixed(1)} buffered=${to} ready=${audio.readyState} ` +
+          `net=${audio.networkState} ${globalThis.document?.visibilityState}` +
+          (audio.error ? ` error=${audio.error.code} ${audio.error.message}` : ""),
+      );
+    };
+    for (
+      const event of ["play", "playing", "pause", "ended", "stalled", "waiting", "error", "abort"]
+    ) {
+      audio.addEventListener(event, () => note(event));
+    }
+    let last = 0;
+    audio.addEventListener("timeupdate", () => {
+      if (Date.now() - last < 10000) return;
+      last = Date.now();
+      note("progress");
+    });
+    globalThis.document?.addEventListener("visibilitychange", () => note("visibility"));
+    globalThis.document?.addEventListener("freeze", () => note("freeze"));
+    globalThis.document?.addEventListener("resume", () => note("resume"));
+    for (const event of ["online", "offline", "pagehide", "pageshow"]) {
+      globalThis.addEventListener(event, () => note(event));
+    }
+    note("player opened");
+
+    const panel = this.qs<HTMLElement>(".playlog-panel");
+    const text = this.qs<HTMLTextAreaElement>(".playlog-text");
+    this.qs(".playlog-btn").addEventListener("click", () => {
+      panel.hidden = !panel.hidden;
+      text.value = this.playLog.text();
+      text.scrollTop = text.scrollHeight;
+    });
+    this.qs(".playlog-copy").addEventListener("click", () => text.select());
+    this.qs(".playlog-clear").addEventListener("click", () => {
+      this.playLog.clear();
+      text.value = "";
+    });
+  }
+
   // ---- audio event binding ------------------------------------------------
 
   private _bindAudio(): void {
     this.audioEl.addEventListener("play", () => {
       this.hasPlaybackStarted = true;
       this._refreshPlayState(true);
+      this.media.playing(true);
     });
-    this.audioEl.addEventListener("pause", () => this._refreshPlayState(false));
+    this.audioEl.addEventListener("pause", () => {
+      this._refreshPlayState(false);
+      if (this.currentIndex >= 0) this.media.playing(false);
+    });
+    for (const event of ["loadedmetadata", "play", "pause", "seeked", "ratechange"]) {
+      this.audioEl.addEventListener(event, () => this.media.position());
+    }
     for (const event of ["playing", "canplaythrough"]) {
       this.audioEl.addEventListener(event, () => this._prefetchNext());
     }
@@ -3905,7 +4006,7 @@ export class AudioInfoPlayer extends _Base {
     this.qs(".play-pause-btn").addEventListener("click", () => {
       if (this.audioEl.paused) {
         if (!this.audioEl.src && this.queue.length > 0) this._playIndex(0);
-        else this.audioEl.play().catch(() => {});
+        else this.audioEl.play().catch((e) => this.playLog.add(`play() refused: ${e}`));
       } else {
         this.audioEl.pause();
       }

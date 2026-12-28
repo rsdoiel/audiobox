@@ -41,6 +41,14 @@ and the rest closed, and each browser remembers what you opened.
 The button in the player's header switches between the light and dark display. Each browser
 remembers its own choice. The header also shows the version of audiobox you are using.
 
+## Lock screen controls
+
+While a track is selected, a phone that supports it shows the title, artist and album on its lock
+screen and in its notifications, with play, pause, previous, next and seek controls. Which
+controls appear depends on the phone and the browser. A browser may still stop the music when the
+screen locks. If yours does, open an album's or a search's "Play all" playlist in a player such as
+VLC, from the server's Markdown pages (see "Using audiobox from a Markdown browser").
+
 ## Listening away from the server (experimental)
 
 A phone or another computer can save albums, playlists and podcast episodes from your shared
