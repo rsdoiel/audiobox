@@ -2,9 +2,6 @@
 
 ## Next
 
-- [x] (Author's report, 2026-12-27; bug, seen in the remote listener; fixed 2026-12-28 by `sweep`, confirmed by the author) Podcasts are listed under Albums and Artists. They should be listed only under Podcasts.
-- [x] (Author's request, 2026-12-28; built and confirmed by the author) When `Books/` or `Theater/` has content, show a button (tab) for it in the player, so tracks can be added to the queue from there.
-- [x] (Author's request, 2026-12-27; built and confirmed by the author 2026-12-28) Let the Folders view collapse folders. The Album folder has one sub-folder per album, so reaching a folder listed after it, for example to switch off Seasonal music, takes a long scroll.
 - [ ] (Author's report, 2026-12-27; Android phone) The remote listener stops when the lock screen comes up and resumes on unlock; it also stops while another app that uses the network is in front, until switching back. The cause is not yet known. The player does not use the microphone, and a search found no visibility or focus handling in it, so a phone or browser setting is suspected. Suggestions to try, in the settings for the browser used (menu names vary by phone):
   - Battery: set the browser to **Unrestricted** (the top suspect); on Samsung, check it is not under "sleeping apps".
   - Data: turn **Background data** on, and allow unrestricted data if Data Saver is on (Data Saver mainly affects mobile data and metered Wi-Fi).
